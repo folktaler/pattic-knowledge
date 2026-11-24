@@ -1,0 +1,346 @@
+from django import forms
+from django.contrib.postgres.indexes import GinIndex
+from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
+from django.db import models
+from django.utils import timezone
+from django.utils.text import slugify
+from modelcluster.contrib.taggit import ClusterTaggableManager
+from modelcluster.fields import ParentalKey, ParentalManyToManyField
+from modelcluster.models import ClusterableModel
+from taggit.models import TaggedItemBase
+from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.fields import RichTextField
+from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
+from wagtail.search import index
+
+from . import choices as c
+from .countries import COUNTRIES
+from .fields import ChoiceArrayField, LinesArrayField
+
+validate_slug = RegexValidator(r'^[a-z0-9]+(?:-[a-z0-9]+)*\Z',
+                               'Use lowercase Latin letters, digits and single hyphens, eg: anrf-arg-2026.')
+
+COUNTRY_WIDGET = forms.SelectMultiple(attrs={'size': 8})
+
+
+def country_array(**kwargs):
+    return ChoiceArrayField(models.CharField(max_length=2, choices=COUNTRIES), widget=COUNTRY_WIDGET,
+                            blank=True, default=list, **kwargs)
+
+
+class EditorialRecord(WorkflowMixin, DraftStateMixin, LockableMixin, RevisionMixin, models.Model):
+    """Standard Wagtail publishing lifecycle: drafts, revisions, locking and the review workflow."""
+    class Meta:
+        abstract = True
+
+
+class Organization(EditorialRecord, index.Indexed):
+    name = models.CharField(max_length=255)
+    aliases = LinesArrayField(models.CharField(max_length=255), blank=True, default=list,
+                              help_text='Other names, one per line (former names, acronyms). Used to match scraped text.')
+    slug = models.SlugField(max_length=100, unique=True, validators=[validate_slug])
+    type = models.CharField(max_length=32, choices=c.OrganizationType.choices)
+    country = models.CharField(max_length=2, choices=COUNTRIES, blank=True,
+                               help_text='Leave empty for intergovernmental bodies.')
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='children',
+                               help_text='Parent body, eg: DST for ANRF.')
+    url = models.URLField(max_length=500, blank=True)
+    description = RichTextField(blank=True)
+    cover_image = models.ForeignKey('wagtailimages.Image', null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+
+    panels = [
+        FieldPanel('name'), FieldPanel('aliases'), FieldPanel('slug'),
+        FieldRowPanel([FieldPanel('type'), FieldPanel('country')]),
+        FieldPanel('parent'), FieldPanel('url'), FieldPanel('description'), FieldPanel('cover_image'),
+    ]
+    search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name')]
+
+    class Meta:
+        ordering = ['name']
+        indexes = [GinIndex(fields=['aliases'], name='organization_aliases_gin')]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.parent_id and self.parent_id == self.pk:
+            raise ValidationError({'parent': 'An organization cannot be its own parent.'})
+
+
+class Category(models.Model):
+    """Subject area. Two levels, seeded from OECD Fields of Science (FORD)."""
+    name = models.CharField(max_length=255)
+    slug = models.SlugField(max_length=100, unique=True, validators=[validate_slug])
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='children')
+
+    panels = [FieldPanel('name'), FieldPanel('slug'), FieldPanel('parent')]
+
+    class Meta:
+        ordering = ['name']
+        verbose_name_plural = 'categories'
+
+    def __str__(self):
+        return f'{self.parent.name} › {self.name}' if self.parent_id else self.name
+
+    def clean(self):
+        if self.parent_id and (self.parent_id == self.pk or self.parent.parent_id):
+            raise ValidationError({'parent': 'Choose a top-level category; categories have two levels.'})
+
+
+class SchemeTag(TaggedItemBase):
+    content_object = ParentalKey('Scheme', on_delete=models.CASCADE, related_name='tagged_items')
+
+
+class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
+    """One announcement of a funding opportunity. A scheme that recurs gets a new row per round, linked by `previous`."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='schemes')
+    previous = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='next_rounds',
+                                 help_text='The previous round of this scheme, if any.')
+    name = models.CharField(max_length=500)
+    slug = models.SlugField(max_length=200, unique=True, blank=True, validators=[validate_slug],
+                            help_text='Include the year or cycle, eg: anrf-arg-2026. Generated from the name if empty.')
+    categories = ParentalManyToManyField(Category, blank=True, related_name='schemes')
+    tags = ClusterTaggableManager(through=SchemeTag, blank=True, help_text='Themes: quantum, AI, climate, missions …')
+
+    excerpt = models.TextField(blank=True, help_text='2–3 line plain-language summary.')
+    description = RichTextField(blank=True)
+    eligibility_description = RichTextField(
+        blank=True, help_text='Authoritative eligibility wording. The structured fields are for filtering only.')
+    application_instructions = RichTextField(blank=True, help_text='Steps to apply and required documents.')
+    official_url = models.URLField(max_length=1000, blank=True, help_text="The funder's page for this scheme or call.")
+    source_url = models.URLField(max_length=1000, blank=True, help_text='Where we discovered it.')
+    application_url = models.URLField(max_length=1000, blank=True)
+
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True, help_text='Empty means no fixed deadline (rolling).')
+
+    grant_type = models.CharField(max_length=32, choices=c.GrantType.choices)
+    applicant_type = models.CharField(max_length=16, choices=c.ApplicantType.choices, blank=True)
+    career_stages = ChoiceArrayField(models.CharField(max_length=32, choices=c.CareerStage.choices),
+                                     blank=True, default=list)
+    min_qualification = models.PositiveSmallIntegerField(choices=c.Qualification.choices, null=True, blank=True)
+    age_min = models.PositiveSmallIntegerField(null=True, blank=True)
+    age_max = models.PositiveSmallIntegerField(null=True, blank=True,
+                                               help_text='Relaxations go in the eligibility description.')
+    max_years_since_phd = models.PositiveSmallIntegerField(null=True, blank=True)
+    employment_requirement = models.CharField(max_length=32, choices=c.EmploymentRequirement.choices, blank=True)
+    restricted_to = ChoiceArrayField(models.CharField(max_length=32, choices=c.RestrictedTo.choices),
+                                     blank=True, default=list,
+                                     help_text='Only if the scheme is exclusively for these groups.')
+    host_institution_types = ChoiceArrayField(models.CharField(max_length=32, choices=c.HostInstitutionType.choices),
+                                              blank=True, default=list)
+
+    applicant_rule = models.CharField(max_length=8, choices=c.CountryRule.choices, default=c.CountryRule.ANY,
+                                      help_text="Applicant's nationality and/or where they are based.")
+    applicant_countries = country_array()
+    work_rule = models.CharField(max_length=8, choices=c.CountryRule.choices, default=c.CountryRule.ANY,
+                                 help_text='Where the funded work happens.')
+    work_countries = country_array()
+
+    amount_min = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True,
+                                     help_text='Lowest value of a single award, as stated by the funder.')
+    amount_max = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True,
+                                     help_text='Highest value of a single award ("up to"). Not the total call budget.')
+    currency = models.CharField(max_length=3, choices=c.Currency.choices, blank=True)
+    amount_period = models.CharField(max_length=16, choices=c.AmountPeriod.choices, blank=True,
+                                     help_text='What the amounts cover, as stated. Eg: a fellowship stipend per month.')
+    amount_max_base = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True, editable=False,
+                                          help_text='amount_max in the site base currency, for sorting and filtering.')
+    duration_months = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    application_mode = models.CharField(max_length=16, choices=c.ApplicationMode.choices, blank=True)
+    requires_endorsement = models.BooleanField(null=True, blank=True,
+                                               help_text='Eg: forwarded by the head of institution.')
+    last_verified_at = models.DateTimeField(null=True, blank=True)
+
+    edit_handler = TabbedInterface([
+        ObjectList([
+            FieldPanel('name'), FieldPanel('slug'),
+            FieldRowPanel([FieldPanel('organization'), FieldPanel('previous')]),
+            FieldRowPanel([FieldPanel('grant_type'), FieldPanel('applicant_type')]),
+            FieldRowPanel([FieldPanel('starts_at'), FieldPanel('ends_at')]),
+            FieldPanel('excerpt'), FieldPanel('description'),
+            FieldPanel('categories', widget=forms.CheckboxSelectMultiple), FieldPanel('tags'),
+        ], heading='Details'),
+        ObjectList([
+            FieldPanel('eligibility_description'),
+            FieldPanel('career_stages'), FieldPanel('min_qualification'),
+            FieldRowPanel([FieldPanel('age_min'), FieldPanel('age_max'), FieldPanel('max_years_since_phd')]),
+            FieldPanel('employment_requirement'), FieldPanel('restricted_to'), FieldPanel('host_institution_types'),
+            MultiFieldPanel([FieldPanel('applicant_rule'), FieldPanel('applicant_countries')], heading='Applicant countries'),
+            MultiFieldPanel([FieldPanel('work_rule'), FieldPanel('work_countries')], heading='Work location'),
+        ], heading='Eligibility'),
+        ObjectList([
+            FieldRowPanel([FieldPanel('amount_min'), FieldPanel('amount_max'), FieldPanel('currency'),
+                           FieldPanel('amount_period')]),
+            FieldPanel('duration_months'),
+            FieldPanel('application_instructions'),
+            FieldRowPanel([FieldPanel('application_mode'), FieldPanel('requires_endorsement')]),
+            FieldPanel('application_url'), FieldPanel('official_url'), FieldPanel('source_url'),
+            FieldPanel('last_verified_at'),
+            InlinePanel('documents', heading='Official documents', label='Document'),
+        ], heading='Funding & application'),
+    ])
+    search_fields = [
+        index.SearchField('name'), index.AutocompleteField('name'), index.SearchField('excerpt'),
+        index.SearchField('description'), index.SearchField('eligibility_description'),
+        index.RelatedFields('organization', [index.SearchField('name'), index.SearchField('aliases')]),
+        index.FilterField('organization'), index.FilterField('grant_type'), index.FilterField('ends_at'),
+    ]
+
+    class Meta:
+        ordering = ['-ends_at']
+        indexes = [
+            models.Index(fields=['ends_at'], name='scheme_ends_at'),
+            models.Index(fields=['grant_type', 'ends_at'], name='scheme_type_ends_at'),
+            *[GinIndex(fields=[f], name=name) for f, name in [
+                ('career_stages', 'scheme_career_stages_gin'), ('restricted_to', 'scheme_restricted_to_gin'),
+                ('host_institution_types', 'scheme_host_types_gin'),
+                ('applicant_countries', 'scheme_applicant_ctry_gin'), ('work_countries', 'scheme_work_ctry_gin')]],
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def availability(self):
+        """upcoming / open / closed, computed from the dates (never stored)."""
+        now = timezone.now()
+        if self.starts_at and now < self.starts_at:
+            return 'upcoming'
+        if self.ends_at and now > self.ends_at:
+            return 'closed'
+        return 'open'
+
+    def clean(self):
+        errors = {}
+        if self.starts_at and self.ends_at and self.starts_at > self.ends_at:
+            errors['ends_at'] = 'The deadline is before the opening date.'
+        if self.age_min is not None and self.age_max is not None and self.age_min > self.age_max:
+            errors['age_max'] = 'Maximum age is below the minimum.'
+        if self.amount_min is not None and self.amount_max is not None and self.amount_min > self.amount_max:
+            errors['amount_max'] = 'Maximum amount is below the minimum.'
+        if self.amount_min is not None or self.amount_max is not None:
+            if not self.currency:
+                errors['currency'] = 'Required when an amount is given.'
+            if not self.amount_period:
+                errors['amount_period'] = 'Required when an amount is given.'
+        for rule, countries in [('applicant_rule', 'applicant_countries'), ('work_rule', 'work_countries')]:
+            if getattr(self, rule) == c.CountryRule.ANY and getattr(self, countries):
+                errors[countries] = 'Leave empty when the rule is "Any country".'
+            elif getattr(self, rule) != c.CountryRule.ANY and not getattr(self, countries):
+                errors[countries] = 'Choose the countries this rule applies to.'
+        if self.pk and self.previous_id == self.pk:
+            errors['previous'] = 'A scheme cannot be its own previous round.'
+        if errors:
+            raise ValidationError(errors)
+        if not self.slug and self.organization_id and self.name:
+            year = (self.starts_at or self.ends_at or timezone.now()).year
+            self.slug = slugify(f'{self.organization.slug} {self.name} {year}')[:200].strip('-')
+
+
+class SchemeDocument(Orderable):
+    scheme = ParentalKey(Scheme, on_delete=models.CASCADE, related_name='documents')
+    document = models.ForeignKey('wagtaildocs.Document', on_delete=models.CASCADE, related_name='+')
+    label = models.CharField(max_length=255, help_text='Eg: Call notice, Guidelines, Proposal format.')
+
+    panels = [FieldPanel('document'), FieldPanel('label')]
+
+
+# Pipeline (admin only).
+
+class Source(models.Model):
+    """Something the pipeline watches."""
+    name = models.CharField(max_length=255)
+    organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='sources', help_text='Empty for aggregators.')
+    url = models.URLField(max_length=1000)
+    kind = models.CharField(max_length=32, choices=c.SourceKind.choices)
+    adapter = models.CharField(max_length=32, choices=c.SourceAdapter.choices)
+    config = models.JSONField(default=dict, blank=True,
+                              help_text='Adapter config: selectors, pagination, API params, custom class path.')
+    priority = models.CharField(max_length=2, choices=c.SourcePriority.choices, default=c.SourcePriority.P2)
+    enabled = models.BooleanField(default=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_error = models.TextField(blank=True, editable=False)
+    consecutive_failures = models.PositiveIntegerField(default=0, editable=False)
+    content_hash = models.CharField(max_length=64, blank=True, editable=False)
+
+    panels = [
+        FieldPanel('name'), FieldPanel('organization'), FieldPanel('url'),
+        FieldRowPanel([FieldPanel('kind'), FieldPanel('adapter'), FieldPanel('priority')]),
+        FieldPanel('config'), FieldPanel('enabled'),
+    ]
+
+    class Meta:
+        ordering = ['priority', 'name']
+
+    def __str__(self):
+        return self.name
+
+
+class FetchedDocument(models.Model):
+    source = models.ForeignKey(Source, on_delete=models.CASCADE, related_name='documents')
+    url = models.URLField(max_length=2000)
+    final_url = models.URLField(max_length=2000, blank=True)
+    content_type = models.CharField(max_length=255, blank=True)
+    sha256 = models.CharField(max_length=64)
+    etag = models.CharField(max_length=255, blank=True)
+    last_modified = models.CharField(max_length=255, blank=True)
+    fetched_at = models.DateTimeField(default=timezone.now)
+    storage_key = models.CharField(max_length=1000, blank=True, help_text='Raw file in object storage.')
+    text = models.TextField(blank=True)
+    ocr_used = models.BooleanField(default=False)
+    language = models.CharField(max_length=16, blank=True)
+
+    class Meta:
+        ordering = ['-fetched_at']
+        constraints = [models.UniqueConstraint(fields=['url', 'sha256'], name='fetcheddocument_url_sha256')]
+
+    def __str__(self):
+        return self.url
+
+
+class Extraction(models.Model):
+    """One LLM run over a call page and its linked documents. Immutable once written."""
+    documents = models.ManyToManyField(FetchedDocument, related_name='extractions')
+    scheme = models.ForeignKey(Scheme, null=True, blank=True, on_delete=models.SET_NULL, related_name='extractions')
+    doc_kind = models.CharField(max_length=16, choices=c.DocKind.choices)
+    model = models.CharField(max_length=100)
+    prompt_version = models.CharField(max_length=32)
+    output = models.JSONField(default=dict, help_text='Fields in the Scheme schema.')
+    evidence = models.JSONField(default=dict, help_text='field → {quote, document, page}')
+    confidence = models.FloatField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=c.ExtractionStatus.choices, default=c.ExtractionStatus.PENDING)
+    applied_revision = models.ForeignKey('wagtailcore.Revision', null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['status', 'created_at'], name='extraction_status_created')]
+
+    def __str__(self):
+        return f'{self.get_doc_kind_display()}: {self.output.get("name") or self.pk}'
+
+
+class Suggestion(models.Model):
+    """Public 'suggest a scheme' and 'report an error' submissions. Never auto-published."""
+    kind = models.CharField(max_length=16, choices=c.SuggestionKind.choices)
+    scheme = models.ForeignKey(Scheme, null=True, blank=True, on_delete=models.SET_NULL, related_name='suggestions')
+    url = models.URLField(max_length=1000, blank=True)
+    message = models.TextField()
+    submitter_email = models.EmailField(blank=True, help_text='Optional; stored only with the submitter\'s consent.')
+    status = models.CharField(max_length=16, choices=c.SuggestionStatus.choices, default=c.SuggestionStatus.NEW)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    panels = [FieldPanel('status')]
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} #{self.pk}'

@@ -1,0 +1,13 @@
+*
+!pyproject.toml
+!uv.lock
+!manage.py
+!grants/
+!grants/**
+!catalog/
+!catalog/**
+!docker/
+!docker/init.sh
+!docker/serve.sh
+**/__pycache__/
+**/*.pyc
