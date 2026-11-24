@@ -1,6 +1,39 @@
+import logging
+from functools import cache
+
+from cryptography.fernet import Fernet, InvalidToken
 from django import forms
+from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.forms import SimpleArrayField
+from django.db import models
+from wagtail.admin.forms.models import register_form_field_override
+
+
+@cache
+def fernet():
+    return Fernet(settings.SECRETS_KEY)
+
+
+class EncryptedField(models.TextField):
+    """Plain text in Python, Fernet ciphertext (SECRETS_KEY) in the database. A value that does not decrypt
+    with the current key (eg: after the key changes) reads as empty and has to be entered again."""
+
+    def from_db_value(self, value, expression, connection):
+        try:
+            return fernet().decrypt(value).decode() if value else value
+        except InvalidToken:
+            logging.getLogger(__name__).warning('%s does not decrypt with SECRETS_KEY; re-enter it.', self.name)
+            return ''
+
+    def get_prep_value(self, value):
+        value = super().get_prep_value(value)
+        return fernet().encrypt(value.encode()).decode() if value else value
+
+
+# Admin forms never send a saved value back to the browser.
+register_form_field_override(EncryptedField, override={
+    'widget': forms.PasswordInput(render_value=False, attrs={'autocomplete': 'new-password'})})
 
 
 class ChoiceArrayField(ArrayField):
