@@ -2,7 +2,7 @@ from wagtail.admin.ui.tables import Column, UpdatedAtColumn
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
-from .models import Category, Extraction, FetchedDocument, Organization, Scheme, Source, Suggestion
+from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, Suggestion
 
 
 class SchemeViewSet(SnippetViewSet):
@@ -45,14 +45,18 @@ class DirectoryViewSetGroup(SnippetViewSetGroup):
 register_snippet(DirectoryViewSetGroup)
 
 
-class SourceViewSet(SnippetViewSet):
-    model = Source
-    icon = 'site'
+class StatusColumn(Column):
+    cell_template_name = 'catalog/status_cell.html'
+
+
+class JobViewSet(SnippetViewSet):
+    """Written by `manage.py scrape`; read-only in practice (no group gets add/change permissions)."""
+    model = Job
+    icon = 'history'
     inspect_view_enabled = True
-    list_display = ['name', 'organization', 'kind', 'adapter', 'priority', 'enabled', 'last_checked_at',
-                    'consecutive_failures']
-    list_filter = ['kind', 'adapter', 'priority', 'enabled']
-    search_fields = ['name', 'url']
+    list_display = ['__str__', 'organization', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
+                    'finished_at']
+    list_filter = ['adapter', 'status']
 
 
 class FetchedDocumentViewSet(SnippetViewSet):
@@ -60,8 +64,8 @@ class FetchedDocumentViewSet(SnippetViewSet):
     model = FetchedDocument
     icon = 'doc-empty'
     inspect_view_enabled = True
-    list_display = ['url', 'source', 'content_type', 'ocr_used', 'fetched_at']
-    list_filter = ['source', 'ocr_used']
+    list_display = ['url', 'job', 'content_type', 'ocr_used', 'fetched_at']
+    list_filter = ['ocr_used']
     search_fields = ['url']
 
 
@@ -78,7 +82,7 @@ class PipelineViewSetGroup(SnippetViewSetGroup):
     menu_label = 'Pipeline'
     menu_icon = 'cogs'
     menu_order = 120
-    items = (SourceViewSet, FetchedDocumentViewSet, ExtractionViewSet)
+    items = (JobViewSet, FetchedDocumentViewSet, ExtractionViewSet)
 
 
 register_snippet(PipelineViewSetGroup)

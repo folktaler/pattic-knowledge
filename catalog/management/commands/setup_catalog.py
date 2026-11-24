@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils.text import slugify
 from wagtail.models import Collection, GroupApprovalTask, GroupCollectionPermission, Workflow, WorkflowContentType, WorkflowTask
 
-from catalog.models import Category, Extraction, FetchedDocument, Organization, Scheme, Source, Suggestion
+from catalog.models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, Suggestion
 
 # OECD Fields of Research and Development (FORD), Frascati Manual 2015.
 FORD = {
@@ -57,8 +57,7 @@ class Command(BaseCommand):
         for group, moderator in [(editors, False), (moderators, True)]:
             actions = ['add', 'change', 'view'] + (['publish', 'lock', 'unlock', 'delete'] if moderator else [])
             group.permissions.add(access, *[p for m in editorial for p in perms(m, *actions)])
-            group.permissions.add(*perms(FetchedDocument, 'view'), *perms(Extraction, 'view'))
-            group.permissions.add(*perms(Source, *(['add', 'change', 'view', 'delete'] if moderator else ['view'])))
+            group.permissions.add(*perms(FetchedDocument, 'view'), *perms(Extraction, 'view'), *perms(Job, 'view'))
             group.permissions.add(*perms(Suggestion, *(['change', 'view', 'delete'] if moderator else ['view'])))
             root = Collection.get_first_root_node()
             for app, model in [('wagtaildocs', 'document'), ('wagtailimages', 'image')]:

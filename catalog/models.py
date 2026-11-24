@@ -9,14 +9,17 @@ from modelcluster.contrib.taggit import ClusterTaggableManager
 from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from modelcluster.models import ClusterableModel
 from taggit.models import TaggedItemBase
+from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
 from wagtail.fields import RichTextField
 from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
 from wagtail.search import index
 
 from . import choices as c
 from .countries import COUNTRIES
-from .fields import ChoiceArrayField, LinesArrayField
+from .fields import ChoiceArrayField, EncryptedField, LinesArrayField
+from .llm import DEFAULT_PROMPT
 
 validate_slug = RegexValidator(r'^[a-z0-9]+(?:-[a-z0-9]+)*\Z',
                                'Use lowercase Latin letters, digits and single hyphens, eg: anrf-arg-2026.')
@@ -148,6 +151,10 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
                                      help_text='What the amounts cover, as stated. Eg: a fellowship stipend per month.')
     amount_max_base = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True, editable=False,
                                           help_text='amount_max in the site base currency, for sorting and filtering.')
+    covered_costs = ChoiceArrayField(models.CharField(max_length=16, choices=c.CoveredCost.choices),
+                                     blank=True, default=list, help_text='What the award pays for.')
+    application_fee = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+                                          help_text='What an applicant pays to apply, in the currency above.')
     duration_months = models.PositiveSmallIntegerField(null=True, blank=True)
 
     application_mode = models.CharField(max_length=16, choices=c.ApplicationMode.choices, blank=True)
@@ -175,7 +182,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
         ObjectList([
             FieldRowPanel([FieldPanel('amount_min'), FieldPanel('amount_max'), FieldPanel('currency'),
                            FieldPanel('amount_period')]),
-            FieldPanel('duration_months'),
+            FieldPanel('covered_costs'), FieldRowPanel([FieldPanel('duration_months'), FieldPanel('application_fee')]),
             FieldPanel('application_instructions'),
             FieldRowPanel([FieldPanel('application_mode'), FieldPanel('requires_endorsement')]),
             FieldPanel('application_url'), FieldPanel('official_url'), FieldPanel('source_url'),
@@ -222,11 +229,11 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             errors['age_max'] = 'Maximum age is below the minimum.'
         if self.amount_min is not None and self.amount_max is not None and self.amount_min > self.amount_max:
             errors['amount_max'] = 'Maximum amount is below the minimum.'
-        if self.amount_min is not None or self.amount_max is not None:
-            if not self.currency:
-                errors['currency'] = 'Required when an amount is given.'
-            if not self.amount_period:
-                errors['amount_period'] = 'Required when an amount is given.'
+        has_amount = self.amount_min is not None or self.amount_max is not None
+        if not self.currency and (has_amount or self.application_fee is not None):
+            errors['currency'] = 'Required when an amount or fee is given.'
+        if has_amount and not self.amount_period:
+            errors['amount_period'] = 'Required when an amount is given.'
         for rule, countries in [('applicant_rule', 'applicant_countries'), ('work_rule', 'work_countries')]:
             if getattr(self, rule) == c.CountryRule.ANY and getattr(self, countries):
                 errors[countries] = 'Leave empty when the rule is "Any country".'
@@ -251,39 +258,80 @@ class SchemeDocument(Orderable):
 
 # Pipeline (admin only).
 
-class Source(models.Model):
-    """Something the pipeline watches."""
-    name = models.CharField(max_length=255)
-    organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.SET_NULL,
-                                     related_name='sources', help_text='Empty for aggregators.')
-    url = models.URLField(max_length=1000)
-    kind = models.CharField(max_length=32, choices=c.SourceKind.choices)
-    adapter = models.CharField(max_length=32, choices=c.SourceAdapter.choices)
-    config = models.JSONField(default=dict, blank=True,
-                              help_text='Adapter config: selectors, pagination, API params, custom class path.')
-    priority = models.CharField(max_length=2, choices=c.SourcePriority.choices, default=c.SourcePriority.P2)
-    enabled = models.BooleanField(default=True)
-    last_checked_at = models.DateTimeField(null=True, blank=True, editable=False)
-    last_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
-    last_error = models.TextField(blank=True, editable=False)
-    consecutive_failures = models.PositiveIntegerField(default=0, editable=False)
-    content_hash = models.CharField(max_length=64, blank=True, editable=False)
+def adapter_choices():
+    from .adapters import ADAPTERS
+    return [(key, adapter.ORGANIZATION['name']) for key, adapter in ADAPTERS.items()]
 
-    panels = [
-        FieldPanel('name'), FieldPanel('organization'), FieldPanel('url'),
-        FieldRowPanel([FieldPanel('kind'), FieldPanel('adapter'), FieldPanel('priority')]),
-        FieldPanel('config'), FieldPanel('enabled'),
-    ]
+
+class PipelineSettingsForm(WagtailAdminModelForm):
+    """The saved API key is never sent to the browser; an empty input keeps it."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.openai_api_key:
+            self.fields['openai_api_key'].widget.attrs['placeholder'] = '•••••••• (saved)'
+
+    def clean(self):
+        data = super().clean()
+        data['openai_api_key'] = data.get('openai_api_key') or self.instance.openai_api_key
+        return data
+
+
+@register_setting(icon='cogs')
+class PipelineSettings(BaseGenericSetting):
+    adapters = ChoiceArrayField(models.CharField(max_length=50, choices=adapter_choices), blank=True, default=list,
+                                help_text='Sources that `manage.py scrape` runs. Enabling one adds its organization '
+                                          'if it is missing.')
+    openai_api_key = EncryptedField('OpenAI API key', blank=True, help_text='Leave empty to keep the saved key.')
+    model = models.CharField(max_length=100, default='gpt-6-luna')
+    extraction_prompt = models.TextField(default=DEFAULT_PROMPT,
+                                         help_text="Sent with each call's document text. Editing it re-extracts "
+                                                   "every call on the next run.")
+
+    base_form_class = PipelineSettingsForm
+    panels = [FieldPanel('adapters'),
+              MultiFieldPanel([FieldPanel('openai_api_key'), FieldPanel('model'), FieldPanel('extraction_prompt')],
+                              heading='LLM')]
 
     class Meta:
-        ordering = ['priority', 'name']
+        verbose_name = 'pipeline'
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        from .pipeline import ensure_organization
+        for key in self.adapters:
+            ensure_organization(key)
+
+
+class Job(models.Model):
+    """One run of an adapter by `manage.py scrape`."""
+    adapter = models.CharField(max_length=50, choices=adapter_choices)
+    organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='jobs')
+    status = models.CharField(max_length=16, choices=c.JobStatus.choices, default=c.JobStatus.RUNNING)
+    started_at = models.DateTimeField(default=timezone.now)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    found = models.PositiveIntegerField(default=0, help_text='Calls listed by the source.')
+    created = models.PositiveIntegerField(default=0)
+    updated = models.PositiveIntegerField(default=0)
+    failed = models.PositiveIntegerField(default=0)
+    log = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-started_at']
 
     def __str__(self):
-        return self.name
+        return f'{self.get_adapter_display()} {timezone.localtime(self.started_at):%Y-%m-%d %H:%M}'
 
+    def write(self, message):
+        """Appends to the log and echoes to stdout (cron)."""
+        line = f'{timezone.localtime():%H:%M:%S} {message}'
+        self.log += line + '\n'
+        print(line, flush=True)
 
 class FetchedDocument(models.Model):
-    source = models.ForeignKey(Source, on_delete=models.CASCADE, related_name='documents')
+    job = models.ForeignKey('Job', null=True, blank=True, on_delete=models.SET_NULL, related_name='documents',
+                            help_text='The run that last fetched this content.')
     url = models.URLField(max_length=2000)
     final_url = models.URLField(max_length=2000, blank=True)
     content_type = models.CharField(max_length=255, blank=True)

@@ -107,32 +107,29 @@ class AmountPeriod(models.TextChoices):
     PER_MONTH = 'per_month', 'Per month'
 
 
+class CoveredCost(models.TextChoices):
+    STIPEND = 'stipend', 'Stipend / salary'
+    TRAVEL = 'travel', 'Travel'
+    REGISTRATION = 'registration', 'Registration fees'
+    ACCOMMODATION = 'accommodation', 'Accommodation / living'
+    EQUIPMENT = 'equipment', 'Equipment'
+    CONSUMABLES = 'consumables', 'Consumables'
+    PERSONNEL = 'personnel', 'Research personnel'
+    OVERHEADS = 'overheads', 'Overheads'
+    OTHER = 'other', 'Other'
+
+
 class ApplicationMode(models.TextChoices):
     DIRECT = 'direct', 'Direct application'
     NOMINATION = 'nomination', 'Nomination'
     INVITATION = 'invitation', 'By invitation'
 
 
-class SourceKind(models.TextChoices):
-    OFFICIAL = 'official', 'Official'
-    AGGREGATOR = 'aggregator', 'Aggregator'
-    UNIVERSITY_COMPILATION = 'university_compilation', 'University compilation'
-    DATASET = 'dataset', 'Dataset'
-
-
-class SourceAdapter(models.TextChoices):
-    HTML_LISTING = 'html_listing', 'HTML listing'
-    RSS = 'rss', 'RSS / Atom'
-    API = 'api', 'API'
-    DATASET = 'dataset', 'Dataset'
-    PDF_COMPILATION = 'pdf_compilation', 'PDF compilation'
-    CUSTOM = 'custom', 'Custom'
-
-
-class SourcePriority(models.TextChoices):
-    P1 = 'p1', 'P1 (daily)'
-    P2 = 'p2', 'P2 (weekly)'
-    P3 = 'p3', 'P3 (monthly)'
+class JobStatus(models.TextChoices):
+    RUNNING = 'running', 'Running'
+    SUCCESS = 'success', 'Success'
+    PARTIAL = 'partial', 'Partial'
+    FAILED = 'failed', 'Failed'
 
 
 class DocKind(models.TextChoices):

@@ -1,0 +1,154 @@
+"""Structured extraction of Scheme fields from document text with the OpenAI Responses API.
+
+Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → Pipeline holds the
+general instructions.
+"""
+import hashlib
+import json
+import time
+import urllib.error
+import urllib.request
+
+from . import choices as c
+from .countries import COUNTRIES
+
+API_URL = 'https://api.openai.com/v1/responses'
+
+DEFAULT_PROMPT = '''You extract structured data about one research funding call from the official text of the funder's page.
+The text may be noisy (menus, FAQs, forms). Use only what it states about this call, and capture everything it states that fits a field.
+
+- Unknown is not "no": when the text does not state something, return null, an empty list or an empty string. Never guess or use outside knowledge.
+- Never derive values: no stipend × duration, no age from "years since PhD", no currency conversion.
+- Quoted fields are {value, quote}. The quote is a short excerpt copied verbatim from the text that supports the value; empty when the value is null or empty.
+- Text fields are plain text in your own words: paragraphs separated by a blank line, list items starting with "- ", no HTML or Markdown. Never comment on the source text or what it lacks.'''
+
+
+def nullable(schema):
+    return {'anyOf': [schema, {'type': 'null'}]}
+
+
+def enum(choices):
+    return {'type': 'string', 'enum': [value for value, _ in choices]}
+
+
+def array(items):
+    return {'type': 'array', 'items': items}
+
+
+def text(description):
+    return {'type': 'string', 'description': description}
+
+
+def rule(description, schema):
+    return {**schema, 'description': description}
+
+
+TEXT_FIELDS = ['excerpt', 'description', 'eligibility_description', 'application_instructions']
+FIELDS = {
+    'excerpt': text('One short sentence (under 150 characters) on what the scheme is and its purpose, eg: "Funds '
+                    'early-career researchers to set up independent research groups." No '
+                    'eligibility, amounts, conditions or other details; those belong in other fields.'),
+    'description': text('Everything the call offers: aims, scope, support, amounts, duration, selection. As short as '
+                        'possible: plain terse sentences, no filler, no repetition, nothing that another field '
+                        'already says.'),
+    'eligibility_description': text('Who can apply: every condition, limit and relaxation, as terse "- " bullets of '
+                                    'a few words each. No filler, no repetition.'),
+    'application_instructions': text('How to apply: steps, stages and required documents, as terse "- " bullets of '
+                                     'a few words each. No filler, no repetition.'),
+    'grant_type': enum(c.GrantType.choices),
+    'tags': rule('Up to 8 short lowercase themes, eg: artificial intelligence, quantum, climate, renewable energy, '
+                 'medical devices. Prefer the existing tags listed in the input.', array({'type': 'string'})),
+    'applicant_type': rule('Who applies: one person, a team, or an institution.', nullable(enum(c.ApplicantType.choices))),
+    'career_stages': rule('Career stages that may apply, as stated or as the stated eligibility defines them '
+                          '(eg: "within 5 years of PhD" is postdoc and early_career_researcher).',
+                          array(enum(c.CareerStage.choices))),
+    'min_qualification': rule('Minimum degree: 0 none, 1 secondary, 2 bachelors, 3 masters, 4 doctorate.',
+                              nullable({'type': 'integer', 'enum': c.Qualification.values})),
+    'age_min': rule('Minimum applicant age for eligibility.', nullable({'type': 'integer'})),
+    'age_max': rule('Maximum applicant age for eligibility, without relaxations. Not a retirement, superannuation '
+                    'or project-continuation age.', nullable({'type': 'integer'})),
+    'max_years_since_phd': rule('Maximum years since the PhD.', nullable({'type': 'integer'})),
+    'employment_requirement': rule('permanent_position when a regular or permanent post is required; '
+                                   'affiliated_with_eligible_host when any affiliation with an eligible host is '
+                                   'enough; none when no employment is needed.',
+                                   nullable(enum(c.EmploymentRequirement.choices))),
+    'restricted_to': rule('Only when the call is exclusively for these groups.', array(enum(c.RestrictedTo.choices))),
+    'host_institution_types': rule('Institution types that may host the award.',
+                                   array(enum(c.HostInstitutionType.choices))),
+    'applicant_rule': enum(c.CountryRule.choices),
+    'applicant_countries': rule('Nationality or residence required of applicants, with applicant_rule '
+                                '(eg: Indian citizens → only, IN).', array(enum(COUNTRIES))),
+    'work_rule': enum(c.CountryRule.choices),
+    'work_countries': rule('Where the funded work or activity happens, with work_rule (eg: host institution in '
+                           'India → only, IN; travel to events abroad → except, IN).', array(enum(COUNTRIES))),
+    'amount_min': rule('Lowest value of a single award.', nullable({'type': 'number'})),
+    'amount_max': rule('Highest value of a single award ("up to X"). Not the call\'s total budget and not a cap on '
+                       'one cost head (those are covered_costs). Plain number: ₹1.5 crore is 15000000, ₹60 lakh is '
+                       '6000000.', nullable({'type': 'number'})),
+    'currency': rule('Currency of the amounts and the application fee.', nullable(enum(c.Currency.choices))),
+    'amount_period': rule('What the amounts cover.', nullable(enum(c.AmountPeriod.choices))),
+    'covered_costs': rule('Costs the award pays for.', array(enum(c.CoveredCost.choices))),
+    'application_fee': rule('Fee the applicant pays to apply. Not fees the award reimburses.',
+                            nullable({'type': 'number'})),
+    'duration_months': rule('Duration of the award in months.', nullable({'type': 'integer'})),
+    'application_mode': nullable(enum(c.ApplicationMode.choices)),
+    'requires_endorsement': rule('True when the application must be endorsed or forwarded by the head of the '
+                                 'institution.', nullable({'type': 'boolean'})),
+}
+# Fields that carry a verbatim quote from the text. Country rules follow their country lists.
+UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'tags', 'categories', 'applicant_rule', 'work_rule']
+QUOTED = [name for name in FIELDS if name not in UNQUOTED]
+
+
+def quoted(schema):
+    return {'type': 'object', 'additionalProperties': False, 'required': ['value', 'quote'],
+            'properties': {'value': schema, 'quote': {'type': 'string'}}}
+
+
+def schema(categories):
+    """The output schema. categories: slugs of the Category rows the model chooses from."""
+    fields = {**FIELDS, 'categories': rule('Subject fields the call funds; a broad field when it funds all of it.',
+                                           array({'type': 'string', 'enum': categories}))}
+    return {'type': 'object', 'additionalProperties': False, 'required': list(fields),
+            'properties': {name: quoted(s) if name in QUOTED else s for name, s in fields.items()}}
+
+
+class LLMError(Exception):
+    pass
+
+
+def prompt_version(prompt, schema):
+    """Changes whenever the prompt or the schema does, so cached extractions are redone."""
+    return hashlib.sha256((prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
+
+
+def extract(api_key, model, prompt, schema, text):
+    """Returns (the schema-conformant dict for the text, token usage)."""
+    body = json.dumps({
+        'model': model, 'instructions': prompt, 'input': text, 'reasoning': {'effort': 'none'},
+        'text': {'format': {'type': 'json_schema', 'name': 'scheme', 'schema': schema, 'strict': True}},
+    }).encode()
+    request = urllib.request.Request(API_URL, data=body, headers={
+        'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                result = json.load(response)
+            break
+        except urllib.error.HTTPError as e:
+            if (e.code != 429 and e.code < 500) or attempt == 2:
+                raise LLMError(f'HTTP {e.code}: {e.read()[:500].decode(errors="replace")}') from None
+        except (urllib.error.URLError, TimeoutError) as e:
+            if attempt == 2:
+                raise LLMError(str(e)) from None
+        time.sleep(10 * 2 ** attempt)
+
+    if result.get('status') != 'completed':
+        raise LLMError(f'{result.get("status")}: {result.get("incomplete_details") or result.get("error")}')
+    for item in result['output']:
+        for part in item['content'] if item['type'] == 'message' else []:
+            if part['type'] == 'refusal':
+                raise LLMError(f'Refused: {part["refusal"]}')
+            if part['type'] == 'output_text':
+                return json.loads(part['text']), result.get('usage') or {}
+    raise LLMError('No output text in the response.')
