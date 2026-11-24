@@ -5,12 +5,21 @@ Wagtail + Granian CMS for a discovery platform of science research funding avail
 ## Development
 
 ```sh
-cp .env.example .env   # set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+cp .env.example .env   # set DJANGO_SECRET_KEY, SECRETS_KEY and POSTGRES_PASSWORD
 docker compose up --build
 docker compose exec web python manage.py createsuperuser
 ```
 
 Admin: http://localhost:8000/admin/
+
+## Scraping
+
+Enable adapters (`catalog/adapters/`) and set the OpenAI key in Settings → Pipeline, then run from cron:
+
+```sh
+python manage.py scrape          # all enabled adapters; each run is logged under Pipeline → Jobs
+python manage.py scrape anrf     # one
+```
 
 ## Production
 
