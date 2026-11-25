@@ -131,11 +131,12 @@ class LLMError(Exception):
 
 
 def prompt_version(prompt, schema):
-    """Changes whenever the prompt or the schema does, so cached extractions are redone."""
-    return hashlib.sha256((prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
+    """Changes with prompts, schemas or evidence checks, so cached extractions are redone."""
+    from .evidence import VERSION
+    return hashlib.sha256((VERSION + prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
 
 
-def extract(api_key, model, prompt, schema, text):
+def _extract(api_key, model, prompt, schema, text):
     """Returns (the schema-conformant dict for the text, token usage)."""
     body = json.dumps({
         'model': model, 'instructions': prompt, 'input': text, 'reasoning': {'effort': 'none'},
@@ -165,3 +166,12 @@ def extract(api_key, model, prompt, schema, text):
             if part['type'] == 'output_text':
                 return json.loads(part['text']), result.get('usage') or {}
     raise LLMError('No output text in the response.')
+
+
+def extract(api_key, model, prompt, schema, text):
+    for attempt in range(2):
+        try:
+            return _extract(api_key, model, prompt, schema, text)
+        except json.JSONDecodeError as error:
+            if attempt:
+                raise LLMError(f'Malformed structured response after retry: {error}') from error

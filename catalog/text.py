@@ -1,6 +1,7 @@
 """Source documents to Markdown, retaining actionable links."""
 from email.message import Message
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from urllib.parse import quote, urljoin, urlsplit
@@ -8,7 +9,9 @@ from urllib.parse import quote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'head', 'nav', 'header', 'footer', 'input', 'button', 'select')
+VERSION = 'text-2'
+
+SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'title', 'meta', 'link', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
 
 def html_to_text(html, url=''):
@@ -38,11 +41,6 @@ def to_text(body, content_type, url=''):
         raise ValueError(f'Unsupported document type: {media_type}')
     text = body.decode(headers.get_content_charset() or 'utf-8', errors='replace')
     return html_to_text(text, url) if 'html' in media_type else text
-
-
-def normalize(text):
-    """For matching quotes against the source: case and whitespace insensitive."""
-    return ' '.join(text.split()).lower()
 
 
 def document_text(body, suffix):
@@ -79,6 +77,11 @@ def document_text(body, suffix):
                      str(source), str(prefix)])
                 text = run(['tesseract', str(prefix) + '.png', 'stdout', '-l', 'eng+hin']).decode(errors='replace')
                 prefix.with_suffix('.png').unlink(missing_ok=True)
+            if len(re.findall(r'\S {4,}\S', text)) >= 6:
+                # PDF columns can split a single amount/name across unrelated cells.
+                # Retain both layouts from the same page, with explicit provenance.
+                raw = run(['pdftotext', '-f', str(page), '-l', str(page), '-raw', str(source), '-']).decode(errors='replace')
+                text += '\n\n--- Reading order ---\n' + raw.strip()
             texts.append(f'--- Page {page} ---\n{text.strip()}')
         if not any(sum(char.isalnum() for char in text.split('---', 2)[-1]) >= 40 for text in texts):
             raise ValueError('Document contains no usable text after OCR')

@@ -373,6 +373,7 @@ class FetchedDocument(models.Model):
     url = models.URLField(max_length=2000)
     final_url = models.URLField(max_length=2000, blank=True)
     content_type = models.CharField(max_length=255, blank=True)
+    parser_version = models.CharField(max_length=24, blank=True, default='')
     sha256 = models.CharField(max_length=64)
     etag = models.CharField(max_length=255, blank=True)
     last_modified = models.CharField(max_length=255, blank=True)
@@ -398,7 +399,8 @@ class Extraction(models.Model):
     model = models.CharField(max_length=100)
     prompt_version = models.CharField(max_length=32)
     output = models.JSONField(default=dict, help_text='Fields in the Scheme schema.')
-    evidence = models.JSONField(default=dict, help_text='field → {quote, document, page}')
+    evidence = models.JSONField(default=dict, help_text='Per-field evidence, source, check status and reason.')
+    raw_output = models.JSONField(default=dict, blank=True, help_text='Original extraction before evidence checks.')
     confidence = models.FloatField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=c.ExtractionStatus.choices, default=c.ExtractionStatus.PENDING)
     applied_revision = models.ForeignKey('wagtailcore.Revision', null=True, blank=True, on_delete=models.SET_NULL,

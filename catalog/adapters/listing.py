@@ -1,12 +1,14 @@
 """Small, declarative adapters for official HTML listings and programme pages."""
 import hashlib
 import re
+import urllib.error
 from dataclasses import dataclass
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
 from .base import Adapter, Call
+from .browser import SourceBlocked
 
 DOCUMENT = re.compile(r'\.(pdf|docx?)(?:$|[?#])', re.I)
 NOISE = re.compile(r'\b(results?|shortlists?|selected candidates|awardees|recipients|recruitment|tender|corrigendum)\b', re.I)
@@ -45,12 +47,15 @@ class ListingAdapter(Adapter):
     programmes = ()
     # Restrict attachment discovery to the call body, never the site's navigation.
     content = 'main, article, #content, .region-content'
+    attachment_exclude = r'results?|selected|sanctioned|approved.list|annual.report|utilization|completion.report'
     attachment_hosts = ()
     rendered = False
 
     def page(self, url):
         body, _, final = self.download(url)
         soup = BeautifulSoup(body, 'html.parser')
+        if self.content == 'body' and not soup.body:
+            soup = BeautifulSoup(b'<html><body>' + body + b'</body></html>', 'html.parser')
         title = soup.title.get_text(' ', strip=True) if soup.title else ''
         if re.search(r'^(?:Error\b|Access Denied|Just a moment|FASTPANEL)', title, re.I):
             raise ValueError(f'Source returned an error page: {final}')
@@ -125,8 +130,18 @@ class ListingAdapter(Adapter):
             for root in roots:
                 for link in root.select('a[href]'):
                     url = absolute(final, link['href'])
-                    if DOCUMENT.search(url) and urlsplit(url).hostname in hosts:
+                    if (DOCUMENT.search(url) and urlsplit(url).hostname in hosts
+                            and not re.search(self.attachment_exclude, link.get_text(' ', strip=True) + ' ' + url, re.I)):
                         urls.append(url)
         if len(set(urls)) > 30:
             raise ValueError(f'Too many attachments at {call.official_url}; narrow the content selector')
-        return [self.fetch(url) for url in dict.fromkeys(urls)]
+        documents = []
+        for url in dict.fromkeys(urls):
+            try:
+                documents.append(self.fetch(url))
+            except (urllib.error.HTTPError, SourceBlocked) as error:
+                if url in call.documents or (isinstance(error, urllib.error.HTTPError) and error.code not in (403, 404, 410)):
+                    raise
+                if self.job:
+                    self.job.write(f'Optional attachment unavailable {url}: {error}')
+        return documents

@@ -1,12 +1,18 @@
 """Discover calls, extract documented facts and publish validated Wagtail revisions."""
 
+import re
+
 from django.db import transaction
 from django.utils import timezone
 
-from . import choices as c, llm
+from . import choices as c, evidence as evidence_check
 from .adapters import ADAPTERS
 from .models import Category, Extraction, Job, Organization, Scheme
-from .text import normalize
+
+
+class WithdrawnCall(ValueError):
+    pass
+
 
 @transaction.atomic
 def ensure_organization(key):
@@ -17,29 +23,21 @@ def ensure_organization(key):
     return organization
 
 
-def verify(data, text):
-    """Unwraps quoted fields, dropping values whose quote is not in the text and combinations the model rejects."""
-    source, evidence, notes = normalize(text), {}, []
-    for name in llm.QUOTED:
-        value, quote = data[name]['value'], data[name]['quote'].strip()
-        if value in (None, []):
-            pass
-        elif quote and normalize(quote) in source:
-            evidence[name] = quote
-        else:
-            notes.append(f'dropped {name}={value!r}: its quote is not in the text')
-            value = [] if isinstance(value, list) else None
-        data[name] = value
+def verify(data, documents, organization=None):
+    geography = ({'country': organization.country, 'name': organization.name}
+                 if organization and organization.type == c.OrganizationType.SUBNATIONAL_GOVT else None)
+    fields, evidence, notes = evidence_check.check(data, documents, geography)
     for rule, countries in [('applicant_rule', 'applicant_countries'), ('work_rule', 'work_countries')]:
-        if (data[rule] == c.CountryRule.ANY) != (not data[countries]):
-            data[rule], data[countries] = c.CountryRule.ANY, []
-    if (data['amount_min'] is not None or data['amount_max'] is not None) and not (data['currency'] and data['amount_period']):
-        notes.append('dropped amounts: no currency or period')
-        data['amount_min'] = data['amount_max'] = None
-    if data['application_fee'] is not None and not data['currency']:
-        notes.append('dropped application_fee: no currency')
-        data['application_fee'] = None
-    return data, evidence, notes
+        if (fields[rule] == c.CountryRule.ANY) != (not fields[countries]):
+            if evidence[countries]['status'] != 'rejected':
+                evidence[countries].update(status='rejected', reason='country rule and countries disagree')
+            notes.append(f'evidence rejected {countries}: country rule and countries disagree')
+    for name in ('amount_min', 'amount_max', 'application_fee'):
+        if fields[name] is not None and (not fields['currency'] or (name != 'application_fee' and not fields['amount_period'])):
+            evidence[name].update(status='rejected', reason='missing supported currency or amount period')
+            notes.append(f'evidence rejected {name}: missing supported currency or amount period')
+            fields[name] = None
+    return fields, evidence, notes
 
 
 def to_model(name, value):
@@ -54,14 +52,23 @@ def to_model(name, value):
 
 
 @transaction.atomic
-def apply(org, call, docs, fields, evidence, settings, version):
+def apply(org, call, docs, fields, evidence, settings, version, raw_output=None):
     """Apply only changed source facts, leaving other editorial corrections intact."""
     scheme = Scheme.objects.select_for_update().filter(slug=call.slug).first()
     # Automated publication must not overwrite a draft, lock, or editorial withdrawal.
     if scheme and (scheme.locked or scheme.has_unpublished_changes or not scheme.live):
         raise ValueError('Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.')
-    last = scheme.extractions.first() if scheme else None
+    last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     output = {**fields, **call.facts}
+    if last:
+        retained = {name for name, record in evidence.items()
+                    if isinstance(record, dict) and record.get('status') == 'rejected'}
+        funding = {'amount_min', 'amount_max', 'currency', 'amount_period', 'application_fee'}
+        if retained & funding:
+            retained |= funding  # Never pair an old amount with a new currency or period.
+        for name in retained & last.output.keys() - call.facts.keys():
+            output[name] = last.output[name]
+            evidence.setdefault(name, {})['retained_previous'] = last.output[name]
     changed = [name for name, value in output.items() if not last or last.output.get(name) != value]
     created = scheme is None
     if created:
@@ -91,7 +98,7 @@ def apply(org, call, docs, fields, evidence, settings, version):
     if changed or not last or last.prompt_version != version or set(last.documents.all()) != set(docs):
         Extraction.objects.create(
             scheme=scheme, doc_kind=c.DocKind.NEW_CALL, model=settings.model, prompt_version=version,
-            output=output, evidence=evidence, status=c.ExtractionStatus.APPLIED,
+            output=output, evidence=evidence, raw_output=raw_output or {}, status=c.ExtractionStatus.APPLIED,
             applied_revision=revision or scheme.live_revision).documents.set(docs)
     return 'created' if created else 'updated' if changed else 'unchanged'
 
@@ -99,8 +106,10 @@ def apply(org, call, docs, fields, evidence, settings, version):
 def prepare(adapter, call, version):
     """Fetch documents and resolve cached extraction data on the calling thread."""
     scheme = Scheme.objects.filter(slug=call.slug).first()
-    last = scheme.extractions.first() if scheme else None
+    last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
+    if any(re.search(r'\bthis scheme is discontinued\b', doc.text, re.I) for doc in docs):
+        raise WithdrawnCall('The source explicitly says this scheme is discontinued.')
     if not docs or not any(doc.text.strip() for doc in docs):
         raise ValueError('Call has no document text.')
     facts = call.facts

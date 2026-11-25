@@ -327,3 +327,221 @@ class BrowserFallbackTests(TestCase):
             with self.assertRaises(SourceBlocked):
                 adapter.browser_download('https://another.org/call')
             self.assertEqual(render.call_count, 2)
+
+
+class EvidenceTests(TestCase):
+    def doc(self, text, pk=1):
+        from types import SimpleNamespace
+        return SimpleNamespace(pk=pk, url=f'https://example.org/{pk}', text=text)
+
+    def test_formatting_and_indian_amount_units(self):
+        from .evidence import locate, supported
+        for source, quote, value in [
+            ('Funding up to ₹1.5 crore.', 'Funding up to Rs. 150 lakh.', 15000000),
+            ('Grant: INR 50,00,000', 'Grant: INR 50 lakh', 5000000),
+            ('Maximum Rs. 2 cr.', 'Maximum Rs. 2 crore.', 20000000),
+        ]:
+            with self.subTest(source=source):
+                self.assertIsNotNone(locate(quote, [self.doc(source)]))
+                self.assertEqual(supported('amount_max', value, quote), '')
+                self.assertTrue(supported('amount_max', value // 10, quote))
+        self.assertIsNotNone(locate('The scientific fellowship requires endorsement.', [self.doc(
+            '--- Page 2 ---\nThe scientiﬁc fellow-\nship requires [endorsement](https://example.org/form).')]))
+
+    def test_evidence_does_not_change_numbers_negation_or_source(self):
+        from .evidence import locate
+        for quote in ('Applicants must be aged 50.', 'Applicants are eligible.', 'Applicants … eligible.'):
+            self.assertIsNone(locate(quote, [self.doc('Applicants must be aged 35. Applicants are not eligible.')]))
+        self.assertIsNone(locate('Indian researchers can apply', [self.doc('Indian researchers'), self.doc('can apply', 2)]))
+        self.assertIsNone(locate('India', [self.doc('Indian')]))
+
+    def test_value_checks(self):
+        from .evidence import supported
+        for field, good, bad, quote in [
+            ('duration_months', 36, 3, 'Tenure is three years.'),
+            ('age_max', 35, 50, 'Maximum age is 35 years.'),
+            ('currency', 'INR', 'USD', 'Funding of Rs. 5 lakh.'),
+            ('starts_at', '2026-11-25T00:00:00+05:30', '2027-11-25T00:00:00+05:30', 'Applications open on 25th November 2026.'),
+            ('requires_endorsement', False, True, 'Institutional endorsement is not required.'),
+            ('covered_costs', ['travel'], ['travel', 'equipment'], 'Travel costs are covered.'),
+            ('applicant_countries', ['IN'], ['IN', 'US'], 'Indian citizens may apply.'),
+        ]:
+            with self.subTest(field=field):
+                self.assertEqual(supported(field, good, quote), '')
+                self.assertTrue(supported(field, bad, quote))
+
+    def test_raw_evidence_and_rejections_are_retained(self):
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data['age_max'] = {'value': 50, 'quote': 'Maximum age 35 years.'}
+        data['amount_max'] = {'value': 15000000, 'quote': 'Funding up to Rs. 1.5 cr.'}
+        fields, evidence, notes = check(data, [self.doc('--- Page 3 ---\nMaximum age 35 years. Funding up to Rs. 1.5 cr.')])
+        self.assertIsNone(fields['age_max'])
+        self.assertEqual(data['age_max']['value'], 50)
+        self.assertEqual(evidence['age_max']['status'], 'rejected')
+        self.assertEqual(evidence['amount_max']['page'], 3)
+        self.assertEqual(evidence['amount_max']['document'], 1)
+        self.assertTrue(notes)
+
+    def test_malformed_llm_output_retries_without_accepting_extra_json(self):
+        import json
+        with patch('catalog.llm._extract', side_effect=[json.JSONDecodeError('Extra data', '{}{}', 2), ({'ok': True}, {})]) as request:
+            self.assertEqual(llm.extract('', '', '', {}, ''), ({'ok': True}, {}))
+            self.assertEqual(request.call_count, 2)
+        with patch('catalog.llm._extract', side_effect=json.JSONDecodeError('Extra data', '{}{}', 2)):
+            with self.assertRaises(llm.LLMError):
+                llm.extract('', '', '', {}, '')
+
+    def test_approved_date_inference_preserves_precision(self):
+        from .evidence import check, supported
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        quote = 'Applications open in the first week of November 2026.'
+        data['starts_at'] = {'value': '2026-11-01T00:00:00+05:30', 'quote': quote}
+        fields, evidence, _ = check(data, [self.doc(quote)])
+        self.assertEqual(fields['starts_at'], data['starts_at']['value'])
+        self.assertEqual(evidence['starts_at']['status'], 'inferred')
+        self.assertEqual(evidence['starts_at']['precision'], 'week_start')
+        self.assertTrue(supported('starts_at', '2026-12-01T00:00:00+05:30', quote))
+        self.assertTrue(supported('starts_at', '2027-11-01T00:00:00+05:30', quote))
+
+    def test_strict_age_boundaries_and_amount_bound_direction(self):
+        from .evidence import supported
+        self.assertEqual(supported('age_max', 39, 'Applicants must be under 40 years of age.'), '')
+        self.assertEqual(supported('age_min', 19, 'Applicants must be older than 18 years.'), '')
+        self.assertTrue(supported('amount_max', 100000, 'Minimum grant Rs. 1 lakh.'))
+        self.assertTrue(supported('amount_min', 100000, 'Maximum grant Rs. 1 lakh.'))
+
+    def test_partial_cost_evidence_keeps_supported_items(self):
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data['covered_costs'] = {'value': ['travel', 'equipment'], 'quote': 'Travel costs are covered.'}
+        fields, evidence, _ = check(data, [self.doc('Travel costs are covered.')])
+        self.assertEqual(fields['covered_costs'], ['travel'])
+        self.assertEqual(evidence['covered_costs']['status'], 'partial')
+        self.assertEqual(evidence['covered_costs']['value'], ['travel', 'equipment'])
+
+
+class RepairRegressionTests(TestCase):
+    def test_malformed_head_does_not_discard_main_content(self):
+        from .text import to_text
+        text = to_text(b'<html><head><title>ISRO</title><script>menu()</script><main>Research grants pay for equipment.</main></html>', 'text/html')
+        self.assertIn('Research grants pay for equipment.', text)
+        self.assertNotIn('menu()', text)
+
+    def test_unavailable_optional_attachment_keeps_primary_document(self):
+        from urllib.error import HTTPError
+        from .adapters.listing import ListingAdapter
+        adapter = ListingAdapter(Job(adapter='birac'))
+        adapter.organization = {'slug': 'example'}
+        call = adapter.make_call('Grant', 'https://example.org/grant', '')
+        body = b'<main><a href="/guidelines.pdf">Guidelines</a><a href="/results.pdf">Results</a></main>'
+        def fetch(url):
+            if url.endswith('.pdf'):
+                raise HTTPError(url, 404, 'Not Found', {}, None)
+            return 'primary'
+        with patch.object(adapter, 'download', return_value=(body, {'Content-Type': 'text/html'}, call.official_url)), patch.object(adapter, 'fetch', side_effect=fetch) as request:
+            self.assertEqual(adapter.documents(call), ['primary'])
+        self.assertEqual(request.call_count, 2)
+        self.assertIn('Optional attachment unavailable', adapter.job.log)
+
+    def test_rejected_country_evidence_does_not_publish_or_become_any(self):
+        org = Organization.objects.create(**ANRF.organization)
+        call = Call(name='Grant', slug='anrf-review', official_url='https://example.org', documents=['https://example.org'])
+        doc = FetchedDocument.objects.create(url='https://example.org', sha256='review', text='Funding is available.')
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data.update(applicant_rule='only', work_rule='any')
+        data['applicant_countries'] = {'value': ['IN'], 'quote': 'Indian citizens only.'}
+        settings = PipelineSettings(openai_api_key='test', model='test')
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        with patch.object(adapter, 'calls', return_value=[call]), patch.object(adapter, 'fetch', return_value=doc), patch('catalog.models.PipelineSettings.load', return_value=settings), patch('catalog.llm.extract', return_value=(data, {})):
+            self.assertEqual(adapter.run().status, 'failed')
+        self.assertFalse(Scheme.objects.exists())
+        record = Extraction.objects.get()
+        self.assertEqual(record.status, 'needs_source')
+        self.assertEqual(record.output['applicant_rule'], 'only')
+        self.assertEqual(record.raw_output['applicant_countries']['value'], ['IN'])
+        self.assertEqual(record.evidence['applicant_countries']['reason'], 'evidence excerpt not found in a single source page')
+
+    def test_context_recovery_checks_values_and_polarity(self):
+        from types import SimpleNamespace
+        from .evidence import recover
+        doc = SimpleNamespace(pk=1, url='https://example.org', text='Researchers and scientists from Afghanistan, Bangladesh, Bhutan, Maldives, Myanmar, Nepal, Sri Lanka and Thailand may apply.')
+        evidence = recover('applicant_countries', ['AF', 'BD', 'BT', 'MV', 'MM', 'NP', 'LK', 'TH'], 'citizen/permanent resident of Afghanistan, Bangladesh, Bhutan, Maldives, Myanmar, Nepal, Sri Lanka and Thailand', [doc])
+        self.assertIsNotNone(evidence)
+        self.assertEqual(evidence['method'], 'recovered_context')
+        doc.text = 'Funding is not available up to Rs. 5 lakh per project.'
+        self.assertIsNone(recover('amount_max', 500000, 'Funding available up to Rs. 5 lakh per project.', [doc]))
+        doc.text = 'Funding is available up to Rs. 50 lakh per project.'
+        self.assertIsNone(recover('amount_max', 500000, 'Funding available up to Rs. 5 lakh per project.', [doc]))
+
+    def test_currency_inference_and_exclusions(self):
+        from .evidence import supported
+        self.assertEqual(supported('currency', 'INR', 'Maximum funding of 5 lakh.'), '')
+        self.assertTrue(supported('currency', 'INR', 'Maximum funding of US$ 5 lakh.'))
+        self.assertTrue(supported('amount_max', 50, 'The grant covers 50% of costs.'))
+        self.assertTrue(supported('covered_costs', ['travel'], 'Travel is not reimbursed.'))
+        self.assertTrue(supported('age_max', 40, 'Applicants must be under 40 years of age.'))
+        self.assertTrue(supported('age_max', 4, 'Applicants must be below forty-five (45) years of age.'))
+
+    def test_parser_version_invalidates_http_validators(self):
+        from .text import VERSION
+        FetchedDocument.objects.create(url='https://example.org', sha256='old', text='', etag='old-etag', parser_version='old')
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        with patch.object(adapter, 'download', return_value=(b'<p>Valid grant text</p>', {'Content-Type': 'text/html'}, 'https://example.org')) as request:
+            doc = adapter.fetch('https://example.org')
+        request.assert_called_once_with('https://example.org', {})
+        self.assertEqual(doc.parser_version, VERSION)
+        self.assertIn('Valid grant text', doc.text)
+
+    def test_local_geography_is_explicitly_inferred(self):
+        from types import SimpleNamespace
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data['work_countries'] = {'value': ['IN'], 'quote': 'government colleges across the state'}
+        doc = SimpleNamespace(pk=1, url='https://example.org', text=data['work_countries']['quote'])
+        fields, evidence, _ = check(data, [doc], {'name': 'Tamil Nadu State Council', 'country': 'IN'})
+        self.assertEqual(fields['work_countries'], ['IN'])
+        self.assertEqual(evidence['work_countries']['status'], 'inferred')
+        fields, _, _ = check(data, [doc])
+        self.assertEqual(fields['work_countries'], [])
+
+    def test_certificate_chain_fallback_still_requires_browser_verification(self):
+        import ssl
+        from urllib.error import URLError
+        from .adapters.browser import SourceBlocked
+        adapter = ANRF(None)
+        with patch('urllib.request.urlopen', side_effect=URLError(ssl.SSLCertVerificationError('incomplete chain'))), patch.object(adapter, 'browser_download', side_effect=SourceBlocked('Hostname mismatch')):
+            with self.assertRaises(SourceBlocked):
+                adapter.download('https://example.org/grant')
+        self.assertFalse(adapter._responses)
+
+    def test_amount_ranges_share_units_and_preserve_bound_direction(self):
+        from .evidence import supported, canonical
+        self.assertEqual(canonical('Rs. 5–10 lakh'), canonical('INR 500000 to 1000000'))
+        self.assertEqual(supported('amount_min', 500000, 'Funding of Rs. 5–10 lakh'), '')
+        self.assertEqual(supported('amount_max', 1000000, 'Funding of Rs. 5–10 lakh'), '')
+        self.assertTrue(supported('amount_max', 500000, 'Funding of Rs. 5–10 lakh'))
+
+    def test_rejected_new_fact_preserves_published_value(self):
+        org = Organization.objects.create(**ANRF.organization)
+        call = Call(name='Grant', slug='anrf-preserve', official_url='https://example.org', documents=[])
+        settings = PipelineSettings(model='test')
+        doc = FetchedDocument.objects.create(url='https://example.org', sha256='preserve', text='Maximum age 35 years.')
+        fields = {'grant_type': 'research_grant', 'age_max': 35}
+        pipeline.apply(org, call, [doc], fields, {}, settings, 'old')
+        rejected = {'age_max': {'status': 'rejected', 'value': 50, 'reason': 'unsupported'}}
+        pipeline.apply(org, call, [doc], {**fields, 'age_max': None}, rejected, settings, 'new')
+        self.assertEqual(Scheme.objects.get().age_max, 35)
+        self.assertEqual(Extraction.objects.first().evidence['age_max']['retained_previous'], 35)
+
+    def test_retained_amount_keeps_its_currency_and_period(self):
+        org = Organization.objects.create(**ANRF.organization)
+        call = Call(name='Grant', slug='anrf-funding', official_url='https://example.org', documents=[])
+        settings = PipelineSettings(model='test')
+        doc = FetchedDocument.objects.create(url='https://example.org', sha256='funding', text='INR 100000 total.')
+        fields = {'grant_type': 'research_grant', 'amount_max': 100000, 'currency': 'INR', 'amount_period': 'total'}
+        pipeline.apply(org, call, [doc], fields, {}, settings, 'old')
+        rejected = {'amount_max': {'status': 'rejected', 'value': 10000}}
+        pipeline.apply(org, call, [doc], {**fields, 'amount_max': None, 'currency': 'USD', 'amount_period': 'per_year'}, rejected, settings, 'new')
+        scheme = Scheme.objects.get()
+        self.assertEqual((scheme.amount_max, scheme.currency, scheme.amount_period), (100000, 'INR', 'total'))

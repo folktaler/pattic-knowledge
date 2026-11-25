@@ -16,10 +16,11 @@ class Source:
     attachment_hosts: tuple = ()
     adapter: type = ListingAdapter
     rendered: bool = False
+    empty_message: str = ''
 
 
 SOURCES = {
-    'dst': Source('Department of Science and Technology', 'https://www.dst.gov.in/', adapter=MinistryAdapter),
+    'dst': Source('Department of Science and Technology', 'https://www.dst.gov.in/', adapter=MinistryAdapter, content='main, article, .entry-content, .about-fellow, .wrap-style, section.container-fluid'),
     'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org/', kind='private_foundation', rendered=True, programmes=(
         Programme('India Alliance Career Development Grants', '/team-science-grants'),
         Programme('India Alliance Catalytic Collaborative Grants', '/clinical-public-health-research-centres'),
@@ -27,9 +28,8 @@ SOURCES = {
         Programme('India Alliance Early Career Clinical and Public Health Fellowship', '/fellowships', key='cphe'),
         Programme('India Alliance Intermediate Clinical and Public Health Fellowship', '/fellowships', key='cphi'),
     ), content='app-root'),
-    'dbt': Source('Department of Biotechnology', 'https://dbtindia.gov.in/', listings=(
-        Listing('/whats-new/call-for-proposals', 'table tbody tr', 'a[href]', 'td:nth-child(2)',
-                next_page='li.pager-next a', pages=10),)),
+    'dbt': Source('Department of Biotechnology', 'https://dbt.gov.in/', listings=(
+        Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
     'birac': Source('Biotechnology Industry Research Assistance Council', 'https://birac.nic.in/', listings=(
         Listing('/cfp.php', 'a[href^="cfp_view.php?"]'),), content='.container'),
     'icmr': Source('Indian Council of Medical Research', 'https://www.icmr.gov.in/', listings=(
@@ -44,8 +44,8 @@ SOURCES = {
         Programme('CSIR Bhatnagar Fellowship', '/Home/Index/1/Default/3423/68'),
     ), content='#main-content-section'),
     'isro': Source('Indian Space Research Organisation', 'https://www.isro.gov.in/', programmes=(
-        Programme('ISRO RESPOND Research Grants', '/ISRO_EN/ResearchGrants.html',
-                  ('/ISRO_EN/SubmissionofResearchProposal.html',)),
+        Programme('ISRO RESPOND Research Grants', '/ResearchGrants.html',
+                  ('/SubmissionofResearchProposal.html',)),
     ), content='main, .container'),
     'brns': Source('Board of Research in Nuclear Sciences', 'https://brns.res.in/', programmes=(
         Programme('BRNS Relevant Research Projects', '/brns_rp.php', key='rp'),
@@ -54,15 +54,17 @@ SOURCES = {
         Programme('K. S. Krishnan Research Associateship', '/brns_fellowship.php'),
         Programme('BRNS Visiting Scientist Scheme', '/brns_vss.php'),
     ), listings=(Listing('/', 'a[href*="content_details.php"]', include=r'call.*research projects'),), content='body'),
-    'drdo': Source('Defence Research and Development Organisation', 'https://academyresearch.drdo.gov.in/', programmes=(
-        Programme('DRDO Extramural Research Grant — ERIPR', '/DRDO/ERIPR_ERG'),
-        Programme('DRDO Aeronautics Research and Development Board Grant', '/DRDO/ARDB_ERG'),
-        Programme('DRDO Armaments Research Board Grant', '/DRDO/ARMREB_ERG'),
-        Programme('DRDO Naval Research Board Grant', '/DRDO/NRB_ERG'),
-        Programme('DRDO Life Sciences Research Board Grant', '/DRDO/LSRB_ERG'),
-    ), content='body'),
+    'drdo': Source('Defence Research and Development Organisation', 'https://drdo.gov.in/', programmes=(
+        # The official common application covers ERIPR and all four boards,
+        # including their submission routes; the research portal resets connections.
+        Programme('DRDO Extramural Research Grant — ERIPR', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='eripr'),
+        Programme('DRDO Aeronautics Research and Development Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='ardb'),
+        Programme('DRDO Armaments Research Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='armreb'),
+        Programme('DRDO Naval Research Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='nrb'),
+        Programme('DRDO Life Sciences Research Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='lsrb'),
+    )),
     'moes': Source('Ministry of Earth Sciences', 'https://www.moes.gov.in/', programmes=(
-        Programme('MoES Extramural Research Support', '/extramural-support'),
+        Programme('MoES Extramural Research Support', '/static/uploads/2025/07/22b8458d7218db2b9657ea8b0cfe3a61.pdf'),
     )),
     'ayush': Source('Ministry of Ayush', 'https://ayush.gov.in/', programmes=(
         Programme('AYURGYAN Research and Innovation', '/assets/pdf/schemes/ayurgyan/ResearchAndInv.pdf'),
@@ -79,9 +81,9 @@ SOURCES = {
         Programme('CEFIPRA Industry-Academia Research and Development', '/PgmIA.aspx?p=IR'),
         Programme('Raman Charpak Fellowship', '/PgmMF.aspx?p=RC'),
     ), content='form'),
-    'icar': Source('Indian Council of Agricultural Research', 'https://icar.gov.in/', listings=(
-        Listing('/en/national-agricultural-science-fund-nasf', '.region-content a[href]', include=r'call|invitation|proposal', exclude=r'ongoing|closed|glimpses'),
-    )),
+    'icar': Source('Indian Council of Agricultural Research', 'https://icar.org.in/', listings=(
+        Listing('/en/national-agricultural-science-fund-nasf', 'article a[href]', include=r'call|invitation|proposal', exclude=r'ongoing|closed|glimpses'),
+    ), empty_message='NASF programme page lists no current call links.'),
     'mnre': Source('Ministry of New and Renewable Energy', 'https://mnre.gov.in/', adapter=MinistryAdapter),
     'meity': Source('Ministry of Electronics and Information Technology', 'https://www.meity.gov.in/', adapter=MinistryAdapter),
     'nmhs': Source('Ministry of Environment, Forest and Climate Change — NMHS', 'https://nmhs.org.in/', listings=(
@@ -117,7 +119,7 @@ SOURCES = {
     ), content='.entry-content'),
     'gujcost': Source('Gujarat Council on Science and Technology', 'https://gujcost.gujarat.gov.in/', kind='subnational_govt', listings=(
         Listing('/Home/STIPG', '.card a[href]', include=r'call.*proposals|guidelines|application form'),
-    ), content='.card'),
+    ), content='.card', empty_message='STI page lists policy and sanctioned projects, but no current call links.'),
     'tata': Source('Tata Trusts', 'https://www.tatatrusts.org/', kind='private_foundation', programmes=(
         Programme('Tata Trusts Institutional Grants', '/join-us/opportunities-for-grantees'),
     ), content='body'),
@@ -133,9 +135,11 @@ SOURCES = {
     'mazumdarshaw': Source('Mazumdar Shaw Medical Foundation', 'https://tbi.ms-mf.org/', kind='private_foundation', programmes=(
         Programme('MSMF Technology Business Incubator', '/apply-now/', ('/facilities/', '/incite/')),
     ), content='main, .elementor'),
-    'rashtriya': Source('Rashtriya Vigyan Puraskar', 'https://awards.gov.in/', listings=(
-        Listing('/Home/Awardpedia', 'a[href]', include=r'^Rashtriya Vigyan Puraskar$'),
-    ), content='main, .container'),
+    'rashtriya': Source('Rashtriya Vigyan Puraskar', 'https://www.awards.gov.in/', programmes=(
+        # The portal's expired-round detail link redirects to all awards. This official
+        # circular retains the 2026 dates and complete guidelines.
+        Programme('Rashtriya Vigyan Puraskar 2026', 'https://mines.gov.in/admin/download/69d8ea410eb091775823425.pdf'),
+    )),
     'rohininilekani': Source('Rohini Nilekani Philanthropies', 'https://rohininilekaniphilanthropies.org/', kind='private_foundation', programmes=(
         Programme('Samvardhan Biodiversity and Conservation Fellowship', '/resources/press-release-launching-the-samvardhan-biodiversity-conservation-fellowship/'),
     ), content='main, article, .entry-content'),
@@ -156,14 +160,16 @@ SOURCES = {
         Programme('Sun Pharma Special Fellowship in Public Health', '/special_awards'),
     ), content='main, .container', attachment_hosts=('devsciencefoundation.sunkonnect.in',)),
     'insa': Source('Indian National Science Academy', 'https://insaindia.res.in/', kind='academy', listings=(
-        Listing('/', 'a[href]', include=r'Call for Research Proposal on History|INDIA SCIENCE AND RESEARCH FELLOWSHIP|Guidelines.*Young Associates', exclude=r'INSPIRE|Summer Research|FAST.SF'),
+        Listing('/', 'a[href]', include=r'Call for Research Proposal on History|INDIA SCIENCE AND RESEARCH FELLOWSHIP|Guidelines.*Young Associates', exclude=r'INSPIRE|Summer Research|FAST.SF|2024-25'),
     ), content='.entry-content'),
-    'iasc': Source('Indian Academy of Sciences', 'https://www.ias.ac.in/', kind='academy', listings=(
-        Listing('https://insaindia.res.in/', 'a[href*="webjapps.ias.ac.in/fellowship"]'),
-    ), content='body', attachment_hosts=('webjapps.ias.ac.in',)),
-    'nasi': Source('National Academy of Sciences, India', 'https://nasi.org.in/', kind='academy', listings=(
-        Listing('/', 'a[href$=".pdf"]', include=r'Senior Scientist|Distinguished Professor|Young Scientist Award', exclude=r'list|result|elected'),
-    ), content='main, .entry-content'),
+    'iasc': Source('Indian Academy of Sciences', 'https://webjapps.ias.ac.in/', kind='academy', programmes=(
+        Programme('Science Academies Summer Research Fellowship 2027', '/fellowship2027/',
+                  ('/fellowship2027/application_instructions.jsp',)),
+    ), content='body'),
+    'nasi': Source('National Academy of Sciences, India', 'https://nasi.ac.in/', kind='academy', programmes=(
+        Programme('NASI Senior Scientist', '/assets/images/pdf-doc/NASI_Chairs_Scientists_Schemes_Glance.pdf', key='senior-scientist'),
+        Programme('NASI Distinguished Chair Professor', '/assets/images/pdf-doc/NASI_Chairs_Scientists_Schemes_Glance.pdf', key='chair-professor'),
+    )),
     'qualcomm': Source('Qualcomm India', 'https://www.qualcomm.com/', kind='corporate', rendered=True, listings=(
         Listing('/research/university-relations/innovation-fellowship', 'a[href*="innovation-fellowship/"][href$="-india"]', name='Qualcomm Innovation Fellowship — India'),
     )),
@@ -185,5 +191,5 @@ def adapters():
             '__module__': __name__, 'base_url': source.url,
             'organization': {'name': source.name, 'slug': key, 'type': source.kind, 'country': 'IN', 'url': source.url},
             'listings': source.listings, 'programmes': source.programmes,
-            'content': source.content, 'attachment_hosts': source.attachment_hosts, 'rendered': source.rendered,
+            'content': source.content, 'empty_message': source.empty_message, 'attachment_hosts': source.attachment_hosts, 'rendered': source.rendered,
         })

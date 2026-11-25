@@ -1,8 +1,10 @@
 """Bounded Chromium fallback; challenge pages are never source documents."""
+import base64
 import os
 import re
 import shutil
 from email.message import Message
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -84,13 +86,34 @@ def fetch(url, profile, user_agent=USER_AGENT):
                         final = page.url
                     else:
                         # Downloads and JSON must retain their original bytes, not Chrome's viewer DOM.
-                        document = context.request.get(response.url, timeout=30000)
-                        if not document.ok:
-                            raise SourceBlocked(f'Browser document HTTP {document.status}: {url}')
-                        body, final = document.body(), document.url
-                        headers = Message()
-                        for key, value in document.headers.items():
-                            headers[key] = value
+                        # PDF viewers replace the navigation body. Fetch in the browser's
+                        # origin context so Chromium's verified certificate chain is reused.
+                        target = response.url
+                        origin = urlsplit(target)
+                        binary = context.new_page()
+                        try:
+                            binary.goto(f'{origin.scheme}://{origin.netloc}/', wait_until='domcontentloaded', timeout=30000)
+                            result = binary.evaluate("""async url => {
+                                const r = await fetch(url, {signal: AbortSignal.timeout(30000)});
+                                if (!r.ok) throw new Error(`Document HTTP ${r.status}`);
+                                const reader = r.body.getReader(), chunks = []; let size = 0;
+                                for (;;) {
+                                    const {done, value} = await reader.read(); if (done) break;
+                                    size += value.length;
+                                    if (size > 30 * 1024 * 1024) { await reader.cancel(); throw new Error('Document exceeds 30 MB'); }
+                                    chunks.push(value);
+                                }
+                                let data = '';
+                                for (const chunk of chunks)
+                                    for (let i = 0; i < chunk.length; i += 8192)
+                                        data += String.fromCharCode(...chunk.subarray(i, i + 8192));
+                                return {data: btoa(data), url: r.url, type: r.headers.get('content-type')};
+                            }""", target)
+                            body, final = base64.b64decode(result['data']), result['url']
+                            headers = {'Content-Type': result['type'] or ''}
+                        finally:
+                            binary.close()
+
                     if response.status >= 400:
                         raise SourceBlocked(f'Browser HTTP {response.status}: {url}')
                     if len(body) > 30 * 1024 * 1024:
@@ -100,5 +123,7 @@ def fetch(url, profile, user_agent=USER_AGENT):
                     # Rendered HTML has no usable origin validators or content length.
                     return body, {'Content-Type': headers.get('Content-Type', '')}, final
             raise SourceBlocked(f'Browser challenge persisted after two visits: {url}')
+        except Error as error:
+            raise SourceBlocked(str(error).split('\n', 1)[0]) from None
         finally:
             context.close()

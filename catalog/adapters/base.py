@@ -1,5 +1,6 @@
 """Shared source contract and fetching. Adapters only implement discovery and source-specific parsing."""
 import hashlib
+import ssl
 import time
 import tempfile
 import urllib.error
@@ -12,7 +13,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from django.utils import timezone
 
-from ..text import to_text
+from ..text import VERSION as TEXT_VERSION, to_text
 from . import browser
 
 
@@ -42,6 +43,7 @@ class Adapter(ABC):
     base_url = ''
     user_agent = browser.USER_AGENT
     rendered = False
+    empty_message = ''
     workers = 6
 
     def __init__(self, job):
@@ -50,6 +52,7 @@ class Adapter(ABC):
         self._responses = {}
         self._requested = {}
         self._blocked_hosts = {}
+        self._browser_hosts = set()
 
     @abstractmethod
     def calls(self):
@@ -79,6 +82,10 @@ class Adapter(ABC):
         if url in self._responses:
             return self._responses[url]
         host = urlsplit(url).netloc
+        if host in self._browser_hosts:
+            result = self.browser_download(url)
+            self._responses[url] = result
+            return result
         for attempt in range(3):
             time.sleep(max(0, 1 - (time.monotonic() - self._requested.get(host, 0))))
             self._requested[host] = time.monotonic()
@@ -100,7 +107,13 @@ class Adapter(ABC):
                     return result
                 if error.code == 304 or (error.code != 429 and error.code < 500) or attempt == 2:
                     raise
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError) as error:
+                if isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError):
+                    # Chromium can build incomplete issuer chains; it still verifies TLS and hostnames.
+                    result = self.browser_download(url)
+                    self._browser_hosts.add(host)
+                    self._responses[url] = result
+                    return result
                 if attempt == 2:
                     raise
             if self.job:
@@ -120,9 +133,9 @@ class Adapter(ABC):
         job = self.job
         last, started = FetchedDocument.objects.filter(url=url).first(), time.monotonic()
         headers = {}
-        if last and last.etag:
+        if last and last.parser_version == TEXT_VERSION and last.etag:
             headers['If-None-Match'] = last.etag
-        if last and last.last_modified:
+        if last and last.parser_version == TEXT_VERSION and last.last_modified:
             headers['If-Modified-Since'] = last.last_modified
         try:
             body, info, final_url = self.download(url, headers)
@@ -136,7 +149,7 @@ class Adapter(ABC):
         text = self.to_text(body, content_type, final_url)
         doc, _ = FetchedDocument.objects.update_or_create(
             url=url, sha256=hashlib.sha256(text.encode()).hexdigest(),
-            defaults={'job': job, 'final_url': final_url, 'content_type': content_type, 'etag': info.get('ETag', ''),
+            defaults={'job': job, 'final_url': final_url, 'content_type': content_type, 'parser_version': TEXT_VERSION, 'etag': info.get('ETag', ''),
                       'last_modified': info.get('Last-Modified', ''), 'fetched_at': timezone.now(),
                       'text': text})
         job.write(f'GET {url}: {len(body) // 1024} KB, {len(doc.text):,} chars of text in {time.monotonic() - started:.1f}s')
@@ -148,8 +161,8 @@ class Adapter(ABC):
         """Shared runner: fetch serially, extract concurrently, publish on the calling thread."""
         from taggit.models import Tag
 
-        from .. import choices as c, llm, pipeline
-        from ..models import Category, PipelineSettings
+        from .. import choices as c, evidence, llm, pipeline
+        from ..models import Category, Extraction, PipelineSettings, Scheme
 
         job, started = self.job, time.monotonic()
 
@@ -158,8 +171,8 @@ class Adapter(ABC):
             job.write(f'{call.slug}: failed: {error!r}')
             job.save()
 
-        def publish(call, docs, fields, evidence):
-            result = pipeline.apply(job.organization, call, docs, fields, evidence, settings, version)
+        def publish(call, docs, fields, checked, raw_output=None):
+            result = pipeline.apply(job.organization, call, docs, fields, checked, settings, version, raw_output)
             if result != 'unchanged':
                 setattr(job, result, getattr(job, result) + 1)
             job.write(f'{call.slug}: {result}')
@@ -176,7 +189,9 @@ class Adapter(ABC):
             tags = ', '.join(Tag.objects.order_by('name').values_list('name', flat=True))
             calls = list(self.calls())
             if not calls:
-                raise RuntimeError('The source listed no calls; the adapter may need updating.')
+                if not self.empty_message:
+                    raise RuntimeError('The source listed no calls; the adapter may need updating.')
+                job.write(self.empty_message)
             if len({call.slug for call in calls}) != len(calls):
                 raise ValueError('The source listed duplicate call slugs.')
             job.found = len(calls)
@@ -197,16 +212,26 @@ class Adapter(ABC):
                         future = pool.submit(llm.extract, settings.openai_api_key, settings.model,
                                              prompt, schema, context)
                         pending[future] = call, docs, text
+                    except pipeline.WithdrawnCall as error:
+                        job.write(f'{call.slug}: skipped withdrawn call: {error}')
+                        job.save()
                     except Exception as error:
                         fail(call, error)
                 for future in as_completed(pending):
                     call, docs, text = pending[future]
                     try:
                         data, _ = future.result()
-                        fields, evidence, notes = pipeline.verify(data, text)
+                        fields, checked, notes = pipeline.verify(data, docs, job.organization)
                         for note in notes:
                             job.write(f'{call.slug}: {note}')
-                        publish(call, docs, fields, evidence)
+                        if any(checked[name]['status'] == 'rejected' for name in evidence.CRITICAL if name not in call.facts):
+                            extraction = Extraction.objects.create(
+                                scheme=Scheme.objects.filter(slug=call.slug).first(), model=settings.model,
+                                prompt_version=version, doc_kind=c.DocKind.NEW_CALL, output={**fields, **call.facts},
+                                raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE)
+                            extraction.documents.set(docs)
+                            raise ValueError(f'Evidence needs review (extraction {extraction.pk}); publication withheld.')
+                        publish(call, docs, fields, checked, data)
                     except Exception as error:
                         fail(call, error)
             job.status = (c.JobStatus.SUCCESS if not job.failed else
