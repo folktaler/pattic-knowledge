@@ -1,0 +1,16 @@
+{% extends 'web/base.html' %}
+
+{% block title %}{% if query %}“{{ query }}” · {% endif %}Grants · India Science Grants{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Grants</h1>
+    <p class="text-light">Grants, fellowships, travel grants and awards for researchers in India.</p>
+  </header>
+  <div class="row mb-8">
+    {% include 'web/includes/grant-filters.html' %}
+    {% include 'web/includes/grant-results.html' %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,306 @@
+from collections import Counter
+from decimal import Decimal, InvalidOperation
+
+from django.core.paginator import Paginator
+from django.db.models import Case, Count, IntegerField, Q, When
+from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
+from wagtail.search.backends import get_search_backend
+
+from catalog import choices as c
+from catalog.models import Category, Organization, Scheme
+
+PER_PAGE = 30
+
+STATUSES = [
+    ('active', 'Open or opening soon'),
+    ('open', 'Accepting applications'),
+    ('upcoming', 'Opening soon'),
+    ('closed', 'Closed'),
+    ('all', 'Any status'),
+]
+SORTS = [
+    ('deadline', 'Deadline'),
+    ('amount', 'Highest funding'),
+    ('recent', 'Recently added'),
+    ('name', 'Name'),
+]
+INDIA_OPTIONS = [('applicant', 'Indian applicants eligible'), ('work', 'Work can be done in India')]
+
+
+def status_q(status):
+    now = timezone.now()
+    started = Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+    not_ended = Q(ends_at__isnull=True) | Q(ends_at__gte=now)
+    return {
+        'open': started & not_ended,
+        'upcoming': Q(starts_at__gt=now),
+        'closed': Q(ends_at__lt=now),
+        'active': not_ended,
+    }.get(status, Q())
+
+
+def country_rule_q(prefix, code='IN'):
+    """Rows whose `<prefix>_rule` / `<prefix>_countries` admit the country."""
+    rule, countries = f'{prefix}_rule', f'{prefix}_countries'
+    return (Q(**{rule: c.CountryRule.ANY})
+            | Q(**{rule: c.CountryRule.ONLY, f'{countries}__contains': [code]})
+            | (Q(**{rule: c.CountryRule.EXCEPT}) & ~Q(**{f'{countries}__contains': [code]})))
+
+
+def parse_amount(value):
+    try:
+        return Decimal(value.replace(',', '')) if value else None
+    except InvalidOperation:
+        return None
+
+
+class Facet:
+    """A checkbox group. Options OR together; counts apply every other active filter (disjunctive facets)."""
+
+    def __init__(self, key, label, options, selected, q, count, open=True, search=False):
+        self.key, self.label, self.selected, self.open, self.search = key, label, selected, open, search
+        self._options, self._q, self._count = options, q, count
+
+    def filter(self, qs):
+        return qs.filter(self._q(self.selected)) if self.selected else qs
+
+    def resolve(self, qs):
+        counts = self._count(qs)
+        self.options = [{'value': v, 'label': label, 'count': counts.get(v, 0), 'children': children}
+                        for v, label, children in self._options
+                        if counts.get(v, 0) or v in self.selected]
+        for opt in self.options:
+            opt['children'] = [{'value': v, 'label': label, 'count': counts.get(v, 0)}
+                               for v, label in opt['children'] if counts.get(v, 0) or v in self.selected]
+
+
+def value_counts(field):
+    return lambda qs: Counter(qs.values_list(field, flat=True))
+
+
+def array_counts(field, enum, wildcard=None):
+    """Counts per array element. Rows holding the wildcard ('any') count towards every option."""
+    def count(qs):
+        counter, wild = Counter(), 0
+        for values in qs.values_list(field, flat=True):
+            if wildcard and wildcard in values:
+                wild += 1
+            else:
+                counter.update(values)
+        return {v: counter[v] + wild for v, _ in enum.choices}
+    return count
+
+
+def choice_options(enum, exclude=()):
+    return [(v, label, []) for v, label in enum.choices if v not in exclude]
+
+
+def build_facets(request, organization=None):
+    get = request.GET.getlist
+    subjects = [(cat.slug, cat.name, [(child.slug, child.name) for child in cat.children.all()])
+                for cat in Category.objects.filter(parent=None).prefetch_related('children')]
+    by_slug = {}
+    for parent, _, children in subjects:
+        by_slug[parent] = [parent, *[s for s, _ in children]]
+
+    def subject_q(slugs):
+        expanded = {s for slug in slugs for s in by_slug.get(slug, [slug])}
+        return Q(pk__in=Scheme.objects.filter(categories__slug__in=expanded).values('pk'))
+
+    def subject_counts(qs):
+        pairs = qs.filter(categories__isnull=False).values_list('pk', 'categories__slug', 'categories__parent__slug')
+        seen = {}
+        for pk, slug, parent in pairs:
+            seen.setdefault(slug, set()).add(pk)
+            if parent:
+                seen.setdefault(parent, set()).add(pk)
+        return {slug: len(pks) for slug, pks in seen.items()}
+
+    facets = [
+        Facet('type', 'Grant type', choice_options(c.GrantType), get('type'),
+              lambda v: Q(grant_type__in=v), value_counts('grant_type')),
+        Facet('stage', 'Career stage', choice_options(c.CareerStage, exclude=['any']), get('stage'),
+              lambda v: Q(career_stages__overlap=[*v, c.CareerStage.ANY]),
+              array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)),
+        Facet('subject', 'Subject', subjects, get('subject'), subject_q, subject_counts),
+        Facet('india', 'India', [(v, label, []) for v, label in INDIA_OPTIONS], get('india'),
+              lambda v: (country_rule_q('applicant') if 'applicant' in v else Q())
+              & (country_rule_q('work') if 'work' in v else Q()),
+              lambda qs: {'applicant': qs.filter(country_rule_q('applicant')).count(),
+                          'work': qs.filter(country_rule_q('work')).count()}),
+        Facet('applicant', 'Who applies', choice_options(c.ApplicantType), get('applicant'),
+              lambda v: Q(applicant_type__in=v), value_counts('applicant_type'), open=False),
+        Facet('for', 'Exclusively for', choice_options(c.RestrictedTo), get('for'),
+              lambda v: Q(restricted_to__overlap=v), array_counts('restricted_to', c.RestrictedTo), open=False),
+    ]
+    if not organization:
+        orgs = Organization.objects.filter(live=True).only('slug', 'name')
+        facets += [
+            Facet('funder', 'Funder', [(o.slug, o.name, []) for o in orgs], get('funder'),
+                  lambda v: Q(organization__slug__in=v), value_counts('organization__slug'), search=True),
+            Facet('funder_type', 'Funder type', choice_options(c.OrganizationType), get('funder_type'),
+                  lambda v: Q(organization__type__in=v), value_counts('organization__type'), open=False),
+        ]
+    return facets
+
+
+def search_pks(query, model):
+    return [obj.pk for obj in get_search_backend().search(query, model, operator='and')]
+
+
+def scheme_list(request, organization=None, template='web/grants.html', extra=None):
+    query = request.GET.get('q', '').strip()
+    status = request.GET.get('status', 'active')
+    status = status if status in dict(STATUSES) else 'active'
+    min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
+    sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
+
+    base = Scheme.objects.filter(live=True, organization__live=True)
+    if organization:
+        base = base.filter(organization=organization)
+    ranked = None
+    if query:
+        ranked = search_pks(query, Scheme)
+        base = base.filter(pk__in=ranked)
+    if min_amount is not None:
+        base = base.filter(amount_max_base__gte=min_amount)
+    if max_amount is not None:
+        base = base.filter(amount_max_base__lte=max_amount)
+
+    facets = build_facets(request, organization)
+
+    def apply(qs, skip=None):
+        for facet in facets:
+            if facet is not skip:
+                qs = facet.filter(qs)
+        return qs
+
+    status_counts = {key: apply(base).filter(status_q(key)).count() for key, _ in STATUSES}
+    base_status = base.filter(status_q(status))
+    for facet in facets:
+        facet.resolve(apply(base_status, skip=facet))
+
+    results = apply(base_status).select_related('organization')
+    now = timezone.now()
+    if sort == 'relevance' and ranked:
+        results = results.order_by(Case(*[When(pk=pk, then=i) for i, pk in enumerate(ranked)],
+                                        output_field=IntegerField()))
+    elif sort == 'amount':
+        results = results.order_by('-amount_max_base', 'ends_at')
+    elif sort == 'recent':
+        results = results.order_by('-pk')
+    elif sort == 'name':
+        results = results.order_by('name')
+    else:
+        sort = 'deadline'
+        # Closed calls read newest first; open ones soonest first, rolling (no deadline) last.
+        if status == 'closed':
+            results = results.order_by('-ends_at')
+        else:
+            results = results.order_by(Case(When(ends_at__lt=now, then=1), default=0), 'ends_at', 'name')
+
+    page = Paginator(results, PER_PAGE).get_page(request.GET.get('page'))
+    sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
+    return render(request, template, {
+        'results': page, 'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
+        'status': status, 'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
+        'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
+        'filtered': any(f.selected for f in facets) or query or status != 'active' or min_amount or max_amount,
+        **(extra or {}),
+    })
+
+
+def grants(request):
+    return scheme_list(request)
+
+
+def home(request):
+    live = Scheme.objects.filter(live=True, organization__live=True)
+    now = timezone.now()
+    open_q = status_q('open')
+    closing = live.filter(open_q, ends_at__isnull=False).select_related('organization').order_by('ends_at')[:8]
+    types = (live.filter(status_q('active')).values('grant_type').annotate(n=Count('id')).order_by('-n'))
+    type_labels = dict(c.GrantType.choices)
+    return render(request, 'web/home.html', {
+        'closing': closing,
+        'upcoming': live.filter(starts_at__gt=now).select_related('organization').order_by('starts_at')[:5],
+        'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
+                   'funders': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
+        'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
+        'subjects': subject_tree(live.filter(status_q('active'))),
+    })
+
+
+def grant(request, slug):
+    scheme = get_object_or_404(
+        Scheme.objects.filter(live=True, organization__live=True).select_related('organization', 'previous'), slug=slug)
+    return render(request, 'web/grant.html', {
+        'scheme': scheme,
+        'categories': scheme.categories.select_related('parent'),
+        'documents': scheme.documents.select_related('document'),
+        'next_rounds': scheme.next_rounds.filter(live=True),
+        'previous': scheme.previous if scheme.previous and scheme.previous.live else None,
+    })
+
+
+ORG_SORTS = [('open', 'Most current grants'), ('name', 'Name')]
+
+
+def funders(request):
+    query = request.GET.get('q', '').strip()
+    selected_types, region = request.GET.getlist('type'), request.GET.get('region', '')
+    sort = request.GET.get('sort', 'open')
+    sort = sort if sort in dict(ORG_SORTS) else 'open'
+
+    orgs = Organization.objects.filter(live=True)
+    if query:
+        orgs = orgs.filter(Q(name__icontains=query) | Q(pk__in=search_pks(query, Organization)))
+    regioned = {'india': orgs.filter(country='IN'), 'intl': orgs.exclude(country='IN')}.get(region, orgs)
+    type_counts = Counter(regioned.values_list('type', flat=True))
+    typed = orgs.filter(type__in=selected_types) if selected_types else orgs
+    region_counts = {'india': typed.filter(country='IN').count(), 'intl': typed.exclude(country='IN').count(),
+                     '': typed.count()}
+
+    live, active = Q(schemes__live=True), Q(schemes__live=True) & Q(
+        Q(schemes__ends_at__isnull=True) | Q(schemes__ends_at__gte=timezone.now()))
+    results = (regioned.filter(type__in=selected_types) if selected_types else regioned).annotate(
+        total=Count('schemes', filter=live, distinct=True),
+        active=Count('schemes', filter=active, distinct=True),
+    ).select_related('parent')
+    results = results.order_by('name') if sort == 'name' else results.order_by('-active', '-total', 'name')
+
+    return render(request, 'web/funders.html', {
+        'results': Paginator(results, 60).get_page(request.GET.get('page')),
+        'query': query, 'sort': sort, 'sorts': ORG_SORTS, 'region': region,
+        'regions': [('', 'Anywhere', region_counts['']), ('india', 'India', region_counts['india']),
+                    ('intl', 'International', region_counts['intl'])],
+        'types': [{'value': v, 'label': label, 'count': type_counts.get(v, 0)}
+                  for v, label in c.OrganizationType.choices if type_counts.get(v) or v in selected_types],
+        'selected_types': selected_types,
+        'filtered': query or selected_types or region,
+    })
+
+
+def funder(request, slug):
+    organization = get_object_or_404(Organization.objects.filter(live=True).select_related('parent'), slug=slug)
+    return scheme_list(request, organization, template='web/funder.html', extra={
+        'organization': organization,
+        'children': organization.children.filter(live=True),
+    })
+
+
+def subject_tree(schemes):
+    counts = Counter(schemes.filter(categories__isnull=False).values_list('categories__slug', flat=True))
+    tree = []
+    for cat in Category.objects.filter(parent=None).prefetch_related('children'):
+        children = [{'slug': ch.slug, 'name': ch.name, 'count': counts.get(ch.slug, 0)} for ch in cat.children.all()]
+        total = schemes.filter(Q(categories=cat) | Q(categories__parent=cat)).distinct().count()
+        tree.append({'slug': cat.slug, 'name': cat.name, 'count': total, 'children': children})
+    return tree
+
+
+def subjects(request):
+    return render(request, 'web/subjects.html', {
+        'subjects': subject_tree(Scheme.objects.filter(live=True, organization__live=True).filter(status_q('active'))),
+    })

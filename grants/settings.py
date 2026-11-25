@@ -8,7 +8,7 @@ SECRETS_KEY = os.environ['SECRETS_KEY']
 DEBUG = os.getenv('DEBUG', 'false').lower() == 'true'
 ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 INSTALLED_APPS = [
-    'catalog', 'wagtail.contrib.settings',
+    'catalog', 'web', 'wagtail.contrib.settings',
     'wagtail.sites', 'wagtail.users', 'wagtail.snippets', 'wagtail.documents', 'wagtail.images',
     'wagtail.search', 'wagtail.admin', 'wagtail',
     'modelcluster', 'taggit',

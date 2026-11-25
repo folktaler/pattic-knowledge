@@ -12,4 +12,5 @@ urlpatterns = [
     re_path(r'^media/images/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT / 'images'}),
     re_path(r'^media/original_images/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT / 'original_images'}),
     path('health/', lambda request: HttpResponse('ok', content_type='text/plain')),
+    path('', include('web.urls')),
 ]

@@ -1,0 +1,7 @@
+{# Home / <label>. Takes url and label for the parent page. #}<nav aria-label="Breadcrumb" class="breadcrumbs">
+  <ol class="unstyled hstack gap-2">
+    <li><a href="{% url 'home' %}">Home</a></li>
+    <li aria-hidden="true">/</li>
+    <li><a href="{{ url }}">{{ label }}</a></li>
+  </ol>
+</nav>

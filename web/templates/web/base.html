@@ -1,0 +1,91 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}India Science Grants{% endblock %}</title>
+  <meta name="description" content="{% block description %}Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international funders.{% endblock %}">
+  {# Apply the stored theme before first paint; no stored value follows the system. #}
+  <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="stylesheet" href="{% static 'web/vendor/oat.min.css' %}">
+  <link rel="stylesheet" href="{% static 'web/site.css' %}">
+  <script src="{% static 'web/vendor/oat.min.js' %}" defer></script>
+  <script src="{% static 'web/site.js' %}" type="module"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link button" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container hstack header-inner">
+      <a class="brand unstyled" href="{% url 'home' %}">India Science Grants</a>
+
+      <nav aria-label="Main">
+        <ul class="unstyled hstack gap-6">
+          {% with name=request.resolver_match.url_name %}
+          <li><a href="{% url 'grants' %}"{% if name == 'grants' or name == 'grant' %} aria-current="page"{% endif %}>Grants</a></li>
+          <li><a href="{% url 'funders' %}"{% if name == 'funders' or name == 'funder' %} aria-current="page"{% endif %}>Funders</a></li>
+          <li><a href="{% url 'subjects' %}"{% if name == 'subjects' %} aria-current="page"{% endif %}>Subjects</a></li>
+          {% endwith %}
+        </ul>
+      </nav>
+
+      <search>
+        <form action="{% url 'grants' %}" method="get" role="search">
+          <fieldset class="group">
+            <label for="site-search" class="visually-hidden">Search grants</label>
+            <input id="site-search" type="search" name="q" value="{{ query|default:'' }}" placeholder="Search grants, funders…">
+            <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
+          </fieldset>
+        </form>
+      </search>
+
+      <button type="button" class="theme-switch ghost small" data-theme-switch aria-label="Switch theme" title="Switch theme">
+        <svg class="icon-auto" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+        <svg class="icon-light" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-dark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container row">
+      <div class="col-4">
+        <p><strong>India Science Grants</strong></p>
+        <p class="text-light"><small>An index of research funding open to researchers in India, from Indian and international funders. Details are compiled from official sources. Always confirm with the funder before applying.</small></p>
+      </div>
+      <nav class="col-8 row footer-nav" aria-label="Footer">
+        <div class="col-4">
+          <h2>Grants</h2>
+          <ul class="unstyled">
+            <li><a href="{% url 'grants' %}?status=open">Accepting applications</a></li>
+            <li><a href="{% url 'grants' %}?status=upcoming">Opening soon</a></li>
+            <li><a href="{% url 'grants' %}?india=applicant">Open to Indian applicants</a></li>
+            <li><a href="{% url 'grants' %}?status=closed">Closed calls</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <h2>By type</h2>
+          <ul class="unstyled">
+            <li><a href="{% url 'grants' %}?type=research_grant">Research grants</a></li>
+            <li><a href="{% url 'grants' %}?type=fellowship">Fellowships</a></li>
+            <li><a href="{% url 'grants' %}?type=travel_grant">Travel grants</a></li>
+            <li><a href="{% url 'grants' %}?type=award_prize">Awards and prizes</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <h2>Index</h2>
+          <ul class="unstyled">
+            <li><a href="{% url 'funders' %}">Funders</a></li>
+            <li><a href="{% url 'subjects' %}">Subjects</a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

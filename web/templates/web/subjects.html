@@ -1,0 +1,29 @@
+{% extends 'web/base.html' %}
+{% load web %}
+
+{% block title %}Subjects · India Science Grants{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Subjects</h1>
+    <p class="text-light">Fields of science, following the OECD classification. Counts are grants open now or opening soon.</p>
+  </header>
+
+  <div class="subject-index mb-8">
+    {% for subject in subjects %}
+      <section>
+        <h2><a href="{% url 'grants' %}?subject={{ subject.slug }}">{{ subject.name }}</a> <small class="text-light">{{ subject.count|intcomma }}</small></h2>
+        <ul class="unstyled">
+          {% for child in subject.children %}
+            <li class="hstack">
+              {% if child.count %}<a href="{% url 'grants' %}?subject={{ child.slug }}">{{ child.name }}</a>{% else %}<span class="text-light">{{ child.name }}</span>{% endif %}
+              <small class="text-light count">{{ child.count|intcomma }}</small>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

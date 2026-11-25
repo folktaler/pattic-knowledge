@@ -1,0 +1,142 @@
+{% extends 'web/base.html' %}
+{% load web %}
+
+{% block title %}{{ scheme.name }} · {{ scheme.organization.name }} · India Science Grants{% endblock %}
+{% block description %}{{ scheme.excerpt|default:scheme.name }}{% endblock %}
+
+{% block content %}
+{% with org=scheme.organization status=scheme.availability %}
+<header class="stage">
+  <div class="container">
+    {% url 'funder' org.slug as funder_url %}
+    {% include 'web/includes/breadcrumbs.html' with url=funder_url label=org.name %}
+    <p class="grant-meta">{{ scheme.get_grant_type_display }}</p>
+    <h1>{{ scheme.name }}</h1>
+    {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
+
+    <dl class="hstack facts">
+      <div>
+        <dt>Deadline</dt>
+        <dd class="deadline">{% include 'web/includes/deadline.html' %}</dd>
+      </div>
+      {% if scheme|amount %}<div><dt>Funding</dt><dd>{{ scheme|amount }}</dd></div>{% endif %}
+      {% if scheme.duration_months %}<div><dt>Duration</dt><dd>{{ scheme.duration_months|duration }}</dd></div>{% endif %}
+      <div><dt>Funder</dt><dd><a href="{{ funder_url }}">{{ org.name }}</a></dd></div>
+    </dl>
+
+    <p class="hstack gap-2">
+      {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">Apply on funder's site</a>{% endif %}
+      {% if scheme.official_url %}<a class="button outline" href="{{ scheme.official_url }}" rel="noopener">Official page</a>{% endif %}
+    </p>
+  </div>
+</header>
+
+<div class="container">
+  <div class="row record">
+    <article class="col-8">
+      {% if status == 'closed' %}
+        <div role="alert" data-variant="warning" class="mb-8">This call closed on {{ scheme.ends_at|date:"j M Y" }}.{% if next_rounds %} See the <a href="{% url 'grant' next_rounds.0.slug %}">newer round</a>.{% endif %}</div>
+      {% endif %}
+
+      {% if scheme.description %}
+        <section>
+          <h2>About</h2>
+          <div class="prose">{{ scheme.description|markdown }}</div>
+        </section>
+      {% endif %}
+
+      {% if scheme.eligibility_description %}
+        <section>
+          <h2>Eligibility</h2>
+          <div class="prose">{{ scheme.eligibility_description|markdown }}</div>
+        </section>
+      {% endif %}
+
+      {% if scheme.application_instructions %}
+        <section>
+          <h2>How to apply</h2>
+          <div class="prose">{{ scheme.application_instructions|markdown }}</div>
+        </section>
+      {% endif %}
+
+      {% if documents %}
+        <section>
+          <h2>Documents</h2>
+          <ul class="unstyled documents">
+            {% for item in documents %}
+              <li><a href="{{ item.document.url }}">{{ item.label }}</a> <small class="text-light">{{ item.document.file_extension|upper }}</small></li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+
+      {% if previous or next_rounds %}
+        <section>
+          <h2>Other rounds</h2>
+          <ul class="unstyled">
+            {% for round in next_rounds %}<li><a href="{% url 'grant' round.slug %}">{{ round.name }}</a> <small class="text-light">Newer</small></li>{% endfor %}
+            {% if previous %}<li><a href="{% url 'grant' previous.slug %}">{{ previous.name }}</a> <small class="text-light">Previous</small></li>{% endif %}
+          </ul>
+        </section>
+      {% endif %}
+    </article>
+
+    <aside class="col-4 card" aria-label="Summary">
+      <section>
+        <h3>Dates</h3>
+        <dl class="vstack gap-2">
+          {% if scheme.starts_at %}<div><dt>Opens</dt><dd>{{ scheme.starts_at|date:"j M Y" }}</dd></div>{% endif %}
+          <div><dt>Deadline</dt><dd>{% if scheme.ends_at %}{{ scheme.ends_at|date:"j M Y, g:i A" }} IST{% else %}Rolling{% endif %}</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h3>Who can apply</h3>
+        <dl class="vstack gap-2">
+          {% if scheme.applicant_type %}<div><dt>Applicant</dt><dd>{{ scheme.get_applicant_type_display }}</dd></div>{% endif %}
+          {% if scheme.career_stages %}<div><dt>Career stage</dt><dd>{{ scheme.career_stages|labels:"CareerStage" }}</dd></div>{% endif %}
+          {% if scheme.min_qualification is not None %}<div><dt>Minimum qualification</dt><dd>{{ scheme.get_min_qualification_display }}</dd></div>{% endif %}
+          {% if scheme.age_min or scheme.age_max %}<div><dt>Age</dt><dd>{% if scheme.age_min and scheme.age_max %}{{ scheme.age_min }}–{{ scheme.age_max }}{% elif scheme.age_max %}Up to {{ scheme.age_max }}{% else %}{{ scheme.age_min }} or older{% endif %}</dd></div>{% endif %}
+          {% if scheme.max_years_since_phd %}<div><dt>Years since PhD</dt><dd>At most {{ scheme.max_years_since_phd }}</dd></div>{% endif %}
+          {% if scheme.restricted_to %}<div><dt>Exclusively for</dt><dd>{{ scheme.restricted_to|labels:"RestrictedTo" }}</dd></div>{% endif %}
+          {% if scheme.employment_requirement and scheme.employment_requirement != 'none' %}<div><dt>Employment</dt><dd>{{ scheme.get_employment_requirement_display }}</dd></div>{% endif %}
+          {% if scheme.host_institution_types %}<div><dt>Host institution</dt><dd>{{ scheme.host_institution_types|labels:"HostInstitutionType" }}</dd></div>{% endif %}
+          <div><dt>Applicant nationality or base</dt><dd>{% if scheme.applicant_rule == 'only' %}{{ scheme.applicant_countries|countries }}{% elif scheme.applicant_rule == 'except' %}Any except {{ scheme.applicant_countries|countries }}{% else %}Any country{% endif %}</dd></div>
+          <div><dt>Where the work happens</dt><dd>{% if scheme.work_rule == 'only' %}{{ scheme.work_countries|countries }}{% elif scheme.work_rule == 'except' %}Any except {{ scheme.work_countries|countries }}{% else %}Any country{% endif %}</dd></div>
+        </dl>
+      </section>
+
+      {% if scheme.covered_costs or scheme.application_fee or scheme.application_mode or scheme.requires_endorsement is not None %}
+        <section>
+          <h3>Award and application</h3>
+          <dl class="vstack gap-2">
+            {% if scheme.covered_costs %}<div><dt>Covers</dt><dd>{{ scheme.covered_costs|labels:"CoveredCost" }}</dd></div>{% endif %}
+            {% if scheme.application_mode %}<div><dt>Mode</dt><dd>{{ scheme.get_application_mode_display }}</dd></div>{% endif %}
+            {% if scheme.requires_endorsement is not None %}<div><dt>Institutional endorsement</dt><dd>{{ scheme.requires_endorsement|yesno:"Required,Not required" }}</dd></div>{% endif %}
+            {% if scheme.application_fee %}<div><dt>Application fee</dt><dd>{{ scheme|fee }}</dd></div>{% endif %}
+          </dl>
+        </section>
+      {% endif %}
+
+      {% if categories %}
+        <section>
+          <h3>Subjects</h3>
+          <p class="hstack gap-2 tags">
+            {% for cat in categories %}<a class="badge outline" href="{% url 'grants' %}?subject={{ cat.slug }}">{{ cat.name }}</a>{% endfor %}
+          </p>
+        </section>
+      {% endif %}
+
+      <section>
+        <h3>Source</h3>
+        <dl class="vstack gap-2">
+          {% if scheme.last_verified_at %}<div><dt>Last verified</dt><dd>{{ scheme.last_verified_at|date:"j M Y" }}</dd></div>{% endif %}
+          {% if scheme.source_url and scheme.source_url != scheme.official_url %}<div><dt>Found at</dt><dd><a href="{{ scheme.source_url }}" rel="nofollow noopener">{{ scheme.source_url|cut:"https://"|cut:"http://"|truncatechars:48 }}</a></dd></div>{% endif %}
+        </dl>
+        <p class="text-light"><small>Compiled from official sources. Confirm details with the funder before applying.</small></p>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endwith %}
+{% endblock %}

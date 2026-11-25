@@ -1,0 +1,31 @@
+{% load web %}<section class="col-9" aria-label="Grants">
+  <header class="hstack justify-between results-heading">
+    <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> grant{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}</p>
+    <form method="get" class="hstack gap-2">
+      {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
+        <input type="hidden" name="{{ key }}" value="{{ value }}">
+      {% endfor %}{% endif %}{% endfor %}
+      <label class="hstack gap-2">
+        Sort by
+        <select name="sort" data-sort>
+          {% for key, label in sorts %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button class="outline small" type="submit">Sort</button></noscript>
+    </form>
+  </header>
+
+  {% if results %}
+    <ol class="unstyled grant-list">
+      {% for scheme in results %}{% include 'web/includes/grant-row.html' %}{% endfor %}
+    </ol>
+  {% else %}
+    <div class="empty-state">
+      <h2>No grants found</h2>
+      <p>Try fewer filters, a different spelling, or include closed calls.</p>
+      <a class="button outline" href="{{ request.path }}">Clear search and filters</a>
+    </div>
+  {% endif %}
+
+  {% include 'web/includes/pagination.html' %}
+</section>

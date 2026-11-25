@@ -1,0 +1,73 @@
+{% extends 'web/base.html' %}
+{% load web %}
+
+{% block content %}
+<section class="stage">
+  <div class="container hero">
+    <h1>Research funding for researchers in India</h1>
+    <p class="lede text-light">Grants, fellowships, travel grants and awards from Indian and international funders, with deadlines and eligibility in one place.</p>
+    <search>
+      <form action="{% url 'grants' %}" method="get" role="search">
+        <fieldset class="group">
+          <label for="hero-search" class="visually-hidden">Search grants</label>
+          <input id="hero-search" type="search" name="q" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
+          <button type="submit">Search</button>
+        </fieldset>
+      </form>
+    </search>
+    <p class="text-light">
+      <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> accepting applications</a> ·
+      <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a> ·
+      <a href="{% url 'funders' %}"><strong>{{ counts.funders|intcomma }}</strong> funders</a>
+    </p>
+  </div>
+</section>
+
+<div class="container">
+  <div class="row home-sections">
+    <section class="col-8" aria-labelledby="closing-heading">
+      <header class="hstack justify-between results-heading">
+        <h2 id="closing-heading">Closing soon</h2>
+        <a href="{% url 'grants' %}?status=open">All open grants →</a>
+      </header>
+      {% if closing %}
+        <ol class="unstyled grant-list">
+          {% for scheme in closing %}{% include 'web/includes/grant-row.html' %}{% endfor %}
+        </ol>
+      {% else %}
+        <p class="text-light">No calls with a fixed deadline are open right now.</p>
+      {% endif %}
+
+      {% if upcoming %}
+        <header class="hstack justify-between results-heading mt-8">
+          <h2>Opening soon</h2>
+          <a href="{% url 'grants' %}?status=upcoming">All upcoming →</a>
+        </header>
+        <ol class="unstyled grant-list">
+          {% for scheme in upcoming %}{% include 'web/includes/grant-row.html' %}{% endfor %}
+        </ol>
+      {% endif %}
+    </section>
+
+    <aside class="col-4">
+      <section class="mb-8" aria-labelledby="type-heading">
+        <header class="results-heading"><h2 id="type-heading">By type</h2></header>
+        <ul class="unstyled index-list">
+          {% for t in types %}
+            <li class="hstack"><a href="{% url 'grants' %}?type={{ t.key }}">{{ t.label }}</a><small class="text-light count">{{ t.count|intcomma }}</small></li>
+          {% endfor %}
+        </ul>
+      </section>
+      <section aria-labelledby="subject-heading">
+        <header class="results-heading"><h2 id="subject-heading">By subject</h2></header>
+        <ul class="unstyled index-list">
+          {% for s in subjects %}
+            <li class="hstack"><a href="{% url 'grants' %}?subject={{ s.slug }}">{{ s.name }}</a><small class="text-light count">{{ s.count|intcomma }}</small></li>
+          {% endfor %}
+        </ul>
+        <p class="mt-4"><a href="{% url 'subjects' %}">All subjects →</a></p>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

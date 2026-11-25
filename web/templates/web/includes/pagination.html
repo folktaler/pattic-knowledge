@@ -1,0 +1,7 @@
+{% if results.has_other_pages %}
+  <nav aria-label="Pagination" class="hstack justify-center gap-4 mt-8 mb-8">
+    {% if results.has_previous %}<a class="button outline" href="{% querystring page=results.previous_page_number %}" rel="prev">← Previous</a>{% endif %}
+    <span>Page {{ results.number }} of {{ results.paginator.num_pages }}</span>
+    {% if results.has_next %}<a class="button outline" href="{% querystring page=results.next_page_number %}" rel="next">Next →</a>{% endif %}
+  </nav>
+{% endif %}

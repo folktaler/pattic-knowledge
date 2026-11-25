@@ -1,0 +1,19 @@
+{% load web %}<li>
+  <article class="grant-row">
+    <div class="grant-main">
+      <h3><a class="unstyled" href="{% url 'grant' scheme.slug %}">{{ scheme.name }}</a></h3>
+      <p class="grant-meta">{% if not hide_funder %}<a href="{% url 'funder' scheme.organization.slug %}">{{ scheme.organization.name }}</a> · {% endif %}{{ scheme.get_grant_type_display }}</p>
+      {% if scheme.excerpt %}<p class="grant-excerpt">{{ scheme.excerpt }}</p>{% endif %}
+    </div>
+    <dl class="grant-facts">
+      <div>
+        <dt>Deadline</dt>
+        <dd class="deadline">{% include 'web/includes/deadline.html' %}</dd>
+      </div>
+      <div>
+        <dt>Funding</dt>
+        <dd>{{ scheme|amount|default:"Not stated" }}</dd>
+      </div>
+    </dl>
+  </article>
+</li>

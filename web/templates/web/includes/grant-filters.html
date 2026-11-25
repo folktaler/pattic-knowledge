@@ -1,0 +1,79 @@
+{% load web %}<button type="button" class="outline filter-toggle" data-filter-toggle aria-controls="grant-filters" aria-expanded="false" hidden>Search &amp; filters</button>
+<aside id="grant-filters" class="col-3 filters" aria-label="Grant filters">
+  <form method="get" id="filters">
+    <div data-field>
+      <label for="filter-q">Search</label>
+      <fieldset class="group">
+        <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Name, funder, keyword…">
+        <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
+      </fieldset>
+    </div>
+    <input type="hidden" name="sort" value="{% if sort != 'deadline' and sort != 'relevance' %}{{ sort }}{% endif %}">
+
+    <details open>
+      <summary>Status</summary>
+      <fieldset>
+        <legend class="visually-hidden">Status</legend>
+        {% for key, label, count in statuses %}
+          <label class="facet-option">
+            <input type="radio" name="status" value="{{ key }}"{% if key == status %} checked{% endif %}>
+            <span>{{ label }}</span>
+            <small class="text-light">{{ count|intcomma }}</small>
+          </label>
+        {% endfor %}
+      </fieldset>
+    </details>
+
+    {% for facet in facets %}{% if facet.options %}
+      <details{% if facet.open or facet.selected %} open{% endif %}>
+        <summary>{{ facet.label }}{% if facet.selected %} <span class="badge">{{ facet.selected|length }}</span>{% endif %}</summary>
+        <fieldset>
+          <legend class="visually-hidden">{{ facet.label }}</legend>
+          {% if facet.search and facet.options|length > 10 %}
+            <label data-field>
+              <span class="visually-hidden">Find {{ facet.label|lower }}</span>
+              <input type="search" data-facet-search placeholder="Find {{ facet.label|lower }}…">
+            </label>
+          {% endif %}
+          <div class="facet-options">
+            {% for option in facet.options %}
+              <label class="facet-option">
+                <input type="checkbox" name="{{ facet.key }}" value="{{ option.value }}"{% if option.value in facet.selected %} checked{% endif %}>
+                <span>{{ option.label }}</span>
+                <small class="text-light">{{ option.count|intcomma }}</small>
+              </label>
+              {% for child in option.children %}
+                <label class="facet-option child">
+                  <input type="checkbox" name="{{ facet.key }}" value="{{ child.value }}"{% if child.value in facet.selected %} checked{% endif %}>
+                  <span>{{ child.label }}</span>
+                  <small class="text-light">{{ child.count|intcomma }}</small>
+                </label>
+              {% endfor %}
+            {% endfor %}
+          </div>
+        </fieldset>
+      </details>
+    {% endif %}{% endfor %}
+
+    <details{% if min_amount or max_amount %} open{% endif %}>
+      <summary>Funding (₹)</summary>
+      <p class="text-light"><small>Highest award, for amounts stated in rupees.</small></p>
+      <div class="range">
+        <label data-field>
+          At least
+          <input type="number" name="min" min="0" step="any" inputmode="numeric" placeholder="500000" value="{{ min_amount }}">
+        </label>
+        <label data-field>
+          At most
+          <input type="number" name="max" min="0" step="any" inputmode="numeric" placeholder="5000000" value="{{ max_amount }}">
+        </label>
+      </div>
+      <div class="align-right"><button type="submit" class="small outline">Apply</button></div>
+    </details>
+
+    <div class="hstack justify-between mt-4">
+      <noscript><button type="submit">Apply filters</button></noscript>
+      {% if filtered %}<a href="{{ request.path }}">Clear all</a>{% endif %}
+    </div>
+  </form>
+</aside>

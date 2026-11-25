@@ -1,0 +1,108 @@
+{% extends 'web/base.html' %}
+{% load web %}
+
+{% block title %}Funders · India Science Grants{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Funders</h1>
+    <p class="text-light">Government departments, councils, foundations, academies and international bodies that fund research in India.</p>
+  </header>
+
+  <div class="row mb-8">
+    <button type="button" class="outline filter-toggle" data-filter-toggle aria-controls="funder-filters" aria-expanded="false" hidden>Search &amp; filters</button>
+    <aside id="funder-filters" class="col-3 filters" aria-label="Funder filters">
+      <form method="get" id="filters">
+        <div data-field>
+          <label for="filter-q">Search</label>
+          <fieldset class="group">
+            <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Name or acronym…">
+            <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
+          </fieldset>
+        </div>
+        <input type="hidden" name="sort" value="{% if sort != 'open' %}{{ sort }}{% endif %}">
+
+        <details open>
+          <summary>Based in</summary>
+          <fieldset>
+            <legend class="visually-hidden">Based in</legend>
+            {% for key, label, count in regions %}
+              <label class="facet-option">
+                <input type="radio" name="region" value="{{ key }}"{% if key == region %} checked{% endif %}>
+                <span>{{ label }}</span>
+                <small class="text-light">{{ count|intcomma }}</small>
+              </label>
+            {% endfor %}
+          </fieldset>
+        </details>
+
+        <details open>
+          <summary>Type{% if selected_types %} <span class="badge">{{ selected_types|length }}</span>{% endif %}</summary>
+          <fieldset>
+            <legend class="visually-hidden">Type</legend>
+            {% for option in types %}
+              <label class="facet-option">
+                <input type="checkbox" name="type" value="{{ option.value }}"{% if option.value in selected_types %} checked{% endif %}>
+                <span>{{ option.label }}</span>
+                <small class="text-light">{{ option.count|intcomma }}</small>
+              </label>
+            {% endfor %}
+          </fieldset>
+        </details>
+
+        <div class="hstack justify-between mt-4">
+          <noscript><button type="submit">Apply filters</button></noscript>
+          {% if filtered %}<a href="{{ request.path }}">Clear all</a>{% endif %}
+        </div>
+      </form>
+    </aside>
+
+    <section class="col-9" aria-label="Funders">
+      <header class="hstack justify-between results-heading">
+        <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> funder{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}</p>
+        <form method="get" class="hstack gap-2">
+          {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
+            <input type="hidden" name="{{ key }}" value="{{ value }}">
+          {% endfor %}{% endif %}{% endfor %}
+          <label class="hstack gap-2">
+            Sort by
+            <select name="sort" data-sort>
+              {% for key, label in sorts %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+          <noscript><button class="outline small" type="submit">Sort</button></noscript>
+        </form>
+      </header>
+
+      {% if results %}
+        <div class="table">
+          <table>
+            <thead>
+              <tr><th scope="col">Funder</th><th scope="col">Type</th><th scope="col">Country</th><th scope="col" class="num" title="Open or opening soon">Current</th><th scope="col" class="num">All</th></tr>
+            </thead>
+            <tbody>
+              {% for org in results %}
+                <tr>
+                  <td><a href="{% url 'funder' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
+                  <td>{{ org.get_type_display }}</td>
+                  <td>{{ org.country|country|default:"International" }}</td>
+                  <td class="num">{{ org.active|intcomma }}</td>
+                  <td class="num text-light">{{ org.total|intcomma }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <h2>No funders found</h2>
+          <a class="button outline" href="{{ request.path }}">Clear search and filters</a>
+        </div>
+      {% endif %}
+
+      {% include 'web/includes/pagination.html' %}
+    </section>
+  </div>
+</div>
+{% endblock %}
