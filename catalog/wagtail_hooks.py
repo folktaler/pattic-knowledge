@@ -7,7 +7,7 @@ from wagtail.admin.ui.tables import Column, UpdatedAtColumn
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
-from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, Suggestion
+from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, SourceResource, Suggestion
 
 
 class SchemeViewSet(SnippetViewSet):
@@ -88,6 +88,20 @@ class JobViewSet(SnippetViewSet):
     list_select_related = ['organization', 'retry_of']
 
 
+class SourceResourceViewSet(SnippetViewSet):
+    model = SourceResource
+    icon = 'download'
+    inspect_view_enabled = True
+    inspect_view_fields = ['url', 'final_url', 'sha256', 'headers', 'rendered', 'checked_at']
+
+    list_display = ['url', 'rendered', 'checked_at']
+    list_filter = ['rendered']
+    search_fields = ['url']
+
+    def get_queryset(self, request):
+        return SourceResource.objects.defer('body')
+
+
 class FetchedDocumentViewSet(SnippetViewSet):
     """Written by the pipeline; read-only in practice (no group gets add/change permissions)."""
     model = FetchedDocument
@@ -111,7 +125,7 @@ class PipelineViewSetGroup(SnippetViewSetGroup):
     menu_label = 'Pipeline'
     menu_icon = 'cogs'
     menu_order = 120
-    items = (JobViewSet, FetchedDocumentViewSet, ExtractionViewSet)
+    items = (JobViewSet, SourceResourceViewSet, FetchedDocumentViewSet, ExtractionViewSet)
 
 
 register_snippet(PipelineViewSetGroup)

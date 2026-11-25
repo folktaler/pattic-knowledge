@@ -1,5 +1,6 @@
 """Shared source contract and fetching. Adapters only implement discovery and source-specific parsing."""
 import hashlib
+import json
 import ssl
 import time
 import tempfile
@@ -9,9 +10,11 @@ from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from email.message import Message
 from urllib.parse import quote, urljoin, urlsplit
 
 from django.utils import timezone
+from django.utils.datastructures import CaseInsensitiveMapping
 
 from ..text import VERSION as TEXT_VERSION, document_context, to_text
 from ..http import cooldown, pace, retry_delay
@@ -76,49 +79,99 @@ class Adapter(ABC):
             self._blocked_hosts[host] = str(error)
             raise
 
-    def download(self, url, headers=None):
-        """Shared bounded HTTP transport; preserve HTML for listing parsers."""
+    @property
+    def parser_version(self):
+        # Bump TEXT_VERSION for parsing code changes; selector changes invalidate automatically.
+        identity = [TEXT_VERSION, type(self).__module__, type(self).__qualname__, getattr(self, 'content', '')]
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
+
+    def download(self, url, headers=None, data=None):
+        """Revalidate saved responses before discovery or parsing; never serve stale on error."""
         url = quote(urljoin(self.base_url, url), safe="/:?[]@!$&'()*+,;=%")
-        if url in self._responses:
-            return self._responses[url]
+        request_headers = dict(headers or {})
+        key = hashlib.sha256(json.dumps([url, data.hex() if data is not None else None,
+                                        sorted((k.lower(), v) for k, v in request_headers.items()),
+                                        self.rendered]).encode()).hexdigest()
+        if key in self._responses:
+            return self._responses[key]
+        # --discover remains database-free. Normal jobs share a persistent response cache.
+        from ..models import SourceResource
+        cached = SourceResource.objects.filter(pk=key).first() if self.job else None
+        saved_headers = Message()
+        if cached:
+            for name, value in cached.headers.items():
+                saved_headers[name] = value
+        # Browser DOMs and POST responses cannot be validated against an origin GET.
+        if cached and not cached.rendered and data is None:
+            if saved_headers.get('ETag'):
+                request_headers['If-None-Match'] = saved_headers['ETag']
+            if saved_headers.get('Last-Modified'):
+                request_headers['If-Modified-Since'] = saved_headers['Last-Modified']
+        try:
+            body, info, final_url, rendered = self._request(
+                url, request_headers, data, use_browser=bool(cached and cached.rendered))
+        except urllib.error.HTTPError as error:
+            if error.code != 304 or cached is None or cached.rendered or data is not None:
+                raise
+            for name, value in error.headers.items():
+                if name in saved_headers:
+                    del saved_headers[name]
+                saved_headers[name] = value
+            body, info, final_url, rendered = bytes(cached.body), saved_headers, error.url, False
+            self.job.write(f'GET {url}: 304, reusing cached response')
+        normalized = Message()
+        for name, value in info.items():
+            # Cookies belong to the browser session, not the persistent response cache.
+            if name.lower() != 'set-cookie':
+                normalized[name] = value
+        if self.job:
+            digest = hashlib.sha256(body).hexdigest()
+            metadata = {'url': url, 'final_url': final_url, 'headers': dict(normalized.items()),
+                        'rendered': rendered, 'checked_at': timezone.now()}
+            if cached and cached.sha256 == digest:
+                SourceResource.objects.filter(pk=key).update(**metadata)
+            else:
+                SourceResource.objects.update_or_create(pk=key, defaults={**metadata, 'body': body, 'sha256': digest})
+        result = body, CaseInsensitiveMapping(dict(normalized.items())), final_url
+        self._responses[key] = result
+        return result
+
+    def _request(self, url, headers, data=None, use_browser=False):
+        """Bounded HTTP/browser transport; only successful responses enter the cache."""
         host = urlsplit(url).netloc
         if host in self._blocked_hosts:
             raise browser.SourceBlocked(self._blocked_hosts[host])
-        if host in self._browser_hosts:
-            result = self.browser_download(url)
-            self._responses[url] = result
-            return result
+        if data is None and (use_browser or host in self._browser_hosts):
+            return *self.browser_download(url), True
         for attempt in range(3):
             pace(url)
             retry_headers = None
             try:
-                request = urllib.request.Request(url, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **(headers or {})})
+                request = urllib.request.Request(url, data=data, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **headers})
                 with urllib.request.urlopen(request, timeout=60) as response:
                     body = response.read(30 * 1024 * 1024 + 1)
                     if len(body) > 30 * 1024 * 1024:
                         raise ValueError(f'Document exceeds 30 MB: {url}')
                     result = body, response.headers, response.url
                 if browser.challenged(body, response.headers) or (self.rendered and 'html' in response.headers.get('Content-Type', '')):
-                    result = self.browser_download(url)
-                self._responses[url] = result
-                return result
+                    if data is not None:
+                        raise browser.SourceBlocked(f'Challenge returned by POST endpoint: {url}')
+                    return *self.browser_download(url), True
+                return *result, False
             except urllib.error.HTTPError as error:
                 retry_headers = error.headers
                 if error.code == 429 or error.code >= 500:
                     cooldown(url, retry_delay(attempt, retry_headers))
-                if error.code == 403:
-                    result = self.browser_download(url)
-                    self._responses[url] = result
-                    return result
+                if error.code == 403 and data is None:
+                    return *self.browser_download(url), True
                 if error.code == 304 or (error.code != 429 and error.code < 500) or attempt == 2:
                     raise
             except (urllib.error.URLError, TimeoutError) as error:
-                if isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError):
-                    # Chromium can build incomplete issuer chains; it still verifies TLS and hostnames.
+                if data is None and isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError):
+                    # Chromium verifies TLS while building incomplete issuer chains.
                     result = self.browser_download(url)
                     self._browser_hosts.add(host)
-                    self._responses[url] = result
-                    return result
+                    return *result, True
                 if attempt == 2:
                     raise
             if self.job:
@@ -129,35 +182,36 @@ class Adapter(ABC):
         return [self.fetch(url) for url in call.documents]
 
     def fetch(self, url):
-        """Fetch once per run; retain immutable text snapshots and HTTP validators."""
+        """Reuse parsed text when response bytes and parsing inputs are unchanged."""
         url = quote(urljoin(self.base_url, url), safe="/:?[]@!$&'()*+,;=%")
         if url in self._documents:
             return self._documents[url]
         from ..models import FetchedDocument
 
         job = self.job
-        last, started = FetchedDocument.objects.filter(url=url).first(), time.monotonic()
-        headers = {}
-        if last and last.parser_version == TEXT_VERSION and last.etag:
-            headers['If-None-Match'] = last.etag
-        if last and last.parser_version == TEXT_VERSION and last.last_modified:
-            headers['If-Modified-Since'] = last.last_modified
-        try:
-            body, info, final_url = self.download(url, headers)
-        except urllib.error.HTTPError as error:
-            if error.code != 304 or not last:
-                raise
-            job.write(f'GET {url}: not modified')
+        started = time.monotonic()
+        body, info, final_url = self.download(url)
+        content_type = info.get('Content-Type', '')
+        digest = hashlib.sha256(body).hexdigest()
+        last = (FetchedDocument.objects.filter(url=url, body_sha256=digest, parser_version=self.parser_version,
+                                                content_type=content_type, final_url=final_url).first() if job else None)
+        if last:
+            if job:
+                job.write(f'GET {url}: unchanged response, reusing parsed text')
             self._documents[url] = last
             return last
-        content_type = info.get('Content-Type', '')
         text = self.to_text(body, content_type, final_url)
-        doc, _ = FetchedDocument.objects.update_or_create(
-            url=url, sha256=hashlib.sha256(text.encode()).hexdigest(),
-            defaults={'job': job, 'final_url': final_url, 'content_type': content_type, 'parser_version': TEXT_VERSION, 'etag': info.get('ETag', ''),
-                      'last_modified': info.get('Last-Modified', ''), 'fetched_at': timezone.now(),
-                      'text': text})
-        job.write(f'GET {url}: {len(body) // 1024} KB, {len(doc.text):,} chars of text in {time.monotonic() - started:.1f}s')
+        identity = {'url': url, 'sha256': hashlib.sha256(text.encode()).hexdigest()}
+        values = {'job': job, 'final_url': final_url, 'content_type': content_type,
+                  'parser_version': self.parser_version, 'body_sha256': digest,
+                  'etag': info.get('ETag', ''), 'last_modified': info.get('Last-Modified', ''),
+                  'fetched_at': timezone.now(), 'text': text}
+        if job:
+            doc, _ = FetchedDocument.objects.update_or_create(**identity, defaults=values)
+        else:
+            doc = FetchedDocument(**identity, **values)
+        if job:
+            job.write(f'GET {url}: {len(body) // 1024} KB, {len(doc.text):,} chars of text in {time.monotonic() - started:.1f}s')
         self._documents[url] = doc
         return doc
 

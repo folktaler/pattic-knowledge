@@ -1,12 +1,10 @@
 """Official Indian funding sources. Shared parsing lives in listing.py and ministry.py."""
 import json
 import re
-import urllib.request
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlsplit
 
 from ..text import html_to_text
-from ..http import cooldown, pace, retry_delay
 from .base import Adapter
 from .listing import Listing, ListingAdapter, Programme, absolute
 from .ministry import MinistryAdapter
@@ -36,26 +34,8 @@ class IndiaAllianceAdapter(ListingAdapter):
         if not url.startswith(self.api):
             return super().download(url, headers)
         if not hasattr(self, '_phase3'):
-            request = urllib.request.Request(self.api, data=b'{}', headers={'User-Agent': self.user_agent, 'Content-Type': 'application/json'})
-            for attempt in range(3):
-                pace(self.api)
-                try:
-                    with urllib.request.urlopen(request, timeout=60) as response:
-                        body = response.read(30 * 1024 * 1024 + 1)
-                        if len(body) > 30 * 1024 * 1024:
-                            raise ValueError('India Alliance response exceeds 30 MB')
-                        self._phase3 = body, response.headers
-                    break
-                except urllib.error.HTTPError as error:
-                    if error.code != 429 and error.code < 500:
-                        raise
-                    cooldown(self.api, retry_delay(attempt, error.headers))
-                    if attempt == 2:
-                        raise
-                except (urllib.error.URLError, TimeoutError):
-                    if attempt == 2:
-                        raise
-                    cooldown(self.api, retry_delay(attempt))
+            body, info, _ = super().download(self.api, headers=headers, data=b'{}')
+            self._phase3 = body, info
         return *self._phase3, url
 
     def tabs(self, body):

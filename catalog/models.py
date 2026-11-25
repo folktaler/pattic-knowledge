@@ -373,6 +373,24 @@ class Job(models.Model):
             type(self).objects.filter(pk=self.pk).update(log=self.log)
         print(line, flush=True)
 
+class SourceResource(models.Model):
+    """Latest successful response per request; shared by discovery and document parsing."""
+    key = models.CharField(max_length=64, primary_key=True)
+    url = models.URLField(max_length=2000)
+    final_url = models.URLField(max_length=2000)
+    body = models.BinaryField(editable=False)
+    sha256 = models.CharField(max_length=64)
+    headers = models.JSONField(default=dict)
+    rendered = models.BooleanField(default=False)
+    checked_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-checked_at']
+
+    def __str__(self):
+        return self.url
+
+
 class FetchedDocument(models.Model):
     job = models.ForeignKey('Job', null=True, blank=True, on_delete=models.SET_NULL, related_name='documents',
                             help_text='The run that last fetched this content.')
@@ -380,6 +398,7 @@ class FetchedDocument(models.Model):
     final_url = models.URLField(max_length=2000, blank=True)
     content_type = models.CharField(max_length=255, blank=True)
     parser_version = models.CharField(max_length=24, blank=True, default='')
+    body_sha256 = models.CharField(max_length=64, blank=True, default='')
     sha256 = models.CharField(max_length=64)
     etag = models.CharField(max_length=255, blank=True)
     last_modified = models.CharField(max_length=255, blank=True)

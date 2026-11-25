@@ -20,8 +20,10 @@ adapter's `content` selector (outermost matches only), falling back to the clean
 page when nothing matches. JSON/JavaScript/XML source values are left intact.
 PDF reading-order text is appended only when its word sequence differs from the
 layout text. Identical document text is sent to the LLM once with every source URL;
-all source snapshots remain available for evidence checks. Parser version changes
-invalidate both fetched-text and extraction caches.
+all text snapshots remain available for evidence checks. Raw responses are revalidated
+in the shared download layer, including discovery. Unchanged bytes reuse parsed text.
+Parser version changes invalidate text/extraction caches while retaining raw responses
+and HTTP validators so a 304 can still be reparsed locally.
 
 Inspect discovery without LLM requests, jobs or database writes:
 

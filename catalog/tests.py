@@ -656,14 +656,13 @@ class EvidenceTests(TestCase):
         for value, text in [(362000, 'JPY362,000 per month'), (1500, 'Minimum is 1.500 € per month'), (10750000, 'Total support 107.5 (INR in lakhs)')]:
             self.assertTrue(present('amount_max', value, text))
 
-    def test_parser_version_invalidates_http_validators(self):
-        from .text import VERSION
+    def test_legacy_documents_without_raw_hash_are_reparsed(self):
         FetchedDocument.objects.create(url='https://example.org', sha256='old', text='', etag='old-etag', parser_version='old')
         adapter = ANRF(Job.objects.create(adapter='anrf'))
         with patch.object(adapter, 'download', return_value=(b'<p>Valid grant text</p>', {'Content-Type': 'text/html'}, 'https://example.org')) as request:
             doc = adapter.fetch('https://example.org')
-        request.assert_called_once_with('https://example.org', {})
-        self.assertEqual(doc.parser_version, VERSION)
+        request.assert_called_once_with('https://example.org')
+        self.assertEqual(doc.parser_version, adapter.parser_version)
         self.assertIn('Valid grant text', doc.text)
 
     def test_certificate_chain_fallback_still_requires_browser_verification(self):

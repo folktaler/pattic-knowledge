@@ -94,8 +94,25 @@ requests, and fetches a shared document only once per run. It returns a `Fetched
 Override `to_text(body, content_type, url)` for source-specific cleanup or a new document parser. The default
 handles HTML and text (including JSON/JavaScript), preserves links resolved against the final page URL,
 honors declared character encodings, and extracts PDF/Word documents with bounded OCR fallback.
-Unsupported binary formats are rejected. Parsed snapshots carry a parser version so changes invalidate
-stale HTTP validators.
+Unsupported binary formats are rejected.
+
+Normal jobs persist the latest successful raw response in **Pipeline → Source resources**.
+Discovery and document fetching share this cache: GETs send saved ETag/Last-Modified
+validators, and a 304 reuses the saved body. Without validators (or when the server
+returns 200 anyway), identical body hashes skip HTML/PDF/OCR text extraction. Small
+listing parsers still traverse the saved HTML/JSON to discover current calls and links.
+Changed parser versions, adapter classes, content selectors, final URLs or content types
+trigger parsing again; parser upgrades can reparse saved bytes after a 304 without
+redownloading the body. Unchanged parsed text still reuses successful LLM extractions.
+
+Every run checks the server; there is no time-based freshness window. Browser pages
+are rendered again, and POST APIs are requested again, then compared by body hash.
+Failed requests never silently fall back to stale cached content. Request identity
+includes the URL, request body, explicit headers and rendering mode. Raw bodies stay
+in PostgreSQL, one latest response per identity (existing 30 MB response limit);
+parsed text snapshots remain the evidence history. `--discover` uses only in-memory
+caching and does not read or write this persistent cache. Existing sources populate
+it on the first normal scrape after migration.
 
 The shared `Adapter.run()` fetches documents serially and runs LLM calls in a thread pool (six workers
 by default; override `workers` on an adapter). Only LLM requests run in workers; database access,
