@@ -14,7 +14,7 @@ Admin: http://localhost:8000/admin/
 
 ## Scraping
 
-Enable adapters (`catalog/adapters/`) and set the OpenAI key in Settings → System, then run from cron:
+Enable adapters (`catalog/adapters/`) and set the LLM provider (OpenAI or Anthropic), API key and model in Settings → System, then run from cron:
 
 ```sh
 python manage.py scrape          # all enabled adapters; each run is logged under Pipeline → Jobs

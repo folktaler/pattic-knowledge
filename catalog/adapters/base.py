@@ -180,8 +180,8 @@ class Adapter(ABC):
 
         try:
             settings = PipelineSettings.load()
-            if not settings.openai_api_key:
-                raise RuntimeError('No OpenAI API key in Settings → System.')
+            if not settings.llm_secret:
+                raise RuntimeError('No LLM API key in Settings → System.')
             job.organization = pipeline.ensure_organization(job.adapter)
             schema = llm.schema(list(Category.objects.values_list('slug', flat=True)))
             prompt = settings.prompt_for(job.adapter)
@@ -196,7 +196,7 @@ class Adapter(ABC):
                 raise ValueError('The source listed duplicate call slugs.')
             job.found = len(calls)
             job.write(f'{job.adapter}: {job.found} calls, {self.workers} extraction workers '
-                      f'(model {settings.model}, prompt version {version})')
+                      f'({settings.llm_provider} {settings.model}, prompt version {version})')
             job.save()
             with ThreadPoolExecutor(max_workers=self.workers) as pool:
                 pending = {}
@@ -209,8 +209,8 @@ class Adapter(ABC):
                             continue
                         text = '\n\n'.join(f'--- Document: {d.url} ---\n{d.text}' for d in docs)
                         context = f'Funder: {job.organization.name}\nCall: {call.name}\nExisting tags: {tags}\n\n{text}'
-                        future = pool.submit(llm.extract, settings.openai_api_key, settings.model,
-                                             prompt, schema, context)
+                        future = pool.submit(llm.extract, settings.llm_provider, settings.llm_secret,
+                                             settings.model, prompt, schema, context)
                         pending[future] = call, docs, text
                     except pipeline.WithdrawnCall as error:
                         job.write(f'{call.slug}: skipped withdrawn call: {error}')

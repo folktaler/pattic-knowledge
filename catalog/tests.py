@@ -18,7 +18,7 @@ class PublicationTests(TestCase):
         self.call = Call(name='Research grant', slug='anrf-test-2026', documents=['https://example.org/call'],
                          official_url='https://example.org/call')
         self.doc = FetchedDocument.objects.create(url=self.call.documents[0], sha256='first', text='Call text')
-        self.settings = PipelineSettings(model='test', openai_api_key='unused', extraction_prompt='test')
+        self.settings = PipelineSettings(model='test', llm_secret='unused', extraction_prompt='test')
         self.fields = {'grant_type': 'research_grant', 'excerpt': 'Original', 'tags': ['biology'], 'categories': [],
                        'application_instructions': '- Upload the [PI certificate](https://example.org/pi.pdf).'}
 
@@ -129,13 +129,13 @@ class PublicationTests(TestCase):
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 3)
-            self.assertEqual(request.call_args.args[2], 'test\n\nExtra')
+            self.assertEqual(request.call_args.args[3], 'test\n\nExtra')
             self.settings.adapter_prompts['anrf']['override'] = True
             adapter.job = Job.objects.create(adapter='anrf')
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 4)
-            self.assertEqual(request.call_args.args[2], 'Extra')
+            self.assertEqual(request.call_args.args[3], 'Extra')
 
 
     def test_source_links_survive_as_absolute_markdown(self):
@@ -166,22 +166,22 @@ class SystemSettingsTests(TestCase):
 
     def test_settings_form_round_trip(self):
         settings = PipelineSettings.objects.create(
-            openai_api_key='saved-secret', adapters=['anrf'],
+            llm_secret='saved-secret', adapters=['anrf'],
             adapter_prompts={'anrf': {'prompt': 'Existing', 'override': True}})
         form_class = PipelineSettings.edit_handler.bind_to_model(PipelineSettings).get_form_class()
         form = form_class(instance=settings)
         self.assertTrue(form.initial['anrf_enabled'])
         self.assertEqual(form.initial['anrf_prompt'], 'Existing')
         self.assertTrue(form.initial['anrf_override'])
-        self.assertNotIn('saved-secret', str(form['openai_api_key']))
+        self.assertNotIn('saved-secret', str(form['llm_secret']))
         form = form_class(instance=settings, data={
-            'model': 'test', 'extraction_prompt': 'Default', 'anrf_prompt': 'Extra',
+            'llm_provider': 'anthropic', 'model': 'test', 'extraction_prompt': 'Default', 'anrf_prompt': 'Extra',
         })
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
         settings.refresh_from_db()
         self.assertEqual(settings.adapters, [])
-        self.assertEqual(settings.openai_api_key, 'saved-secret')
+        self.assertEqual(settings.llm_secret, 'saved-secret')
         self.assertEqual(settings.prompt_for('anrf'), 'Default\n\nExtra')
 
     def test_native_settings_page(self):
@@ -464,12 +464,28 @@ class EvidenceTests(TestCase):
 
     def test_malformed_llm_output_retries_without_accepting_extra_json(self):
         import json
-        with patch('catalog.llm._extract', side_effect=[json.JSONDecodeError('Extra data', '{}{}', 2), ({'ok': True}, {})]) as request:
-            self.assertEqual(llm.extract('', '', '', {}, ''), ({'ok': True}, {}))
+        with patch('catalog.llm._openai', side_effect=[json.JSONDecodeError('Extra data', '{}{}', 2), ({'ok': True}, {})]) as request, \
+                patch('catalog.llm.unpack', side_effect=lambda data: data):
+            self.assertEqual(llm.extract('openai', '', '', '', {}, ''), ({'ok': True}, {}))
             self.assertEqual(request.call_count, 2)
-        with patch('catalog.llm._extract', side_effect=json.JSONDecodeError('Extra data', '{}{}', 2)):
+        with patch('catalog.llm._openai', side_effect=json.JSONDecodeError('Extra data', '{}{}', 2)):
             with self.assertRaises(llm.LLMError):
-                llm.extract('', '', '', {}, '')
+                llm.extract('openai', '', '', '', {}, '')
+
+    def test_anthropic_request_and_response(self):
+        response = {'stop_reason': 'end_turn', 'usage': {'input_tokens': 5},
+                    'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': '{"ok": true}'}]}
+        with patch('catalog.llm._post', return_value=response) as post, patch('catalog.llm.unpack', side_effect=lambda data: data):
+            self.assertEqual(llm.extract('anthropic', 'key', 'claude-haiku-5-5', 'Prompt', {'type': 'object'}, 'Text'),
+                             ({'ok': True}, {'input_tokens': 5}))
+        url, body, headers = post.call_args.args
+        self.assertEqual(url, 'https://api.anthropic.com/v1/messages')
+        self.assertEqual((body['system'], body['messages'], body['output_config']['format']['schema']),
+                         ('Prompt', [{'role': 'user', 'content': 'Text'}], {'type': 'object'}))
+        self.assertEqual(headers['x-api-key'], 'key')
+        with patch('catalog.llm._post', return_value={**response, 'stop_reason': 'refusal', 'stop_details': {'category': 'cyber'}}):
+            with self.assertRaises(llm.LLMError):
+                llm.extract('anthropic', 'key', 'claude-haiku-5-5', 'Prompt', {}, 'Text')
 
     def test_approved_date_inference_preserves_precision(self):
         from .evidence import check, present
@@ -529,7 +545,7 @@ class EvidenceTests(TestCase):
         data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
         data.update(applicant_rule='only', applicant_countries=['IN'], work_rule='any', work_countries=[])
         data['ends_at'] = {'value': '2027-01-31T00:00:00+05:30', 'quote': 'Last date is 31 January 2027.'}
-        settings = PipelineSettings(openai_api_key='test', model='test')
+        settings = PipelineSettings(llm_secret='test', model='test')
         adapter = ANRF(Job.objects.create(adapter='anrf'))
         with patch.object(adapter, 'calls', return_value=[call]), patch.object(adapter, 'fetch', return_value=doc), patch('catalog.models.PipelineSettings.load', return_value=settings), patch('catalog.llm.extract', return_value=(data, {})):
             self.assertEqual(adapter.run().status, 'failed')
@@ -538,6 +554,19 @@ class EvidenceTests(TestCase):
         self.assertEqual(record.status, 'needs_source')
         self.assertEqual(record.output['applicant_countries'], ['IN'])
         self.assertEqual(record.evidence['ends_at']['reason'], 'value not found in any source document')
+
+    def test_flat_model_output_is_unpacked_to_quoted_fields(self):
+        data = {name: '' if name in ('starts_at', 'ends_at', 'currency') else None for name in llm.QUOTED}
+        data.update(ends_at='2027-03-31T23:59:59', currency='INR', amount_max=50000, min_qualification=9, starts_at='late 2026',
+                    quotes=[{'field': 'amount_max', 'quote': 'Rs. 50,000'}, {'field': 'amount_max', 'quote': 'later'},
+                            {'field': 'currency', 'quote': 'Rs.'}, {'field': 'age_max', 'quote': 'no value'}])
+        data = llm.unpack(data)
+        self.assertNotIn('quotes', data)
+        self.assertEqual(data['amount_max'], {'value': 50000, 'quote': 'Rs. 50,000'})
+        self.assertEqual(data['ends_at']['value'], '2027-03-31T23:59:59+05:30')
+        self.assertEqual(data['starts_at'], {'value': None, 'quote': ''})
+        self.assertEqual(data['min_qualification']['value'], None)
+        self.assertEqual(data['age_max'], {'value': None, 'quote': ''})
 
     def test_countries_are_not_evidence_checked_and_rules_stay_consistent(self):
         from .pipeline import verify

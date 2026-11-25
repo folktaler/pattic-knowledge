@@ -18,7 +18,7 @@ from wagtail.search import index
 from . import choices as c
 from .countries import COUNTRIES
 from .fields import ChoiceArrayField, EncryptedField, LinesArrayField
-from .llm import DEFAULT_PROMPT
+from .llm import DEFAULT_PROMPT, PROVIDERS
 
 validate_slug = RegexValidator(r'^[a-z0-9]+(?:-[a-z0-9]+)*\Z',
                                'Use lowercase Latin letters, digits and single hyphens, eg: anrf-arg-2026.')
@@ -282,12 +282,12 @@ class PipelineSettingsForm(WagtailAdminModelForm):
             self.initial[f'{key}_enabled'] = key in self.instance.adapters
             self.initial[f'{key}_prompt'] = config.get('prompt', '')
             self.initial[f'{key}_override'] = config.get('override', False)
-        if self.instance.openai_api_key:
-            self.fields['openai_api_key'].widget.attrs['placeholder'] = '•••••••• (saved)'
+        if self.instance.llm_secret:
+            self.fields['llm_secret'].widget.attrs['placeholder'] = '•••••••• (saved)'
 
     def clean(self):
         data = super().clean()
-        data['openai_api_key'] = data.get('openai_api_key') or self.instance.openai_api_key
+        data['llm_secret'] = data.get('llm_secret') or self.instance.llm_secret
         return data
 
     def save(self, commit=True):
@@ -305,8 +305,10 @@ class PipelineSettings(BaseGenericSetting):
     adapters = ChoiceArrayField(models.CharField(max_length=50, choices=adapter_choices), blank=True, default=list,
                                 help_text='Sources that `manage.py scrape` runs. Enabling one adds its organization '
                                           'if it is missing.')
-    openai_api_key = EncryptedField('OpenAI API key', blank=True, help_text='Leave empty to keep the saved key.')
-    model = models.CharField(max_length=100, default='gpt-6-luna')
+    llm_provider = models.CharField('LLM provider', max_length=20, choices=PROVIDERS, default='openai')
+    llm_secret = EncryptedField('LLM API key', blank=True, help_text="The provider's API key. Leave empty to keep the saved key.")
+    model = models.CharField(max_length=100, default='gpt-6-luna',
+                             help_text="The provider's model ID, eg: gpt-6-luna (OpenAI), claude-haiku-5-5 (Anthropic).")
     extraction_prompt = models.TextField(default=DEFAULT_PROMPT,
                                          help_text="Sent with each call's document text. Editing it re-extracts "
                                                    "every call on the next run.")
@@ -315,7 +317,7 @@ class PipelineSettings(BaseGenericSetting):
 
     base_form_class = PipelineSettingsForm
     edit_handler = TabbedInterface([
-        ObjectList([FieldPanel('openai_api_key'), FieldPanel('model'),
+        ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'),
                     FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
         ObjectList([
             MultiFieldPanel([FieldPanel(f'{key}_enabled'), FieldPanel(f'{key}_prompt'),
