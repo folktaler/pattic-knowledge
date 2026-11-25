@@ -1,50 +1,38 @@
-"""Fetched content to plain text for the LLM."""
-import re
-from html.parser import HTMLParser
+"""Source documents to Markdown, retaining actionable links."""
+from email.message import Message
+from urllib.parse import quote, urljoin, urlsplit
 
-SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'head', 'nav', 'header', 'footer', 'form', 'select'}
-BLOCK = {'p', 'div', 'section', 'article', 'br', 'li', 'tr', 'td', 'th', 'table', 'ul', 'ol', 'dl', 'dt', 'dd',
-         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'hr', 'fieldset', 'legend'}
+from bs4 import BeautifulSoup
+from markdownify import markdownify
 
-
-class _Text(HTMLParser):
-    """Text of the page minus scripts, navigation, headers and footers. Block elements become line breaks."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.skip, self.out = 0, []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in SKIP:
-            self.skip += 1
-        elif not self.skip and tag in BLOCK:
-            self.out.append('\n- ' if tag == 'li' else '\n')
-
-    def handle_startendtag(self, tag, attrs):
-        if not self.skip and tag in BLOCK:
-            self.out.append('\n')
-
-    def handle_endtag(self, tag):
-        if tag in SKIP:
-            self.skip = max(0, self.skip - 1)
-        elif not self.skip and tag in BLOCK:
-            self.out.append('\n')
-
-    def handle_data(self, data):
-        if not self.skip:
-            self.out.append(data)
+SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'head', 'nav', 'header', 'footer', 'form', 'select')
 
 
-def html_to_text(html):
-    parser = _Text()
-    parser.feed(html)
-    lines = (' '.join(line.replace('​', '').split()) for line in ''.join(parser.out).splitlines())
-    return re.sub(r'\n{3,}', '\n\n', '\n'.join(line for line in lines if line not in ('', '-'))).strip()
+def html_to_text(html, url=''):
+    soup = BeautifulSoup(html, 'html.parser')
+    for node in soup.find_all(SKIP):
+        node.decompose()
+    for node in soup.find_all('a', href=True):
+        href = node['href']
+        target = urljoin(url, href)
+        if href and not href.startswith('#') and urlsplit(target).scheme in ('http', 'https', 'mailto'):
+            node['href'] = quote(target, safe="/:?#[]@!$&'()*+,;=%")
+        else:
+            del node['href']
+    return markdownify(str(soup), heading_style='ATX', bullets='-', strip=['img', 'strong', 'b', 'em', 'i']).strip()
 
 
-def to_text(body, content_type):
-    text = body.decode('utf-8', errors='replace')
-    return html_to_text(text) if 'html' in content_type else text
+def to_text(body, content_type, url=''):
+    headers = Message()
+    headers['content-type'] = content_type
+    media_type = headers.get_content_type()
+    if body.startswith(b'%PDF-') or media_type == 'application/pdf':
+        raise ValueError('PDF requires a text/OCR parser; implement Adapter.to_text() for this source.')
+    if not (media_type.startswith('text/') or media_type in
+            ('application/xhtml+xml', 'application/json', 'application/javascript', 'application/xml')):
+        raise ValueError(f'Unsupported document type: {media_type}')
+    text = body.decode(headers.get_content_charset() or 'utf-8', errors='replace')
+    return html_to_text(text, url) if 'html' in media_type else text
 
 
 def normalize(text):

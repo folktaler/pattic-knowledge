@@ -12,7 +12,6 @@ from taggit.models import TaggedItemBase
 from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
 from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
-from wagtail.fields import RichTextField
 from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
 from wagtail.search import index
 
@@ -49,7 +48,7 @@ class Organization(EditorialRecord, index.Indexed):
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='children',
                                help_text='Parent body, eg: DST for ANRF.')
     url = models.URLField(max_length=500, blank=True)
-    description = RichTextField(blank=True)
+    description = models.TextField(blank=True, help_text='Markdown.')
     cover_image = models.ForeignKey('wagtailimages.Image', null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name='+')
 
@@ -108,10 +107,10 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     tags = ClusterTaggableManager(through=SchemeTag, blank=True, help_text='Themes: quantum, AI, climate, missions …')
 
     excerpt = models.TextField(blank=True, help_text='2–3 line plain-language summary.')
-    description = RichTextField(blank=True)
-    eligibility_description = RichTextField(
-        blank=True, help_text='Authoritative eligibility wording. The structured fields are for filtering only.')
-    application_instructions = RichTextField(blank=True, help_text='Steps to apply and required documents.')
+    description = models.TextField(blank=True, help_text='Markdown.')
+    eligibility_description = models.TextField(
+        blank=True, help_text='Markdown. Authoritative eligibility wording; structured fields are for filtering only.')
+    application_instructions = models.TextField(blank=True, help_text='Markdown checklist with specific steps, requirements and direct links.')
     official_url = models.URLField(max_length=1000, blank=True, help_text="The funder's page for this scheme or call.")
     source_url = models.URLField(max_length=1000, blank=True, help_text='Where we discovered it.')
     application_url = models.URLField(max_length=1000, blank=True)
@@ -222,6 +221,8 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
         return 'open'
 
     def clean(self):
+        super().clean()
+        self.amount_max_base = self.amount_max if self.currency == c.Currency.INR else None
         errors = {}
         if self.starts_at and self.ends_at and self.starts_at > self.ends_at:
             errors['ends_at'] = 'The deadline is before the opening date.'
@@ -260,7 +261,7 @@ class SchemeDocument(Orderable):
 
 def adapter_choices():
     from .adapters import ADAPTERS
-    return [(key, adapter.ORGANIZATION['name']) for key, adapter in ADAPTERS.items()]
+    return [(key, adapter.organization['name']) for key, adapter in ADAPTERS.items()]
 
 
 class PipelineSettingsForm(WagtailAdminModelForm):

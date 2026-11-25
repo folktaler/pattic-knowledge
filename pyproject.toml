@@ -8,6 +8,7 @@ dependencies = [
   "granian==2.8.8",
   "psycopg[binary]==3.3.9",
   "cryptography==50.0.2",
+  "markdownify>=1.2,<2",
 ]
 
 [tool.uv]

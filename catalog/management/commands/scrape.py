@@ -14,5 +14,6 @@ class Command(BaseCommand):
         enabled = PipelineSettings.load().adapters
         if unknown := set(adapters) - set(enabled):
             raise CommandError(f'Not enabled in Settings → Pipeline: {", ".join(sorted(unknown))}')
-        for key in adapters or enabled:
-            run(key)  # Logs each step to stdout as it goes.
+        failed = [key for key in adapters or enabled if run(key).status != 'success']
+        if failed:
+            raise CommandError(f'Adapters with failures: {", ".join(failed)}')

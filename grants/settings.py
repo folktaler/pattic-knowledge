@@ -65,10 +65,6 @@ WAGTAIL_SITE_NAME = 'India Science Grants'
 WAGTAIL_AUTOSAVE_INTERVAL = 0
 WAGTAILADMIN_BASE_URL = os.getenv('WAGTAILADMIN_BASE_URL', 'http://localhost:8000')
 WAGTAILSEARCH_BACKENDS = {'default': {'BACKEND': 'wagtail.search.backends.database'}}
-WAGTAILADMIN_RICH_TEXT_EDITORS = {'default': {
-    'WIDGET': 'wagtail.admin.rich_text.DraftailRichTextArea',
-    'OPTIONS': {'features': ['bold', 'italic', 'h2', 'h3', 'ol', 'ul', 'link', 'document-link']},
-}}
 # Official call documents are public; serve them through Wagtail's view.
 WAGTAILDOCS_SERVE_METHOD = 'serve_view'
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'

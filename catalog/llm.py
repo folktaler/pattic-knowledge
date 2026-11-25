@@ -20,7 +20,8 @@ The text may be noisy (menus, FAQs, forms). Use only what it states about this c
 - Unknown is not "no": when the text does not state something, return null, an empty list or an empty string. Never guess or use outside knowledge.
 - Never derive values: no stipend × duration, no age from "years since PhD", no currency conversion.
 - Quoted fields are {value, quote}. The quote is a short excerpt copied verbatim from the text that supports the value; empty when the value is null or empty.
-- Text fields are plain text in your own words: paragraphs separated by a blank line, list items starting with "- ", no HTML or Markdown. Never comment on the source text or what it lacks.'''
+- Description, eligibility and application instructions are Markdown in your own words: paragraphs separated by a blank line, list items starting with "- ", descriptive links as [label](source URL), no HTML. The excerpt is plain text. Never comment on the source text or what it lacks.
+- Application instructions are an actionable checklist in submission order. Be concise by removing filler, never by omitting required steps, named documents, limits or links. Include the exact source URLs beside the relevant portal, template, form or guidance name as descriptive Markdown links. Use only supplied URLs and source-stated requirements; never invent steps or links.'''
 
 
 def nullable(schema):
@@ -53,8 +54,18 @@ FIELDS = {
                         'already says.'),
     'eligibility_description': text('Who can apply: every condition, limit and relaxation, as terse "- " bullets of '
                                     'a few words each. No filler, no repetition.'),
-    'application_instructions': text('How to apply: steps, stages and required documents, as terse "- " bullets of '
-                                     'a few words each. No filler, no repetition.'),
+    'application_instructions': text(
+        'A self-contained application checklist: terse, specific "- " bullets in submission order, one action per bullet. '
+        'Include registration/login and the submission portal URL; exact scheme/menu selection if stated; '
+        'profile details; named online fields and their character/word/item limits; every required document '
+        'and its direct template/download URL; file formats, sizes and page limits; signatures, institutional '
+        'endorsement/forwarding, fees, submission stages and final submission actions, wherever stated. '
+        'Attach descriptive Markdown links using exact source URLs to the relevant named action or document, not a generic "see website" bullet. '
+        'Read application instructions, document lists and relevant FAQs together. Distinguish application '
+        'requirements from post-award duties: EXCLUDE progress reports, reimbursements, instalment releases, '
+        'utilization certificates and project closure. Preserve every actionable application detail; no arbitrary '
+        'word or bullet limit. Do not invent steps, deadlines or URLs. If the source only links to detailed '
+        'instructions, include that precise link without guessing its contents.'),
     'grant_type': enum(c.GrantType.choices),
     'tags': rule('Up to 8 short lowercase themes, eg: artificial intelligence, quantum, climate, renewable energy, '
                  'medical devices. Prefer the existing tags listed in the input.', array({'type': 'string'})),

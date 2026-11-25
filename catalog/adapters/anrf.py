@@ -5,12 +5,13 @@ scheme has one page reused for every round, describing the latest one, so only t
 returned: older rounds keep what was extracted while they were current.
 """
 import json
-import re
 from datetime import datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 from django.utils.text import slugify
+
+from .base import Adapter, Call
 
 BASE = 'https://anrfonline.in/ANRF/'
 DATED = BASE + 'resources/app_srv/serb/gl/jssrc/schemeinterval.js'
@@ -19,17 +20,35 @@ IST = ZoneInfo('Asia/Kolkata')
 # Schedule links that redirect to the homepage, with the pages the homepage menu links to.
 LINKS = {'MRE': '/ANRF/mahare_anrf', 'MLD': '/ANRF/lpf_anrf'}
 
-ORGANIZATION = {
-    'name': 'Anusandhan National Research Foundation',
-    'slug': 'anrf',
-    'aliases': ['ANRF', 'SERB', 'Science and Engineering Research Board'],
-    'type': 'national_govt',
-    'country': 'IN',
-    'url': 'https://anrfonline.in/',
-    'description': '<p>Statutory body under the Department of Science and Technology that funds research in '
-                   'science, engineering, mathematics and the social sciences in India. It replaced the Science '
-                   'and Engineering Research Board (SERB) in 2024.</p>',
-}
+
+class ANRF(Adapter):
+    base_url = BASE
+    organization = {
+        'name': 'Anusandhan National Research Foundation',
+        'slug': 'anrf',
+        'aliases': ['ANRF', 'SERB', 'Science and Engineering Research Board'],
+        'type': 'national_govt',
+        'country': 'IN',
+        'url': 'https://anrfonline.in/',
+        'description': 'Statutory body under the Department of Science and Technology that funds research in '
+                       'science, engineering, mathematics and the social sciences in India. It replaced the Science '
+                       'and Engineering Research Board (SERB) in 2024.',
+    }
+
+    def calls(self):
+        latest = {}
+        for name, code, start, end, page in rows(self.fetch(DATED)):
+            if code not in latest or date(start) > latest[code].starts_at:
+                latest[code] = call(name, code, page, date(start), date(end))
+        rolling = [call(name, code, page) for name, code, page in rows(self.fetch(ROLLING))]
+        return [*latest.values(), *rolling]
+
+    def to_text(self, body, content_type, url=''):
+        """Drops the sentence restating today's date and the event window it implies (ITS, SSY), so those pages
+        aren't re-extracted daily."""
+        text = super().to_text(body, content_type, url)
+        return '\n\n'.join(paragraph for paragraph in text.split('\n\n')
+                            if not paragraph.startswith('Today on '))
 
 
 def rows(doc):
@@ -40,33 +59,16 @@ def rows(doc):
 
 def call(name, code, page, starts_at=None, ends_at=None):
     series, page = f'anrf-{slugify(code)}', LINKS.get(code, page)
-    return {
-        'name': ' '.join(name.replace('​', '').split()),
-        'slug': f'{series}-{starts_at:%Y-%m}' if starts_at else series,
-        'series': series,
-        'starts_at': starts_at,
-        'ends_at': ends_at,
-        'official_url': urljoin(BASE, page.split('?')[0]),
-        'source_url': 'https://anrfonline.in/ANRF/HomePage',
-        'application_url': 'https://anrfonline.in/',
-        'documents': [urljoin(BASE, page)],
-    }
+    return Call(
+        name=' '.join(name.replace('​', '').split()),
+        slug=f'{series}-{starts_at:%Y-%m}' if starts_at else series,
+        series=series, starts_at=starts_at, ends_at=ends_at,
+        official_url=urljoin(BASE, page.split('?')[0]),
+        source_url='https://anrfonline.in/ANRF/HomePage',
+        application_url='https://anrfonline.in/',
+        documents=[urljoin(BASE, page)],
+    )
 
 
 def date(value):
     return datetime.strptime(value.replace('-', '/'), '%Y/%m/%d %H:%M:%S').replace(tzinfo=IST)
-
-
-def calls(fetch):
-    latest = {}
-    for name, code, start, end, page in rows(fetch(DATED)):
-        if code not in latest or date(start) > latest[code]['starts_at']:
-            latest[code] = call(name, code, page, date(start), date(end))
-    rolling = [call(name, code, page) for name, code, page in rows(fetch(ROLLING))]
-    return [*latest.values(), *rolling]
-
-
-def clean(text):
-    """Drops the sentence restating today's date and the event window it implies (ITS, SSY), so those pages
-    aren't re-extracted daily."""
-    return re.sub(r'^Today on .*?\d{4}( including both these dates)?\.\n?', '', text, flags=re.M | re.S)
