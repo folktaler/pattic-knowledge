@@ -1,0 +1,132 @@
+"""Small, declarative adapters for official HTML listings and programme pages."""
+import hashlib
+import re
+from dataclasses import dataclass
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
+
+from bs4 import BeautifulSoup
+
+from .base import Adapter, Call
+
+DOCUMENT = re.compile(r'\.(pdf|docx?)(?:$|[?#])', re.I)
+NOISE = re.compile(r'\b(results?|shortlists?|selected candidates|awardees|recipients|recruitment|tender|corrigendum)\b', re.I)
+
+
+def absolute(base, href):
+    url = urlsplit(urljoin(base, href.strip()))
+    if url.scheme not in ('http', 'https'):
+        return ''
+    return quote(urlunsplit(url._replace(fragment='')), safe="/:?[]@!$&'()*+,;=%")
+
+
+@dataclass(frozen=True)
+class Listing:
+    url: str
+    items: str
+    link: str = ''  # Empty when the item is itself an anchor.
+    title: str = ''
+    include: str = ''
+    exclude: str = ''
+    next_page: str = ''
+    pages: int = 1
+    name: str = ''
+
+
+@dataclass(frozen=True)
+class Programme:
+    name: str
+    url: str
+    documents: tuple = ()
+    key: str = ''
+
+
+class ListingAdapter(Adapter):
+    listings = ()
+    programmes = ()
+    # Restrict attachment discovery to the call body, never the site's navigation.
+    content = 'main, article, #content, .region-content'
+    attachment_hosts = ()
+    rendered = False
+
+    def page(self, url):
+        body, _, final = self.download(url)
+        soup = BeautifulSoup(body, 'html.parser')
+        title = soup.title.get_text(' ', strip=True) if soup.title else ''
+        if re.search(r'^(?:Error\b|Access Denied|Just a moment|FASTPANEL)', title, re.I):
+            raise ValueError(f'Source returned an error page: {final}')
+        return soup, final
+
+    def make_call(self, name, url, source, documents=()):
+        key = self.organization['slug']
+        # URL identities survive title edits and deadline extensions. Query parameters are significant.
+        identity = hashlib.sha256(url.encode()).hexdigest()[:16]
+        return Call(name=' '.join(name.split())[:500], slug=f'{key}-{identity}',
+                    official_url=url, source_url=source, dates_from_documents=True, documents=list(dict.fromkeys([url, *documents])))
+
+    def calls(self):
+        seen = set()
+        for programme in self.programmes:
+            url = absolute(self.base_url, programme.url)
+            identity = (url, programme.key)
+            if identity not in seen:
+                seen.add(identity)
+                seen.add(url)
+                call = self.make_call(programme.name, url, url,
+                                      [absolute(url, doc) for doc in programme.documents])
+                if programme.key:
+                    call.slug += '-' + programme.key
+                yield call
+        for listing in self.listings:
+            url, visited = absolute(self.base_url, listing.url), set()
+            for _ in range(listing.pages):
+                if url in visited:
+                    break
+                visited.add(url)
+                soup, final = self.page(url)
+                items = soup.select(listing.items)
+                if not items:
+                    raise ValueError(f'Listing selector {listing.items!r} matched nothing at {final}')
+                for item in items:
+                    link = item.select_one(listing.link) if listing.link else item
+                    title = item.select_one(listing.title) if listing.title else link
+                    if link is None or title is None or not link.get('href'):
+                        continue
+                    name = title.get_text(' ', strip=True)
+                    target = absolute(final, link['href'])
+                    if not target or target in seen or not name or NOISE.search(name):
+                        continue
+                    if listing.include and not re.search(listing.include, name, re.I):
+                        continue
+                    if listing.exclude and re.search(listing.exclude, name, re.I):
+                        continue
+                    seen.add(target)
+                    attachments = [absolute(final, a['href']) for a in item.select('a[href]')
+                                   if DOCUMENT.search(a['href'])]
+                    yield self.make_call(listing.name or name, target, final, attachments)
+                next_link = soup.select_one(listing.next_page) if listing.next_page else None
+                if not next_link:
+                    break
+                url = absolute(final, next_link.get('href', ''))
+                if urlsplit(url).netloc != urlsplit(final).netloc:
+                    raise ValueError(f'Pagination leaves source host: {url}')
+
+    def documents(self, call):
+        """Fetch the call and its explicitly linked documents, one level deep."""
+        urls = list(call.documents)
+        body, info, final = self.download(call.official_url)
+        if not (DOCUMENT.search(call.official_url) or body.startswith(b'%PDF-') or
+                'pdf' in info.get('Content-Type', '') or 'word' in info.get('Content-Type', '')):
+            soup, final = self.page(call.official_url)
+            roots = soup.select(self.content)
+            if not roots:
+                raise ValueError(f'Call content selector {self.content!r} matched nothing at {final}')
+            host = urlsplit(final).hostname
+            hosts = {host, host.removeprefix('www.'), 'www.' + host.removeprefix('www.'), *self.attachment_hosts}
+            for root in roots:
+                for link in root.select('a[href]'):
+                    url = absolute(final, link['href'])
+                    if DOCUMENT.search(url) and urlsplit(url).hostname in hosts:
+                        urls.append(url)
+        if len(set(urls)) > 30:
+            raise ValueError(f'Too many attachments at {call.official_url}; narrow the content selector')
+        return [self.fetch(url) for url in dict.fromkeys(urls)]

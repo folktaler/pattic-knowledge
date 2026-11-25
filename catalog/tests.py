@@ -198,6 +198,73 @@ class SystemSettingsTests(TestCase):
         self.assertContains(response, 'Override default prompt?')
 
 
+class ListingTests(TestCase):
+    def adapter(self):
+        from .adapters.listing import ListingAdapter
+        adapter = ListingAdapter(None)
+        adapter.base_url = 'https://example.org/'
+        adapter.organization = {'slug': 'example'}
+        return adapter
+
+    def test_listing_pagination_identity_and_attachments(self):
+        from .adapters.listing import Listing
+        adapter = self.adapter()
+        adapter.listings = (Listing('/calls', 'tr', 'a', 'td', next_page='a.next', pages=3),)
+        pages = {
+            '/calls': b'<table><tr><td>Research grant</td><td><a href="/call?id=1">Apply</a><a href="/guide.pdf">Guide</a></td></tr><tr><td>Results announced</td><td><a href="/results">Results</a></td></tr></table><a class="next" href="/page2">Next</a>',
+            '/page2': b'<table><tr><td>Renamed grant</td><td><a href="/call?id=1">Apply</a></td></tr><tr><td>Other round</td><td><a href="/call?id=2">Apply</a></td></tr></table><a class="next" href="/calls">Next</a>',
+        }
+        with patch.object(adapter, 'download', side_effect=lambda url: (pages[url.removeprefix(adapter.base_url[:-1])], {}, url)):
+            calls = list(adapter.calls())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].documents, ['https://example.org/call?id=1', 'https://example.org/guide.pdf'])
+        self.assertNotEqual(calls[0].slug, calls[1].slug)
+        self.assertEqual(calls[0].slug, adapter.make_call('Changed title', calls[0].official_url, '').slug)
+
+    def test_attachment_scope_and_www_alias(self):
+        adapter = self.adapter()
+        call = adapter.make_call('Grant', 'https://example.org/call', '')
+        html = b'<nav><a href="/unrelated.pdf">Menu</a></nav><main><a href="https://www.example.org/form.docx">Form</a><a href="https://other.org/file.pdf">Other</a><a href="/guide.pdf">Guide</a><a href="/guide.pdf">Duplicate</a></main>'
+        with patch.object(adapter, 'download', return_value=(html, {}, call.official_url)), patch.object(adapter, 'fetch', side_effect=lambda url: url):
+            self.assertEqual(adapter.documents(call), [call.official_url, 'https://www.example.org/form.docx', 'https://example.org/guide.pdf'])
+
+    def test_missing_selectors_and_error_pages_fail(self):
+        from .adapters.listing import Listing
+        adapter = self.adapter()
+        adapter.listings = (Listing('/', 'article a'),)
+        for html in [b'<p>Changed layout</p>', b'<title>Error | Awards</title><article><a href="/error">Error</a></article>']:
+            with patch.object(adapter, 'download', return_value=(html, {}, adapter.base_url)), self.assertRaises(ValueError):
+                list(adapter.calls())
+
+    def test_aspnet_form_retains_call_text(self):
+        from .text import to_text
+        text = to_text(b'<form><input value="secret"><p>Research grant eligibility</p></form>', 'text/html')
+        self.assertEqual(text, 'Research grant eligibility')
+
+    def test_document_dates_do_not_override_authoritative_dates(self):
+        adapter = self.adapter()
+        call = adapter.make_call('Grant', 'https://example.org/call', '')
+        self.assertNotIn('ends_at', call.facts)
+        self.assertNotIn('dates_from_documents', call.facts)
+        call.dates_from_documents = False
+        self.assertIsNone(call.facts['ends_at'])
+
+    def test_ministry_resolves_central_documents(self):
+        import json
+        from .adapters.ministry import MinistryAdapter
+        adapter = MinistryAdapter(None)
+        adapter.base_url = 'https://example.org/'
+        adapter.organization = {'slug': 'ministry'}
+        responses = [
+            ([{'id': 42, 'title': {'rendered': 'Call for proposals'}, 'acf': {'file': [123]}}], {'X-WP-TotalPages': '1'}),
+            ({'acf': {'pdf': {'url': 'https://example.org/call.pdf'}}}, {}),
+        ]
+        with patch.object(adapter, 'download', side_effect=[(json.dumps(body).encode(), headers, '') for body, headers in responses]):
+            call, = adapter.calls()
+        self.assertEqual(call.slug, 'ministry-42')
+        self.assertEqual(call.documents, ['https://example.org/call.pdf'])
+
+
 class BrowserFallbackTests(TestCase):
     def response(self, body=b'<main>Research funding</main>', content_type='text/html'):
         from io import BytesIO
