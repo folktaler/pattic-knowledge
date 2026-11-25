@@ -22,36 +22,34 @@ The existing schema treats a missing deadline as rolling, so review undated
 programme extractions before enabling unattended publication. A reused programme
 URL updates the same scheme; distinct announcement URLs retain separate rounds.
 
-## Verification, 25 November 2026
+## Repair verification, 25 November 2026
 
-25 regression tests cover publication, caching, settings, listing pagination,
-stable identities, attachment scope, ministry document resolution and dates.
-Live checks exercised discovery and programme-page selectors without invoking the
-LLM or publishing grants. PDF, scanned-PDF OCR, DOCX and Chromium were exercised
-separately. This is not an end-to-end extraction test of every call/attachment.
+Live discovery/document/extraction runs followed the initial 43-adapter sync. Source access
+and publication are distinct: an adapter can fetch successfully while its extraction is
+held as `needs_source` by the evidence checks. Jobs retain these reasons.
 
-| Source | Observed limitation |
+| Source | Repair / current behaviour |
 | --- | --- |
-| DBT | DNS resolution failed from this environment; listing selector remains unverified live. |
-| ICAR | Hostname certificate mismatch. |
-| IGSTC | Certificate-chain validation failed. |
-| DRDO | Research portal resets connections; board routes need a successful live check. |
-| MeitY | Public JSON feed is reachable with Windows Chrome headers; call parsing still needs a full run. |
-| MoES, Infosys | Windows Chrome headers resolve HTTP 403. MoES serves a JavaScript shell requiring rendering. |
-| Wadhwani | Shared browser fallback reaches WIN content after a repeat visit. |
-| Rashtriya Vigyan Puraskar | Awards portal redirects to its error page. |
-| NASI | Published domain serves a FASTPANEL page. No usable call listing. |
-| GUJCOST | Current STI page lists sanctioned projects; no matching call/guideline links. Zero calls. |
-| IASc | Main site returns 403. Discovery uses co-organiser INSA's official link, currently the 2026 summer fellowship. |
-| KSCSTE, Pratiksha | Previously intermittent 403s; tested pages and Pratiksha DOCX now work with Windows Chrome headers. |
-| MoE | STARS supported. The old IMPRINT domain redirects to an unrelated site and is deliberately excluded. |
-| Microsoft | Current AI & Society programme replaces the retired PhD programme. |
-| Mazumdar-Shaw | Official incubation application and funding-access information; not evidence of a standalone open research-grant competition. |
+| DST | ASEAN content selectors; explicitly discontinued schemes are logged and skipped. |
+| DBT | Current `dbt.gov.in` call listing; verified Chromium transport for incomplete certificate chains. |
+| BIRAC | Broken automatically discovered attachments are logged; required call documents still fail. |
+| BIRAC, ICMR | Malformed structured LLM responses receive one bounded retry; extra JSON is never silently discarded. |
+| ISRO | Current paths; malformed HTML head no longer causes the cleaner to discard the main content. |
+| DRDO | Portal resets persist. The official common ER/RB-01 application explicitly covers all five configured programmes and their submission routes. |
+| MoES | Official extramural guidelines PDF replaces the empty old web route. |
+| IGSTC | Chromium builds the certificate chain and downloads PDFs through its own verified browser connection. |
+| ICAR | Correct `icar.org.in` domain; current NASF page contains no call links. |
+| MeitY | Innovation-grant discovery and exact-title resolution of internal links to central-document PDFs. |
+| TNSCST | Result/beneficiary attachments excluded from programme documents. |
+| GUJCOST | Valid STI page with no current call links is an explicit empty result, not a fabricated grant. |
+| INSA | Dead 2024–25 ISRF link excluded; current calls remain discoverable. |
+| IASc | Official 2027 announcement and instructions; this dated programme entry needs updating for the next round. |
+| NASI | Official `nasi.ac.in` scientist/chair scheme document replaces the parked domain. |
+| Rashtriya Vigyan Puraskar | Official 2026 circular with dates and guidelines replaces expired award-detail links that redirect to the whole directory. |
 
-TLS verification remains enabled. Failed selectors/error pages raise errors rather
-than silently claiming successful discovery. Fixed programme configurations still
-require a successful document fetch before extraction. Source failures are recorded
-by the existing job runner; they do not enable an adapter or change other sources.
+Empty results are allowed only for explicitly configured sources whose page selectors
+still succeed. Missing selectors, error pages, required-document failures and unresolved
+access challenges remain errors. TLS verification is never disabled.
 
 ## Shared browser fallback
 

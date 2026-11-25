@@ -57,8 +57,9 @@ not inherited from previous rounds.
 requests, and fetches a shared document only once per run. It returns a `FetchedDocument` with `.text`.
 Override `to_text(body, content_type, url)` for source-specific cleanup or a new document parser. The default
 handles HTML and text (including JSON/JavaScript), preserves links resolved against the final page URL,
-honors declared character encodings, and rejects PDFs
-and unsupported binary formats. PDF extraction and OCR are not implemented yet.
+honors declared character encodings, and extracts PDF/Word documents with bounded OCR fallback.
+Unsupported binary formats are rejected. Parsed snapshots carry a parser version so changes invalidate
+stale HTTP validators.
 
 The shared `Adapter.run()` fetches documents serially and runs LLM calls in a thread pool (six workers
 by default; override `workers` on an adapter). Only LLM requests run in workers; database access,
@@ -69,6 +70,15 @@ drafts and unpublished records fail the call rather than being overwritten. Fail
 jobs make the command exit nonzero. New document inputs or prompt versions are recorded even when the
 extracted fields are unchanged. All descriptions and instructions are stored and edited as Markdown.
 Application instructions retain named requirements, limits and direct source links.
+
+Evidence checks normalize formatting and amount units (including lakh/lac/crore/cr), check numeric
+bounds, dates, currencies and selected eligibility/funding signals, and recover supporting passages
+conservatively. Original extraction output and per-field decisions retain source/page provenance.
+Approved inferences are labelled, including the first day of a stated week. Unsupported deadline or
+country evidence is saved as `needs_source` and withholds publication; rejected replacement values
+do not erase previously published fields. Other supported list items can survive a partial rejection.
+These checks detect contradictions, not every semantic error. Bump `catalog/evidence.py:VERSION`
+when checks change and `catalog/text.py:VERSION` when document parsing changes.
 
 Run the regression suite with `docker compose exec web python manage.py test catalog`.
 
