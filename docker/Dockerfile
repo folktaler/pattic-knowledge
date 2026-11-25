@@ -3,6 +3,9 @@ FROM python:3.14.8-slim-bookworm AS dev
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/venv UV_COMPILE_BYTECODE=1 \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/venv/bin:$PATH"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    chromium libatomic1 poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin libreoffice-writer \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /deps
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

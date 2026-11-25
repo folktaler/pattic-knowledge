@@ -100,7 +100,7 @@ def prepare(adapter, call, version):
     """Fetch documents and resolve cached extraction data on the calling thread."""
     scheme = Scheme.objects.filter(slug=call.slug).first()
     last = scheme.extractions.first() if scheme else None
-    docs = list({doc.pk: doc for doc in (adapter.fetch(url) for url in call.documents)}.values())
+    docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
     if not docs or not any(doc.text.strip() for doc in docs):
         raise ValueError('Call has no document text.')
     facts = call.facts

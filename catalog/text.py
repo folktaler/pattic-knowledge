@@ -1,11 +1,14 @@
 """Source documents to Markdown, retaining actionable links."""
 from email.message import Message
+from pathlib import Path
+import subprocess
+import tempfile
 from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'head', 'nav', 'header', 'footer', 'form', 'select')
+SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'head', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
 
 def html_to_text(html, url=''):
@@ -27,7 +30,9 @@ def to_text(body, content_type, url=''):
     headers['content-type'] = content_type
     media_type = headers.get_content_type()
     if body.startswith(b'%PDF-') or media_type == 'application/pdf':
-        raise ValueError('PDF requires a text/OCR parser; implement Adapter.to_text() for this source.')
+        return document_text(body, '.pdf')
+    if media_type in ('application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') or urlsplit(url).path.lower().endswith(('.doc', '.docx')):
+        return document_text(body, '.docx' if body.startswith(b'PK') else '.doc')
     if not (media_type.startswith('text/') or media_type in
             ('application/xhtml+xml', 'application/json', 'application/javascript', 'application/xml')):
         raise ValueError(f'Unsupported document type: {media_type}')
@@ -38,3 +43,43 @@ def to_text(body, content_type, url=''):
 def normalize(text):
     """For matching quotes against the source: case and whitespace insensitive."""
     return ' '.join(text.split()).lower()
+
+
+def document_text(body, suffix):
+    """Poppler text extraction, bounded OCR fallback, and isolated Office conversion."""
+    def run(args):
+        try:
+            return subprocess.run(args, check=True, capture_output=True, timeout=120).stdout
+        except FileNotFoundError as error:
+            raise ValueError(f'Missing document parser: {args[0]}; rebuild the Docker image') from error
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raise ValueError(f'Document parsing failed: {args[0]}') from error
+
+    with tempfile.TemporaryDirectory(prefix='grant-document-') as directory:
+        root = Path(directory)
+        source = root / ('source' + suffix)
+        source.write_bytes(body)
+        if suffix != '.pdf':
+            run(['libreoffice', f'-env:UserInstallation={root.as_uri()}/profile', '--headless',
+                 '--convert-to', 'pdf', '--outdir', directory, str(source)])
+            source = root / 'source.pdf'
+            if not source.exists():
+                raise ValueError('Office document conversion produced no PDF')
+        info = run(['pdfinfo', str(source)]).decode(errors='replace')
+        pages = next((int(line.split(':', 1)[1]) for line in info.splitlines() if line.startswith('Pages:')), 0)
+        if not 0 < pages <= 100:
+            raise ValueError('Document must contain 1–100 pages')
+        # Check each page: mixed text/scanned PDFs must not silently lose scanned sections.
+        texts = []
+        for page in range(1, pages + 1):
+            text = run(['pdftotext', '-f', str(page), '-l', str(page), '-layout', str(source), '-']).decode(errors='replace')
+            if sum(char.isalnum() for char in text) < 40:
+                prefix = root / f'page-{page}'
+                run(['pdftoppm', '-f', str(page), '-l', str(page), '-r', '150', '-singlefile', '-png',
+                     str(source), str(prefix)])
+                text = run(['tesseract', str(prefix) + '.png', 'stdout', '-l', 'eng+hin']).decode(errors='replace')
+                prefix.with_suffix('.png').unlink(missing_ok=True)
+            texts.append(f'--- Page {page} ---\n{text.strip()}')
+        if not any(sum(char.isalnum() for char in text.split('---', 2)[-1]) >= 40 for text in texts):
+            raise ValueError('Document contains no usable text after OCR')
+        return '\n\n'.join(texts)

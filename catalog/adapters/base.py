@@ -1,17 +1,19 @@
 """Shared source contract and fetching. Adapters only implement discovery and source-specific parsing."""
 import hashlib
 import time
+import tempfile
 import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 from django.utils import timezone
 
 from ..text import to_text
+from . import browser
 
 
 @dataclass(kw_only=True)
@@ -26,22 +28,28 @@ class Call:
     starts_at: datetime | None = None
     ends_at: datetime | None = None
     series: str = ''
+    dates_from_documents: bool = False
 
     @property
     def facts(self):
         return {name: value.isoformat() if isinstance(value, datetime) else value
-                for name, value in asdict(self).items() if name not in ('documents', 'series')}
+                for name, value in asdict(self).items() if name not in ('documents', 'series', 'dates_from_documents')
+                and not (self.dates_from_documents and name in ('starts_at', 'ends_at') and value is None)}
 
 
 class Adapter(ABC):
     organization: dict
     base_url = ''
-    user_agent = 'IndiaScienceGrantsBot/0.1'
+    user_agent = browser.USER_AGENT
+    rendered = False
     workers = 6
 
     def __init__(self, job):
         self.job = job
         self._documents = {}
+        self._responses = {}
+        self._requested = {}
+        self._blocked_hosts = {}
 
     @abstractmethod
     def calls(self):
@@ -51,41 +59,79 @@ class Adapter(ABC):
         """Override for source-specific cleanup or document formats such as PDF/OCR."""
         return to_text(body, content_type, url)
 
-    def fetch(self, url):
-        """Fetch once per run, with conditional GET, retries and a one-second request interval.
+    def browser_download(self, url):
+        host = urlsplit(url).netloc
+        if host in self._blocked_hosts:
+            raise browser.SourceBlocked(self._blocked_hosts[host])
+        if not hasattr(self, '_browser_profile'):
+            self._browser_profile = tempfile.TemporaryDirectory(prefix='grant-browser-')
+        if self.job:
+            self.job.write(f'GET {url}: trying Chromium (at most two visits)')
+        try:
+            return browser.fetch(url, self._browser_profile.name, self.user_agent)
+        except browser.SourceBlocked as error:
+            self._blocked_hosts[host] = str(error)
+            raise
 
-        Text snapshots are keyed by extracted text so changing a parser cannot rewrite old evidence.
-        """
-        url = urljoin(self.base_url, url)
+    def download(self, url, headers=None):
+        """Shared bounded HTTP transport; preserve HTML for listing parsers."""
+        url = quote(urljoin(self.base_url, url), safe="/:?[]@!$&'()*+,;=%")
+        if url in self._responses:
+            return self._responses[url]
+        host = urlsplit(url).netloc
+        for attempt in range(3):
+            time.sleep(max(0, 1 - (time.monotonic() - self._requested.get(host, 0))))
+            self._requested[host] = time.monotonic()
+            try:
+                request = urllib.request.Request(url, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **(headers or {})})
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    body = response.read(30 * 1024 * 1024 + 1)
+                    if len(body) > 30 * 1024 * 1024:
+                        raise ValueError(f'Document exceeds 30 MB: {url}')
+                    result = body, response.headers, response.url
+                if browser.challenged(body, response.headers) or (self.rendered and 'html' in response.headers.get('Content-Type', '')):
+                    result = self.browser_download(url)
+                self._responses[url] = result
+                return result
+            except urllib.error.HTTPError as error:
+                if error.code == 403:
+                    result = self.browser_download(url)
+                    self._responses[url] = result
+                    return result
+                if error.code == 304 or (error.code != 429 and error.code < 500) or attempt == 2:
+                    raise
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 2:
+                    raise
+            if self.job:
+                self.job.write(f'GET {url}: retrying')
+            time.sleep(10 * (attempt + 1))
+
+    def documents(self, call):
+        return [self.fetch(url) for url in call.documents]
+
+    def fetch(self, url):
+        """Fetch once per run; retain immutable text snapshots and HTTP validators."""
+        url = quote(urljoin(self.base_url, url), safe="/:?[]@!$&'()*+,;=%")
         if url in self._documents:
             return self._documents[url]
         from ..models import FetchedDocument
 
         job = self.job
         last, started = FetchedDocument.objects.filter(url=url).first(), time.monotonic()
-        headers = {'User-Agent': self.user_agent}
+        headers = {}
         if last and last.etag:
             headers['If-None-Match'] = last.etag
         if last and last.last_modified:
             headers['If-Modified-Since'] = last.last_modified
-        for attempt in range(3):
-            time.sleep(10 * attempt or 1)
-            try:
-                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
-                    body, info, final_url = response.read(), response.headers, response.url
-                break
-            except urllib.error.HTTPError as e:
-                if e.code == 304 and last:
-                    job.write(f'GET {url}: not modified')
-                    self._documents[url] = last
-                    return last
-                if (e.code != 429 and e.code < 500) or attempt == 2:
-                    raise
-                job.write(f'GET {url}: HTTP {e.code}, retrying')
-            except (urllib.error.URLError, TimeoutError) as e:
-                if attempt == 2:
-                    raise
-                job.write(f'GET {url}: {e}, retrying')
+        try:
+            body, info, final_url = self.download(url, headers)
+        except urllib.error.HTTPError as error:
+            if error.code != 304 or not last:
+                raise
+            job.write(f'GET {url}: not modified')
+            self._documents[url] = last
+            return last
         content_type = info.get('Content-Type', '')
         text = self.to_text(body, content_type, final_url)
         doc, _ = FetchedDocument.objects.update_or_create(

@@ -46,6 +46,8 @@ def rule(description, schema):
 
 TEXT_FIELDS = ['excerpt', 'description', 'eligibility_description', 'application_instructions']
 FIELDS = {
+    'starts_at': rule('Opening of this application round, ISO 8601 with timezone. Use +05:30 for Indian calls without a stated timezone. Null for unspecified dates; never use a publication, project or event date.', nullable({'type': 'string', 'format': 'date-time'})),
+    'ends_at': rule('Final application deadline for this round, ISO 8601 with timezone. Use +05:30 for Indian calls without a stated timezone; 23:59:59 when only the day is stated. Prefer an explicit extension. Null for rolling/unspecified deadlines; never invent the year or use a project or event date.', nullable({'type': 'string', 'format': 'date-time'})),
     'excerpt': text('One short sentence (under 150 characters) on what the scheme is and its purpose, eg: "Funds '
                     'early-career researchers to set up independent research groups." No '
                     'eligibility, amounts, conditions or other details; those belong in other fields.'),

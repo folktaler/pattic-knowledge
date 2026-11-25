@@ -196,3 +196,67 @@ class SystemSettingsTests(TestCase):
         self.assertContains(response, 'name="anrf_enabled"')
         self.assertContains(response, 'name="anrf_prompt"')
         self.assertContains(response, 'Override default prompt?')
+
+
+class BrowserFallbackTests(TestCase):
+    def response(self, body=b'<main>Research funding</main>', content_type='text/html'):
+        from io import BytesIO
+        from email.message import Message
+        response = BytesIO(body)
+        response.headers = Message()
+        response.headers['Content-Type'] = content_type
+        response.url = 'https://example.org/call'
+        return response
+
+    def test_403_uses_shared_browser_once_and_caches(self):
+        from urllib.error import HTTPError
+        adapter = ANRF(None)
+        result = (b'<main>Grant</main>', {'Content-Type': 'text/html'}, 'https://example.org/call')
+        with patch('urllib.request.urlopen', side_effect=HTTPError(result[2], 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', return_value=result) as render:
+            self.assertEqual(adapter.download(result[2]), result)
+            self.assertEqual(adapter.download(result[2]), result)
+        render.assert_called_once_with(result[2])
+
+    def test_200_challenge_uses_browser_but_normal_html_does_not(self):
+        url = 'https://example.org/call'
+        for html, expected in [(b'<title>Just a moment...</title>', 1), (b'<main>Research funding</main>', 0)]:
+            adapter = ANRF(None)
+            with patch('urllib.request.urlopen', return_value=self.response(html)), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, url)) as render:
+                adapter.download(url)
+                self.assertEqual(render.call_count, expected)
+
+    def test_404_does_not_launch_browser(self):
+        from urllib.error import HTTPError
+        adapter = ANRF(None)
+        with patch('urllib.request.urlopen', side_effect=HTTPError('https://example.org', 404, 'Not Found', {}, None)), patch.object(adapter, 'browser_download') as render:
+            with self.assertRaises(HTTPError):
+                adapter.download('https://example.org')
+        render.assert_not_called()
+
+    def test_failed_browser_does_not_save_a_document(self):
+        from urllib.error import HTTPError
+        from .adapters.browser import SourceBlocked
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        with patch('urllib.request.urlopen', side_effect=HTTPError('https://example.org', 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', side_effect=SourceBlocked('Challenge persisted')):
+            with self.assertRaises(SourceBlocked):
+                adapter.fetch('https://example.org')
+        self.assertFalse(FetchedDocument.objects.exists())
+        self.assertFalse(adapter._responses)
+
+    def test_challenge_detection_does_not_reject_an_article_about_cloudflare(self):
+        from .adapters.browser import challenged
+        self.assertFalse(challenged(b'<title>Research grant</title><p>Cloudflare supports this project.</p>', {'Content-Type': 'text/html'}))
+        self.assertTrue(challenged(b'', {'cf-mitigated': 'challenge'}))
+        self.assertTrue(challenged(b'<form id="challenge-form"></form>', {'Content-Type': 'text/html'}))
+
+    def test_blocked_host_is_not_retried_in_same_adapter_run(self):
+        from .adapters.browser import SourceBlocked
+        adapter = ANRF(None)
+        with patch('catalog.adapters.browser.fetch', side_effect=SourceBlocked('Challenge persisted')) as render:
+            for url in ['https://example.org/one', 'https://example.org/two']:
+                with self.assertRaises(SourceBlocked):
+                    adapter.browser_download(url)
+            self.assertEqual(render.call_count, 1)
+            with self.assertRaises(SourceBlocked):
+                adapter.browser_download('https://another.org/call')
+            self.assertEqual(render.call_count, 2)
