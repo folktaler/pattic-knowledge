@@ -158,7 +158,8 @@ class LLMError(Exception):
 def prompt_version(prompt, schema):
     """Changes with prompts, schemas or evidence checks, so cached extractions are redone."""
     from .evidence import VERSION
-    return hashlib.sha256((VERSION + prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
+    from .text import VERSION as TEXT_VERSION
+    return hashlib.sha256((VERSION + TEXT_VERSION + prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
 
 
 def _post(url, body, headers):

@@ -4,12 +4,65 @@ from threading import Barrier, get_ident
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from . import llm, pipeline
 from .adapters import Call
 from .adapters.anrf import ANRF
 from .models import Extraction, FetchedDocument, Job, Organization, PipelineSettings, Scheme
+
+
+class TextCleanupTests(SimpleTestCase):
+    def test_prose_and_markdown_structure(self):
+        from .text import clean_text
+        self.assertEqual(clean_text('\ufeffApply   for\u200b funding\u00ad.  \r\n  \r\n\r\nNext\rline'),
+                         'Apply for funding.\n\nNext\nline')
+        source = '- Parent\n  - Child   text\n\n    code    value\n\n```\na   b\n\n\nc\n```'
+        self.assertEqual(clean_text(source), source.replace('Child   text', 'Child text'))
+
+    def test_content_selection_and_links(self):
+        from .adapters.listing import ListingAdapter
+        adapter = ListingAdapter(None)
+        source = b'<aside>Sidebar</aside><main><article><p>Apply   now</p><a href="/form">Form</a></article></main>'
+        text = adapter.to_text(source, 'text/html', 'https://example.org/call')
+        self.assertNotIn('Sidebar', text)
+        self.assertEqual(text.count('Apply now'), 1)
+        self.assertIn('[Form](https://example.org/form)', text)
+        self.assertEqual(adapter.to_text(b'<p>Fallback content</p>', 'text/html'), 'Fallback content')
+
+    def test_structured_data_is_unchanged(self):
+        from .text import to_text
+        for content_type in ('application/json', 'application/javascript', 'application/xml'):
+            body = b'{"value": "a   b"}'
+            self.assertEqual(to_text(body, content_type), body.decode())
+
+    def test_duplicate_documents_retain_all_urls(self):
+        from .text import document_context
+        docs = [FetchedDocument(url=url, text='Grant rules') for url in
+                ('https://example.org/a', 'https://example.org/b')]
+        text = document_context(docs)
+        self.assertEqual(text.count('Grant rules'), 1)
+        for doc in docs:
+            self.assertIn(doc.url, text)
+
+    def test_pdf_layout_and_reading_order(self):
+        from types import SimpleNamespace
+        from .text import document_text
+        layout = '\n'.join(f'Item {i}    Amount {i}' for i in range(6)) + '\n\n\n'
+        for raw, duplicated in ((' '.join(layout.split()), False), ('Different reading order', True)):
+            with patch('catalog.text.subprocess.run', side_effect=[
+                    SimpleNamespace(stdout=b'Pages: 1'), SimpleNamespace(stdout=layout.encode()),
+                    SimpleNamespace(stdout=raw.encode())]):
+                text = document_text(b'%PDF-mocked', '.pdf')
+            self.assertIn('Item 0    Amount 0', text)
+            self.assertIn('--- Page 1 ---', text)
+            self.assertEqual('--- Reading order ---' in text, duplicated)
+            self.assertNotIn('\n\n\n', text)
+
+    def test_parser_changes_invalidate_extractions(self):
+        old = llm.prompt_version('prompt', {})
+        with patch('catalog.text.VERSION', 'next-version'):
+            self.assertNotEqual(old, llm.prompt_version('prompt', {}))
 
 
 class PublicationTests(TestCase):

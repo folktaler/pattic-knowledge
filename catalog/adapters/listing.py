@@ -45,7 +45,7 @@ class Programme:
 class ListingAdapter(Adapter):
     listings = ()
     programmes = ()
-    # Restrict attachment discovery to the call body, never the site's navigation.
+    # Restrict attachment discovery and HTML extraction to the call body.
     content = 'main, article, #content, .region-content'
     attachment_exclude = r'results?|selected|sanctioned|ongoing|members|approved.list|annual.report|utilization|completion.report'
     attachment_hosts = ()

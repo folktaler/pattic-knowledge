@@ -13,6 +13,16 @@ university discovery portals are excluded. University-hosted funder programmes
 - `IndiaAllianceAdapter`: programme pages are stubs; each competition's guidelines come from the site's POST-only JSON API.
 - `text.py`: PDF text extraction, per-page English/Hindi OCR fallback, isolated Word conversion. Rebuild Docker after updating dependencies.
 
+Text preparation normalizes line endings, removes stray BOMs/zero-width spaces/soft
+hyphens, collapses repeated spaces in prose and caps blank lines at one. Markdown
+indentation/code and PDF column spacing are preserved. HTML extraction uses the
+adapter's `content` selector (outermost matches only), falling back to the cleaned
+page when nothing matches. JSON/JavaScript/XML source values are left intact.
+PDF reading-order text is appended only when its word sequence differs from the
+layout text. Identical document text is sent to the LLM once with every source URL;
+all source snapshots remain available for evidence checks. Parser version changes
+invalidate both fetched-text and extraction caches.
+
 Inspect discovery without LLM requests, jobs or database writes:
 
 ```sh

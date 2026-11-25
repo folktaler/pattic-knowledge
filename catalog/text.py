@@ -9,15 +9,62 @@ from urllib.parse import quote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-VERSION = 'text-2'
+VERSION = 'text-3'
 
 SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'title', 'meta', 'link', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
 
-def html_to_text(html, url=''):
+def clean_text(text, layout=False):
+    """Compact prose without flattening Markdown indentation, code or PDF columns."""
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    text = text.translate(str.maketrans('', '', '\ufeff\u200b\u00ad'))
+    lines, fence, blanks = [], None, 0
+    for line in text.split('\n'):
+        marker = re.match(r'^\s*(`{3,}|~{3,})', line)
+        protected = not layout and (fence is not None or marker is not None or
+                                    (bool(line.strip()) and line.startswith(('    ', '\t'))))
+        if marker:
+            token = marker[1]
+            if fence is None:
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence) and not line.strip()[len(token):].strip():
+                fence = None
+        if protected:
+            lines.append(line)
+            blanks = 0
+            continue
+        line = line.rstrip()
+        if not layout:
+            indent = re.match(r'^[ \t]*', line)[0]
+            line = indent + re.sub(r'[ \t\u00a0\u202f]{2,}', ' ', line[len(indent):])
+        blanks = blanks + 1 if not line else 0
+        if blanks <= 1:
+            lines.append(line)
+    return '\n'.join(lines).strip('\n')
+
+
+def document_context(documents):
+    """Send identical text once, retaining every source URL for links and provenance."""
+    groups = {}
+    for doc in documents:
+        urls = groups.setdefault(doc.text, [])
+        if doc.url not in urls:
+            urls.append(doc.url)
+    return '\n\n'.join('\n'.join(f'--- Document: {url} ---' for url in urls) + '\n' + text
+                       for text, urls in groups.items())
+
+
+def html_to_text(html, url='', content=''):
     soup = BeautifulSoup(html, 'html.parser')
     for node in soup.find_all(SKIP):
         node.decompose()
+    if content:
+        roots = soup.select(content)
+        # Keep outermost matches only: main > article must not duplicate the article.
+        selected = {id(node) for node in roots}
+        roots = [node for node in roots if not any(id(parent) in selected for parent in node.parents)]
+        if roots:
+            soup = BeautifulSoup('\n'.join(str(node) for node in roots), 'html.parser')
     for node in soup.find_all('a', href=True):
         href = node['href']
         target = urljoin(url, href)
@@ -25,10 +72,10 @@ def html_to_text(html, url=''):
             node['href'] = quote(target, safe="/:?#[]@!$&'()*+,;=%")
         else:
             del node['href']
-    return markdownify(str(soup), heading_style='ATX', bullets='-', strip=['img', 'strong', 'b', 'em', 'i']).strip()
+    return clean_text(markdownify(str(soup), heading_style='ATX', bullets='-', strip=['img', 'strong', 'b', 'em', 'i']).strip())
 
 
-def to_text(body, content_type, url=''):
+def to_text(body, content_type, url='', content=''):
     headers = Message()
     headers['content-type'] = content_type
     media_type = headers.get_content_type()
@@ -40,7 +87,10 @@ def to_text(body, content_type, url=''):
             ('application/xhtml+xml', 'application/json', 'application/javascript', 'application/xml')):
         raise ValueError(f'Unsupported document type: {media_type}')
     text = body.decode(headers.get_content_charset() or 'utf-8', errors='replace')
-    return html_to_text(text, url) if 'html' in media_type else text
+    if 'html' in media_type:
+        return html_to_text(text, url, content)
+    # JSON/JavaScript/XML can contain significant whitespace in string values.
+    return clean_text(text) if media_type == 'text/plain' else text
 
 
 def document_text(body, suffix):
@@ -81,8 +131,9 @@ def document_text(body, suffix):
                 # PDF columns can split a single amount/name across unrelated cells.
                 # Retain both layouts from the same page, with explicit provenance.
                 raw = run(['pdftotext', '-f', str(page), '-l', str(page), '-raw', str(source), '-']).decode(errors='replace')
-                text += '\n\n--- Reading order ---\n' + raw.strip()
-            texts.append(f'--- Page {page} ---\n{text.strip()}')
+                if raw.split() != text.split():
+                    text += '\n\n--- Reading order ---\n' + clean_text(raw).strip()
+            texts.append(f'--- Page {page} ---\n{clean_text(text, layout=True).strip()}')
         if not any(sum(char.isalnum() for char in text.split('---', 2)[-1]) >= 40 for text in texts):
             raise ValueError('Document contains no usable text after OCR')
         return '\n\n'.join(texts)

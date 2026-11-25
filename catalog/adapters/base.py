@@ -13,7 +13,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from django.utils import timezone
 
-from ..text import VERSION as TEXT_VERSION, to_text
+from ..text import VERSION as TEXT_VERSION, document_context, to_text
 from . import browser
 
 
@@ -60,7 +60,7 @@ class Adapter(ABC):
 
     def to_text(self, body, content_type, url=''):
         """Override for source-specific cleanup or document formats such as PDF/OCR."""
-        return to_text(body, content_type, url)
+        return to_text(body, content_type, url, content=getattr(self, 'content', ''))
 
     def browser_download(self, url):
         host = urlsplit(url).netloc
@@ -207,7 +207,7 @@ class Adapter(ABC):
                             job.write(f'{call.slug}: reusing extraction')
                             publish(call, docs, *cached)
                             continue
-                        text = '\n\n'.join(f'--- Document: {d.url} ---\n{d.text}' for d in docs)
+                        text = document_context(docs)
                         context = f'Funder: {job.organization.name}\nCall: {call.name}\nExisting tags: {tags}\n\n{text}'
                         future = pool.submit(llm.extract, settings.llm_provider, settings.llm_secret,
                                              settings.model, prompt, schema, context)
