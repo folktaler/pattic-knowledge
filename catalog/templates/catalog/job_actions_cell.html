@@ -1,0 +1,13 @@
+<td>
+  {% if can_retry %}
+    {% if instance.status == 'failed' or instance.status == 'partial' %}
+      <form method="post" action="{% url 'catalog_job_retry' instance.pk %}">{% csrf_token %}
+        <button type="submit" class="button button-small button-secondary">Retry</button>
+      </form>
+    {% elif instance.status == 'queued' %}
+      <form method="post" action="{% url 'catalog_job_cancel' instance.pk %}">{% csrf_token %}
+        <button type="submit" class="button button-small button-secondary">Cancel</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</td>

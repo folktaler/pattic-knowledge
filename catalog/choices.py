@@ -126,6 +126,8 @@ class ApplicationMode(models.TextChoices):
 
 
 class JobStatus(models.TextChoices):
+    QUEUED = 'queued', 'Queued'
+    CANCELLED = 'cancelled', 'Cancelled'
     RUNNING = 'running', 'Running'
     SUCCESS = 'success', 'Success'
     PARTIAL = 'partial', 'Partial'

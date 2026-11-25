@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
+from ..http import cooldown, pace, retry_delay
+
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
 HEADERS = {
     'User-Agent': USER_AGENT,
@@ -63,6 +65,7 @@ def fetch(url, profile, user_agent=USER_AGENT):
             for _ in range(2):
                 current.clear()
                 try:
+                    pace(url)
                     page.goto(url, wait_until='domcontentloaded', timeout=30000)
                 except Error:
                     # A download or a slow challenge can interrupt navigation; inspect its response.
@@ -76,6 +79,10 @@ def fetch(url, profile, user_agent=USER_AGENT):
                     headers = Message()
                     for key, value in response.headers.items():
                         headers[key] = value
+                    if response.status == 429 or response.status >= 500:
+                        cooldown(url, retry_delay(0, response.headers))
+                    if response.status >= 400:
+                        raise SourceBlocked(f'Browser HTTP {response.status}: {url}')
                     if 'html' in headers.get('Content-Type', '').lower():
                         try:
                             body = page.content().encode()
@@ -92,7 +99,9 @@ def fetch(url, profile, user_agent=USER_AGENT):
                         origin = urlsplit(target)
                         binary = context.new_page()
                         try:
+                            pace(target)
                             binary.goto(f'{origin.scheme}://{origin.netloc}/', wait_until='domcontentloaded', timeout=30000)
+                            pace(target)
                             result = binary.evaluate("""async url => {
                                 const r = await fetch(url, {signal: AbortSignal.timeout(30000)});
                                 if (!r.ok) throw new Error(`Document HTTP ${r.status}`);
@@ -114,8 +123,6 @@ def fetch(url, profile, user_agent=USER_AGENT):
                         finally:
                             binary.close()
 
-                    if response.status >= 400:
-                        raise SourceBlocked(f'Browser HTTP {response.status}: {url}')
                     if len(body) > 30 * 1024 * 1024:
                         raise ValueError(f'Document exceeds 30 MB: {url}')
                     if challenged(body, headers):

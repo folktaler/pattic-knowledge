@@ -57,6 +57,8 @@ class Command(BaseCommand):
         for group, moderator in [(editors, False), (moderators, True)]:
             actions = ['add', 'change', 'view'] + (['publish', 'lock', 'unlock', 'delete'] if moderator else [])
             group.permissions.add(access, *[p for m in editorial for p in perms(m, *actions)])
+            if moderator:
+                group.permissions.add(*perms(Job, 'retry'))
             group.permissions.add(*perms(FetchedDocument, 'view'), *perms(Extraction, 'view'), *perms(Job, 'view'))
             group.permissions.add(*perms(Suggestion, *(['change', 'view', 'delete'] if moderator else ['view'])))
             root = Collection.get_first_root_node()

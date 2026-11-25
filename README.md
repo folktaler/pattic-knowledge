@@ -21,6 +21,42 @@ python manage.py scrape          # all enabled adapters; each run is logged unde
 python manage.py scrape anrf     # one
 ```
 
+### Retry and queue controls
+
+Pipeline → Jobs has **Retry** for failed/partial jobs and **Cancel** for queued jobs.
+A retry creates a new linked job, reruns the adapter with current settings, and reuses
+successful unchanged extractions. The original job and its logs remain available.
+Disabled adapters cannot be queued and are checked again before execution. Retries
+can publish changes and incur LLM costs. Moderators and superusers have access;
+the native group permission is “Can retry and cancel scraping jobs”. Run
+`python manage.py migrate` and `python manage.py setup_catalog` when upgrading.
+
+Compose includes a `scraper` service that processes the database queue. Production
+must run the same image as a separate, supervised worker after `docker/init.sh`:
+
+```sh
+python manage.py scrape --queued --watch  # poll every five seconds
+python manage.py scrape --queued          # alternatively, drain available jobs from cron
+```
+
+Cron/manual scrapes and the worker share a PostgreSQL execution lock: only one
+adapter runs at a time, while its LLM extractions can still run concurrently. Duplicate
+requests reuse the adapter's queued/running job. A busy manual/cron invocation leaves
+its job queued for the worker. Queue state survives restarts. On the next worker pass,
+unfinished jobs whose executor has exited are marked failed and become retryable;
+there is no automatic endless retry loop. Cancel only affects jobs that have not started.
+Use the management command/worker entry points for execution, not direct `Adapter.run()`
+calls, so this locking and recovery applies. PostgreSQL session locks require a direct
+connection or session pooling, not transaction pooling.
+
+Source requests share per-host pacing across adapters in a worker, including explicit
+browser navigations and the India Alliance API. Source and LLM retries honor
+`Retry-After` (seconds or HTTP date), use backoff with jitter, and share host cooldowns
+within the process. Cooldowns reset on process restart; browser subresources are not
+individually paced. A cooldown longer than five minutes fails the request for later
+manual retry instead of blocking the worker indefinitely or retrying early. Job log
+lines are persisted as they happen, including before a process interruption.
+
 ## Adding an adapter
 
 Subclass `Adapter` in `catalog/adapters/`, implement `calls()`, and add the class to `ADAPTERS` in

@@ -14,6 +14,7 @@ from urllib.parse import quote, urljoin, urlsplit
 from django.utils import timezone
 
 from ..text import VERSION as TEXT_VERSION, document_context, to_text
+from ..http import cooldown, pace, retry_delay
 from . import browser
 
 
@@ -50,7 +51,6 @@ class Adapter(ABC):
         self.job = job
         self._documents = {}
         self._responses = {}
-        self._requested = {}
         self._blocked_hosts = {}
         self._browser_hosts = set()
 
@@ -82,13 +82,15 @@ class Adapter(ABC):
         if url in self._responses:
             return self._responses[url]
         host = urlsplit(url).netloc
+        if host in self._blocked_hosts:
+            raise browser.SourceBlocked(self._blocked_hosts[host])
         if host in self._browser_hosts:
             result = self.browser_download(url)
             self._responses[url] = result
             return result
         for attempt in range(3):
-            time.sleep(max(0, 1 - (time.monotonic() - self._requested.get(host, 0))))
-            self._requested[host] = time.monotonic()
+            pace(url)
+            retry_headers = None
             try:
                 request = urllib.request.Request(url, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **(headers or {})})
                 with urllib.request.urlopen(request, timeout=60) as response:
@@ -101,6 +103,9 @@ class Adapter(ABC):
                 self._responses[url] = result
                 return result
             except urllib.error.HTTPError as error:
+                retry_headers = error.headers
+                if error.code == 429 or error.code >= 500:
+                    cooldown(url, retry_delay(attempt, retry_headers))
                 if error.code == 403:
                     result = self.browser_download(url)
                     self._responses[url] = result
@@ -118,7 +123,7 @@ class Adapter(ABC):
                     raise
             if self.job:
                 self.job.write(f'GET {url}: retrying')
-            time.sleep(10 * (attempt + 1))
+            cooldown(url, retry_delay(attempt, retry_headers))
 
     def documents(self, call):
         return [self.fetch(url) for url in call.documents]

@@ -32,5 +32,19 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+  scraper:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dev
+    user: '${PUID:-1000}:${PGID:-100}'
+    env_file: .env
+    command: [python, manage.py, scrape, --queued, --watch]
+    volumes:
+      - .:/app
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
 volumes:
   postgres-data:

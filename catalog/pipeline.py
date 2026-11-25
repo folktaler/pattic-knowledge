@@ -126,4 +126,9 @@ def prepare(adapter, call, version):
 
 
 def run(key):
-    return ADAPTERS[key](Job.objects.create(adapter=key)).run()
+    from .jobs import enqueue, execute_next
+    job, _ = enqueue(key)
+    result = execute_next(job.pk)
+    if result is None:
+        job.refresh_from_db()
+    return result or job

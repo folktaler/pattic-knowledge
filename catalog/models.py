@@ -356,9 +356,11 @@ class Job(models.Model):
     updated = models.PositiveIntegerField(default=0)
     failed = models.PositiveIntegerField(default=0)
     log = models.TextField(blank=True)
+    retry_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='retries')
 
     class Meta:
         ordering = ['-started_at']
+        permissions = [('retry_job', 'Can retry and cancel scraping jobs')]
 
     def __str__(self):
         return f'{self.get_adapter_display()} {timezone.localtime(self.started_at):%Y-%m-%d %H:%M}'
@@ -367,6 +369,8 @@ class Job(models.Model):
         """Appends to the log and echoes to stdout (cron)."""
         line = f'{timezone.localtime():%H:%M:%S} {message}'
         self.log += line + '\n'
+        if self.pk:
+            type(self).objects.filter(pk=self.pk).update(log=self.log)
         print(line, flush=True)
 
 class FetchedDocument(models.Model):

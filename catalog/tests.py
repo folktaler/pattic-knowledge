@@ -4,7 +4,7 @@ from threading import Barrier, get_ident
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 
 from . import llm, pipeline
 from .adapters import Call
@@ -705,3 +705,224 @@ class EvidenceTests(TestCase):
         pipeline.apply(org, call, [doc], {**fields, 'amount_max': None, 'currency': 'USD', 'amount_period': 'per_year'}, rejected, settings, 'new')
         scheme = Scheme.objects.get()
         self.assertEqual((scheme.amount_max, scheme.currency, scheme.amount_period), (100000, 'INR', 'total'))
+
+
+class JobControlTests(TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        self.settings_patch = patch('catalog.jobs.PipelineSettings.load', return_value=SimpleNamespace(adapters=['anrf']))
+        self.settings_patch.start()
+        self.addCleanup(self.settings_patch.stop)
+        self.original = Job.objects.create(adapter='anrf', status='failed', log='Original failure\n')
+
+    def test_retry_preserves_history_and_deduplicates_active_jobs(self):
+        from .jobs import enqueue
+        retry, created = enqueue('anrf', self.original)
+        duplicate, created_again = enqueue('anrf', self.original)
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(retry.pk, duplicate.pk)
+        self.assertEqual(retry.retry_of, self.original)
+        self.assertEqual(retry.status, 'queued')
+        self.original.refresh_from_db()
+        self.assertEqual(self.original.log, 'Original failure\n')
+        self.assertEqual(self.original.status, 'failed')
+
+    def test_cancel_only_queued_and_disabled_adapter_rejected(self):
+        from .jobs import cancel, enqueue
+        with self.assertRaises(ValueError):
+            enqueue('dst')
+        with self.assertRaises(ValueError):
+            cancel(self.original.pk)
+        retry, _ = enqueue('anrf', self.original)
+        cancel(retry.pk)
+        retry.refresh_from_db()
+        self.assertEqual(retry.status, 'cancelled')
+        self.assertIsNotNone(retry.finished_at)
+        self.assertTrue(enqueue('anrf', self.original)[1])
+
+    def test_worker_recovers_interrupted_jobs_and_executes_queue(self):
+        from .jobs import enqueue, execute_next
+        stale = Job.objects.create(adapter='dst', status='running')
+        retry, _ = enqueue('anrf', self.original)
+        def run(adapter):
+            self.assertEqual(adapter.job.pk, retry.pk)
+            adapter.job.status = 'success'
+            adapter.job.save()
+            return adapter.job
+        with patch.object(ANRF, 'run', run):
+            self.assertEqual(execute_next().status, 'success')
+        stale.refresh_from_db()
+        self.assertEqual(stale.status, 'failed')
+        self.assertIn('Interrupted', stale.log)
+        self.assertIsNone(execute_next())
+
+    def test_disabled_queued_adapter_fails_without_scraping(self):
+        from types import SimpleNamespace
+        from .jobs import enqueue, execute_next
+        enqueue('anrf', self.original)
+        with patch('catalog.jobs.PipelineSettings.load', return_value=SimpleNamespace(adapters=[])), patch.object(ANRF, 'run') as run:
+            self.assertEqual(execute_next().status, 'failed')
+        run.assert_not_called()
+
+    def test_unexpected_exception_is_saved_and_lock_released(self):
+        from .jobs import enqueue, execute_next
+        enqueue('anrf', self.original)
+        with patch.object(ANRF, 'run', side_effect=RuntimeError('worker error')):
+            failed = execute_next()
+        self.assertEqual(failed.status, 'failed')
+        self.assertIn('worker error', failed.log)
+        self.assertIsNone(execute_next())
+
+    def test_queue_command_runs_only_queued_jobs_and_reports_failure(self):
+        from django.core.management import call_command, CommandError
+        from .jobs import enqueue
+        retry, _ = enqueue('anrf', self.original)
+        with patch.object(ANRF, 'run', side_effect=RuntimeError('temporary failure')):
+            with self.assertRaises(CommandError):
+                call_command('scrape', queued=True)
+        retry.refresh_from_db()
+        self.assertEqual(retry.status, 'failed')
+        self.assertEqual(Job.objects.count(), 2)
+        with self.assertRaises(CommandError):
+            call_command('scrape', watch=True)
+
+    def test_log_is_persisted_immediately(self):
+        self.original.write('Fetching source')
+        self.assertIn('Fetching source', Job.objects.get(pk=self.original.pk).log)
+
+    def test_wagtail_actions_permissions_csrf_and_redirects(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+        from django.test import Client
+        from django.urls import reverse
+        user = get_user_model().objects.create_user('operator', password='unused')
+        user.is_staff = True
+        user.save()
+        user.user_permissions.add(*Permission.objects.filter(codename__in=['access_admin', 'view_job']))
+        self.client.force_login(user)
+        url = reverse('catalog_job_retry', args=[self.original.pk])
+        denied = self.client.post(url)
+        self.assertEqual(denied.status_code, 302)
+        self.assertEqual(Job.objects.count(), 1)
+        user.user_permissions.add(Permission.objects.get(codename='retry_job'))
+        self.assertEqual(self.client.get(url).status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(user)
+        self.assertEqual(strict.post(url).status_code, 403)
+        listing = self.client.get(reverse('wagtailsnippets_catalog_job:list'))
+        self.assertContains(listing, url)
+        strict.get(reverse('wagtailsnippets_catalog_job:list'))
+        token = strict.cookies['csrftoken'].value
+        response = strict.post(url, {'csrfmiddlewaretoken': token})
+        retry = Job.objects.get(retry_of=self.original)
+        self.assertRedirects(response, reverse('wagtailsnippets_catalog_job:inspect', args=[retry.pk]))
+        cancel_url = reverse('catalog_job_cancel', args=[retry.pk])
+        self.assertContains(self.client.get(reverse('wagtailsnippets_catalog_job:list')), cancel_url)
+        self.assertEqual(self.client.post(cancel_url).status_code, 302)
+        retry.refresh_from_db()
+        self.assertEqual(retry.status, 'cancelled')
+
+
+class RetryTimingTests(SimpleTestCase):
+    def setUp(self):
+        from . import http
+        self.previous = http._NEXT.copy()
+        http._NEXT.clear()
+        self.addCleanup(http._NEXT.update, self.previous)
+        self.addCleanup(http._NEXT.clear)
+
+    def test_retry_after_seconds_and_http_date(self):
+        from .http import retry_delay
+        with patch('catalog.http.random.uniform', return_value=0), patch('catalog.http.time.time', return_value=0):
+            self.assertEqual(retry_delay(0, {'Retry-After': '120'}), 120)
+            self.assertEqual(retry_delay(0, {'Retry-After': 'Thu, 01 Jan 1970 00:02:00 GMT'}), 120)
+            self.assertEqual(retry_delay(1, {'Retry-After': 'bad'}), 20)
+
+    def test_llm_retries_share_rate_limit_cooldown(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        response = BytesIO(b'{"ok": true}')
+        url = 'https://api.example.org/messages'
+        clock = [0]
+        with patch('urllib.request.urlopen', side_effect=[HTTPError(url, 429, 'Limited', {'Retry-After': '90'}, BytesIO(b'limited')), response]), \
+                patch('catalog.http.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('catalog.http.time.sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)) as sleep:
+            self.assertEqual(llm._post(url, {}, {}), {'ok': True})
+        self.assertIn(90, [call.args[0] for call in sleep.call_args_list])
+
+    def test_cooldown_shared_by_host_and_long_delays_do_not_fetch(self):
+        from .http import cooldown, pace
+        clock = [0]
+        with patch('catalog.http.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('catalog.http.time.sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)) as sleep:
+            cooldown('https://example.org/first', 90)
+            pace('https://example.org/second')
+            sleep.assert_called_once_with(90)
+            cooldown('https://example.org/first', 600)
+            with self.assertRaises(ValueError):
+                pace('https://example.org/third')
+            pace('https://other.org/')
+            self.assertEqual(sleep.call_count, 1)
+
+    def test_sleeping_request_observes_extended_cooldown(self):
+        from .http import cooldown, pace
+        clock, waits = [0], []
+        def sleep(seconds):
+            waits.append(seconds)
+            clock[0] += seconds
+            if len(waits) == 1:
+                cooldown('https://example.org/', 30)
+        with patch('catalog.http.time.monotonic', side_effect=lambda: clock[0]), patch('catalog.http.time.sleep', side_effect=sleep):
+            cooldown('https://example.org/', 10)
+            pace('https://example.org/')
+        self.assertEqual(waits, [10, 30])
+
+    def test_source_retries_rate_limit_and_honors_header(self):
+        from urllib.error import HTTPError
+        from io import BytesIO
+        response = BytesIO(b'Grant')
+        response.headers, response.url = {}, 'https://example.org/grant'
+        clock = [0]
+        with patch('urllib.request.urlopen', side_effect=[HTTPError(response.url, 429, 'Limited', {'Retry-After': '90'}, None), response]), \
+                patch('catalog.http.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('catalog.http.time.sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)) as sleep:
+            ANRF(None).download(response.url)
+        self.assertIn(90, [call.args[0] for call in sleep.call_args_list])
+
+
+class JobLockTests(TransactionTestCase):
+    def test_live_executor_prevents_claiming_or_recovering_jobs(self):
+        from django.db import connection
+        from .jobs import RUN_LOCK, execute_next
+        running = Job.objects.create(adapter='anrf', status='running')
+        queued = Job.objects.create(adapter='dst', status='queued')
+        other = connection.copy()
+        try:
+            with other.cursor() as cursor:
+                cursor.execute('SELECT pg_advisory_lock(%s)', [RUN_LOCK])
+            self.assertIsNone(execute_next())
+            running.refresh_from_db()
+            queued.refresh_from_db()
+            self.assertEqual(running.status, 'running')
+            self.assertEqual(queued.status, 'queued')
+        finally:
+            other.close()
+
+    def test_simultaneous_enqueue_creates_one_job(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        from django.db import connections
+        from .jobs import enqueue
+        barrier = Barrier(2)
+        def submit():
+            try:
+                barrier.wait(timeout=10)
+                job, _ = enqueue('anrf')
+                return job.pk
+            finally:
+                connections.close_all()
+        with patch('catalog.jobs.PipelineSettings.load', return_value=SimpleNamespace(adapters=['anrf'])), ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(submit) for _ in range(2)]
+            self.assertEqual(futures[0].result(timeout=15), futures[1].result(timeout=15))
+        self.assertEqual(Job.objects.count(), 1)

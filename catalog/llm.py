@@ -5,13 +5,13 @@ general instructions.
 """
 import hashlib
 import json
-import time
 import urllib.error
 import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from . import choices as c
+from .http import cooldown, pace, retry_delay
 
 PROVIDERS = [('openai', 'OpenAI'), ('anthropic', 'Anthropic')]
 
@@ -166,16 +166,21 @@ def _post(url, body, headers):
     """POST JSON with bounded retries on rate limits, server errors and network failures."""
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', **headers})
     for attempt in range(3):
+        pace(url)
+        retry_headers = None
         try:
             with urllib.request.urlopen(request, timeout=600) as response:
                 return json.load(response)
         except urllib.error.HTTPError as e:
+            retry_headers = e.headers
+            if e.code == 429 or e.code >= 500:
+                cooldown(url, retry_delay(attempt, retry_headers))
             if (e.code != 429 and e.code < 500) or attempt == 2:
                 raise LLMError(f'HTTP {e.code}: {e.read()[:500].decode(errors="replace")}') from None
         except (urllib.error.URLError, TimeoutError) as e:
             if attempt == 2:
                 raise LLMError(str(e)) from None
-        time.sleep(10 * 2 ** attempt)
+        cooldown(url, retry_delay(attempt, retry_headers))
 
 
 def _openai(secret, model, prompt, schema, text):

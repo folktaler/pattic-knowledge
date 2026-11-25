@@ -1,3 +1,8 @@
+from django.contrib.auth.models import Permission
+from django.middleware.csrf import get_token
+from django.urls import path
+from wagtail import hooks
+
 from wagtail.admin.ui.tables import Column, UpdatedAtColumn
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
@@ -49,14 +54,38 @@ class StatusColumn(Column):
     cell_template_name = 'catalog/status_cell.html'
 
 
+class JobActionsColumn(Column):
+    cell_template_name = 'catalog/job_actions_cell.html'
+
+    def get_cell_context_data(self, instance, parent_context):
+        context = super().get_cell_context_data(instance, parent_context)
+        request = context['request']
+        context['can_retry'] = request.user.has_perm('catalog.retry_job')
+        context['csrf_token'] = get_token(request)
+        return context
+
+
+@hooks.register('register_permissions')
+def job_permissions():
+    return Permission.objects.filter(content_type__app_label='catalog', codename='retry_job')
+
+
+@hooks.register('register_admin_urls')
+def job_urls():
+    from . import job_views
+    return [path('pipeline/jobs/<int:pk>/retry/', job_views.retry, name='catalog_job_retry'),
+            path('pipeline/jobs/<int:pk>/cancel/', job_views.cancel, name='catalog_job_cancel')]
+
+
 class JobViewSet(SnippetViewSet):
     """Written by `manage.py scrape`; read-only in practice (no group gets add/change permissions)."""
     model = Job
     icon = 'history'
     inspect_view_enabled = True
-    list_display = ['__str__', 'organization', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
-                    'finished_at']
+    list_display = ['id', '__str__', 'organization', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
+                    'finished_at', 'retry_of', JobActionsColumn('actions', label='Actions', accessor=lambda job: '')]
     list_filter = ['adapter', 'status']
+    list_select_related = ['organization', 'retry_of']
 
 
 class FetchedDocumentViewSet(SnippetViewSet):
