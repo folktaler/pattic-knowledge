@@ -19,6 +19,21 @@ ROLLING = BASE + 'resources/app_srv/serb/gl/jssrc/schemeintervalnew.js'
 IST = ZoneInfo('Asia/Kolkata')
 # Schedule links that redirect to the homepage, with the pages the homepage menu links to.
 LINKS = {'MRE': '/ANRF/mahare_anrf', 'MLD': '/ANRF/lpf_anrf'}
+# Standing schemes whose pages are absent from both schedule feeds: code → (name, page).
+PROGRAMMES = {
+    'POWER': ('SERB-POWER Fellowship and Research Grant', '/ANRF/serbPowerInstructions'),
+    'SPT': ('SERB-POWER Translation Grant', '/ANRF/Spt'),
+    'SPM': ('SERB-POWER Mobility', '/ANRF/Spm'),
+    'TARE': ('Teachers Associateship for Research Excellence (TARE)', '/ANRF/Tare'),
+    'VAJRA': ('Visiting Advanced Joint Research Faculty (VAJRA)', '/ANRF/vajra'),
+    'OVDF': ('Overseas Visiting Doctoral Fellowship', '/ANRF/ovdf'),
+    'STAR': ('SERB Science and Technology Award for Research (SERB-STAR)', '/ANRF/Star'),
+    'SUPRA': ('Scientific and Useful Profound Research Advancement (SUPRA)', '/ANRF/Supra'),
+    'EMEQ': ('Empowerment and Equity Opportunities for Excellence in Science (EMEQ)', '/ANRF/Weaker_section'),
+    'IRHPA': ('Intensification of Research in High Priority Areas (IRHPA)', '/ANRF/Irhpa_Instruction'),
+    'WEG': ('SERB Women Excellence Research Grant', '/ANRF/Women_excellence'),
+    'USERS': ('Utilisation of the Scientific Expertise of Retired Scientists (USERS)', '/ANRF/users'),
+}
 
 
 class ANRF(Adapter):
@@ -41,6 +56,7 @@ class ANRF(Adapter):
             if code not in latest or date(start) > latest[code].starts_at:
                 latest[code] = call(name, code, page, date(start), date(end))
         rolling = [call(name, code, page) for name, code, page in rows(self.fetch(ROLLING))]
+        rolling += [call(name, code, page) for code, (name, page) in PROGRAMMES.items()]
         return [*latest.values(), *rolling]
 
     def to_text(self, body, content_type, url=''):

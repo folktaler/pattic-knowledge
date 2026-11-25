@@ -1,8 +1,59 @@
 """Official Indian funding sources. Shared parsing lives in listing.py and ministry.py."""
+import json
+import re
+import urllib.request
 from dataclasses import dataclass
+from urllib.parse import parse_qs, quote, urlsplit
 
-from .listing import Listing, ListingAdapter, Programme
+from ..text import html_to_text
+from .base import Adapter
+from .listing import Listing, ListingAdapter, Programme, absolute
 from .ministry import MinistryAdapter
+
+
+class CSIRAdapter(ListingAdapter):
+    """HRDG page URLs embed content IDs that rotate; menu IDs (the programmes' `url`) are stable."""
+
+    def calls(self):
+        soup, final = self.page('/Home/Index/1')
+        menu = {match[1]: absolute(final, link['href']) for link in soup.select('.main-nav a[href]')
+                if (match := re.search(r'/Default/\d+/(\d+)$', link['href']))}
+        for programme in self.programmes:
+            if programme.url not in menu:
+                raise ValueError(f'CSIR menu {programme.url} ({programme.name}) not found at {final}')
+            call = self.make_call(programme.name, menu[programme.url], final)
+            call.slug = f'csir-menu-{programme.url}'
+            yield call
+
+
+class IndiaAllianceAdapter(ListingAdapter):
+    """Programme pages are stubs; the competitions page loads every scheme's text from a POST-only JSON API."""
+    api = 'https://api.indiaalliance.org/web/Fetch_All_Phase3'
+    documents = Adapter.documents
+
+    def download(self, url, headers=None):
+        if not url.startswith(self.api):
+            return super().download(url, headers)
+        if not hasattr(self, '_phase3'):
+            request = urllib.request.Request(self.api, data=b'{}', headers={'User-Agent': self.user_agent, 'Content-Type': 'application/json'})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                self._phase3 = response.read(), response.headers
+        return *self._phase3, url
+
+    def tabs(self, body):
+        return {item['Content_Title'] or page['Title']: item['Content_Body'] for page in json.loads(body)['extras']['Data']
+                if page['Title'] not in ('Competitions at a Glance', 'FAQs') for item in page['All_Content_Information']}
+
+    def calls(self):
+        for name in self.tabs(self.download(self.api)[0]):
+            call = self.make_call(f'India Alliance {name}', f'{self.api}?tab={quote(name)}', self.base_url)
+            call.official_url = absolute(self.base_url, '/phase-iii/competitions')
+            yield call
+
+    def to_text(self, body, content_type, url=''):
+        if not url.startswith(self.api):
+            return super().to_text(body, content_type, url)
+        return html_to_text(self.tabs(body)[parse_qs(urlsplit(url).query)['tab'][0]], url)
 
 
 @dataclass(frozen=True)
@@ -11,7 +62,9 @@ class Source:
     url: str
     listings: tuple = ()
     programmes: tuple = ()
+    schemes: tuple = ()
     kind: str = 'national_govt'
+    country: str = 'IN'
     content: str = 'main, article, #content, .region-content'
     attachment_hosts: tuple = ()
     adapter: type = ListingAdapter
@@ -20,33 +73,56 @@ class Source:
 
 
 SOURCES = {
-    'dst': Source('Department of Science and Technology', 'https://www.dst.gov.in/', adapter=MinistryAdapter, content='main, article, .entry-content, .about-fellow, .wrap-style, section.container-fluid'),
-    'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org/', kind='private_foundation', rendered=True, programmes=(
-        Programme('India Alliance Career Development Grants', '/team-science-grants'),
-        Programme('India Alliance Catalytic Collaborative Grants', '/clinical-public-health-research-centres'),
-        Programme('India Alliance Multi-Institutional Collaborative Grants', '/clinical-public-health-research-training-programme'),
-        Programme('India Alliance Early Career Clinical and Public Health Fellowship', '/fellowships', key='cphe'),
-        Programme('India Alliance Intermediate Clinical and Public Health Fellowship', '/fellowships', key='cphi'),
-    ), content='app-root'),
-    'dbt': Source('Department of Biotechnology', 'https://dbt.gov.in/', listings=(
+    'dst': Source('Department of Science and Technology', 'https://www.dst.gov.in/', adapter=MinistryAdapter, schemes=(
+        'policy-research-cell-prc', 'cognitive-science-research-initiative-csri', 'wise-kiran', 'inspire-scheme',
+        'inspire-manak', 'purse-promotion-of-university-research-and-scientific-excellence',
+        'fund-for-improvement-of-st-infrastructure-in-universities-and-higher-educational-institutions-fist',
+        'sathi-sophisticated-analytical-technical-help-institutes',
+        'supreme-support-for-up-gradation-preventive-repair-maintenance-of-equipment',
+        'science-for-equity-empowerment-and-development-seed', 'science-and-heritage-research-initiative-shri-cell',
+        'international-st-cooperation-istc', 'st-entrepreneurship-development-sted', 'technology-development-and-transfer-tdt',
+        'climate-change-missions-ccm', 'nano-advanced-materials-division-namd', 'state-science-technology-programme-sstp-2',
+    ), content='main, article, .entry-content, .about-fellow, .wrap-style, section.container-fluid'),
+    'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org/', kind='private_foundation', adapter=IndiaAllianceAdapter),
+    'dbt': Source('Department of Biotechnology', 'https://dbt.gov.in/', rendered=True, listings=(
         Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
     'birac': Source('Biotechnology Industry Research Assistance Council', 'https://birac.nic.in/', listings=(
-        Listing('/cfp.php', 'a[href^="cfp_view.php?"]'),), content='.container'),
+        Listing('/cfp.php', 'a[href^="cfp_view.php?"]'),
+    ), programmes=(
+        Programme('BIRAC SITARE — Students Innovations for Translation and Advancement of Research Explorations', '/desc_new.php?id=581'),
+    ), content='.container'),
     'icmr': Source('Indian Council of Medical Research', 'https://www.icmr.gov.in/', listings=(
         Listing('/call-for-proposals', 'table tbody tr', 'a.descView__link', 'td:nth-child(2)',
                 include=r'call.*(?:proposals|grants)|fellowship', exclude=r'intramural',
-                next_page='a[rel="next"]', pages=10),)),
-    'csir': Source('Council of Scientific and Industrial Research', 'https://csirhrdg.res.in/', programmes=(
-        Programme('CSIR Sponsored Research Schemes', '/Home/Index/1/Default/3283/63'),
-        Programme('CSIR Research Schemes', '/Home/Index/1/Default/3317/62'),
-        Programme('CSIR Travel Grants', '/Home/Index/1/Default/2677/69'),
-        Programme('CSIR Symposium Grants', '/Home/Index/1/Default/2680/70'),
-        Programme('CSIR Bhatnagar Fellowship', '/Home/Index/1/Default/3423/68'),
+                next_page='a[rel="next"]', pages=10),
+    ), programmes=(
+        Programme('ICMR Extramural Research Grants', '/extramural-grants'),
+        Programme('ICMR Centenary Post-Doctoral Fellowship', '/post-doctoral-research'),
+        Programme('ICMR-DHR International Fellowship for Indian Biomedical Scientists', '/icmr-international-fellowship-programme-for-indian-biomedical-scientists'),
+        Programme('ICMR Emeritus Scientist Scheme', '/icmr-emeritus-scientist'),
+        Programme('ICMR Chairs for Senior Retired Medical and Biomedical Scientists', '/icmr-chairs'),
+    ), content='#main-content'),
+    'csir': Source('Council of Scientific and Industrial Research', 'https://csirhrdg.res.in/', adapter=CSIRAdapter, programmes=(
+        Programme('CSIR Research Associateship', '56'),
+        Programme('CSIR Senior Research Associateship (Pool Scheme)', '54'),
+        Programme('CSIR Nehru Science Postdoctoral Fellowship', '55'),
+        Programme('CSIR Senior Research Fellowship — Direct', '57'),
+        Programme('CSIR Emeritus Scientist Scheme', '61'),
+        Programme('CSIR Research Schemes', '62'),
+        Programme('CSIR Sponsored Research Schemes', '63'),
+        Programme('CSIR Grant for Journals', '64'),
+        Programme('Shanti Swarup Bhatnagar Prize', '65'),
+        Programme('CSIR G N Ramachandran Gold Medal', '66'),
+        Programme('CSIR Young Scientist Award', '67'),
+        Programme('CSIR Bhatnagar Fellowship', '68'),
+        Programme('CSIR Travel Grants', '69'),
+        Programme('CSIR Symposium Grants', '70'),
+        Programme('CSIR Partial Financial Assistance', '113'),
     ), content='#main-content-section'),
     'isro': Source('Indian Space Research Organisation', 'https://www.isro.gov.in/', programmes=(
         Programme('ISRO RESPOND Research Grants', '/ResearchGrants.html',
-                  ('/SubmissionofResearchProposal.html',)),
-    ), content='main, .container'),
+                  ('/SubmissionofResearchProposal.html', '/ISRO_EN/SupportedAreasofResearch.html', '/ISRO_EN/ResearchFellowships.html')),
+    ), content='main'),
     'brns': Source('Board of Research in Nuclear Sciences', 'https://brns.res.in/', programmes=(
         Programme('BRNS Relevant Research Projects', '/brns_rp.php', key='rp'),
         Programme('DAE Young Scientist Research Award', '/brns_rp.php', key='ysra'),
@@ -63,7 +139,7 @@ SOURCES = {
         Programme('DRDO Naval Research Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='nrb'),
         Programme('DRDO Life Sciences Research Board Grant', '/drdo/sites/default/files/form_formats/ERRB-01_new.doc', key='lsrb'),
     )),
-    'moes': Source('Ministry of Earth Sciences', 'https://www.moes.gov.in/', programmes=(
+    'moes': Source('Ministry of Earth Sciences', 'https://www.moes.gov.in/', adapter=MinistryAdapter, programmes=(
         Programme('MoES Extramural Research Support', '/static/uploads/2025/07/22b8458d7218db2b9657ea8b0cfe3a61.pdf'),
     )),
     'ayush': Source('Ministry of Ayush', 'https://ayush.gov.in/', programmes=(
@@ -73,9 +149,14 @@ SOURCES = {
         Listing('/visitations-fellowships', 'a[href]', include=r'WARI.*India to U.S.|Bhaskara|Bioenergy-Awards|Building Energy|Genome Engineering|American Physical Society|Women in STEMM|Bose Scholars|Viterbi|Khorana'),
     ), content='main, .container'),
     'igstc': Source('Indo-German Science and Technology Centre', 'https://www.igstc.org/', kind='intergovernmental', programmes=(
+        Programme('IGSTC 2+2 Projects', '/home/projects_call_text'),
         Programme('IGSTC Bilateral Workshops', '/home/open_call'),
-        Programme('IGSTC Industrial Fellowships', '/home/industrial_fellowships_guidelines_faq'),
-    ), content='main, .container'),
+        Programme('IGSTC Small Immediate Need Grants (SING)', '/home/sing'),
+        Programme('IGSTC-CONNECT Plus', '/home/connect_plus'),
+    ), listings=(
+        # The footer's programme menu links each year's WISER, PECFAR and Industrial Fellowship call page.
+        Listing('/', '.footer-box:has(> h4:-soup-contains("Programmes")) a[href]', exclude=r'Phase 2'),
+    ), content='.inn_lftr_text'),
     'cefipra': Source('Indo-French Centre for the Promotion of Advanced Research', 'https://www.cefipra.org/', kind='intergovernmental', programmes=(
         Programme('CEFIPRA Collaborative Scientific Research', '/PgmAA.aspx?p=CS'),
         Programme('CEFIPRA Industry-Academia Research and Development', '/PgmIA.aspx?p=IR'),
@@ -86,11 +167,21 @@ SOURCES = {
     ), empty_message='NASF programme page lists no current call links.'),
     'mnre': Source('Ministry of New and Renewable Energy', 'https://mnre.gov.in/', adapter=MinistryAdapter),
     'meity': Source('Ministry of Electronics and Information Technology', 'https://www.meity.gov.in/', adapter=MinistryAdapter),
+    'dhr': Source('Department of Health Research', 'https://www.dhr.gov.in/', adapter=MinistryAdapter, schemes=(
+        'human-resource-development-for-health-research-hrd', 'grant-in-aid',
+    )),
+    'dsir': Source('Department of Scientific and Industrial Research', 'https://www.dsir.gov.in/', adapter=MinistryAdapter, schemes=(
+        'promoting-innovations-in-individuals-start-ups-and-msmes-prism',
+        'patent-acquisition-and-collaborative-research-and-technology-development-pace-2',
+        'common-research-and-technology-development-hubs-crtdhs', 'knowledge-to-equity',
+    )),
     'nmhs': Source('Ministry of Environment, Forest and Climate Change — NMHS', 'https://nmhs.org.in/', listings=(
         Listing('/', 'a[href*="Advertisement/Project_Call/"]', include=r'call.*research|call.*project'),
     ), content='body'),
     'ugc': Source('University Grants Commission', 'https://frg.ugc.ac.in/', listings=(
         Listing('/', 'a[href*="/download/Final_User_"]'),
+    ), programmes=(
+        Programme("UGC STRIDE — Scheme for Trans-disciplinary Research for India's Developing Economy", 'https://www.ugc.gov.in/pdfnews/2089255_STRIDE_FINAL_BOOK.pdf'),
     ), content='body'),
     'aicte': Source('All India Council for Technical Education', 'https://www.aicte.gov.in/', listings=(
         Listing('/', 'a[href$=".pdf"]', include=r'Post.Doctoral Fellowship|Scholarship.*Notification', exclude=r'extension'),
@@ -123,6 +214,12 @@ SOURCES = {
     'tata': Source('Tata Trusts', 'https://www.tatatrusts.org/', kind='private_foundation', programmes=(
         Programme('Tata Trusts Institutional Grants', '/join-us/opportunities-for-grantees'),
     ), content='body'),
+    'ladytata': Source('Lady Tata Memorial Trust', 'https://ladytatatrust.tatatrusts.org/', kind='private_foundation', programmes=(
+        Programme('Lady Tata Memorial Trust Junior Research Scholarship', '/StaticPageIndia/Awards/7', ('/StaticPageIndia/Awards/3',)),
+        Programme('Lady Tata Memorial Trust Young Researcher Award', '/StaticPageIndia/Awards/8', ('/StaticPageIndia/Awards/3',)),
+        Programme('Lady Tata Memorial Trust Institutional Research Project Grant', '/StaticPageIndia/Awards/9', ('/StaticPageIndia/Awards/3',)),
+        Programme('Lady Tata Memorial Trust International Awards for Leukaemia Research', '/StaticPage/Awards/0', ('/StaticPage/Awards/3',)),
+    ), content='.tablepara'),
     'pratiksha': Source('Pratiksha Trust', 'https://cbr-iisc.ac.in/', kind='private_foundation', programmes=(
         Programme('Pratiksha Trust EMSTAR — Transformational Aging Brain Research', '/emstar/'),
     ), content='.entry-content'),
@@ -160,7 +257,14 @@ SOURCES = {
         Programme('Sun Pharma Special Fellowship in Public Health', '/special_awards'),
     ), content='main, .container', attachment_hosts=('devsciencefoundation.sunkonnect.in',)),
     'insa': Source('Indian National Science Academy', 'https://insaindia.res.in/', kind='academy', listings=(
-        Listing('/', 'a[href]', include=r'Call for Research Proposal on History|INDIA SCIENCE AND RESEARCH FELLOWSHIP|Guidelines.*Young Associates', exclude=r'INSPIRE|Summer Research|FAST.SF|2024-25'),
+        Listing('/', 'a[href]', include=r'^Call for|INDIA SCIENCE AND RESEARCH FELLOWSHIP|Guidelines.*Young Associates|FAST.SF.*Program',
+                exclude=r'INSPIRE|Summer Research|Paper|Lecture|2024-25'),
+        Listing('/international-2/', '.entry-content a[href]', include=r'Bilateral Exchange'),
+    ), programmes=(
+        Programme('INSA Visiting Scientist Programme', '/science-promotion/', key='vsp'),
+        Programme('INSA Partial Financial Assistance for Conferences and Seminars', '/science-promotion/', key='conferences'),
+        Programme('INSA Senior Scientist Programme', '/science-promotion/', key='senior-scientist'),
+        Programme('INSA Women Associate', '/insa-women-associate/'),
     ), content='.entry-content'),
     'iasc': Source('Indian Academy of Sciences', 'https://webjapps.ias.ac.in/', kind='academy', programmes=(
         Programme('Science Academies Summer Research Fellowship 2027', '/fellowship2027/',
@@ -180,16 +284,56 @@ SOURCES = {
         Programme('Microsoft Research AI & Society Fellows', '/en-us/research/academic-program/ai-society-fellows/overview/',
                   ('/en-us/research/academic-program/ai-society-fellows/program-details/',
                    '/en-us/research/academic-program/ai-society-fellows/how-to-apply/')),
+        Programme('Microsoft Research India Research Fellows Program', '/en-us/research/academic-program/research-fellows-program-at-microsoft-research-india/'),
     )),
+    'pmrf': Source("Prime Minister's Research Fellowship", 'https://pmrf.in/', programmes=(
+        Programme("Prime Minister's Research Fellowship (PMRF)", '/guidelines.html', ('/fellowship.html',)),
+    ), content='.w-col-9'),
+    'ignite': Source('IGNITE Life Science Foundation', 'https://ignitelsf.in/', kind='private_foundation', listings=(
+        Listing('/grants/', '.e-loop-item', 'a[href$=".pdf"]', 'h4'),
+    ), programmes=(
+        Programme('Eklavya Ignite Travel Grant', '/grants/', key='eklavya'),
+        Programme('Sohan P Modak Ignite Travel Grant', '/grants/', key='sohan'),
+    ), content='#Ekalavya, #Sohan'),
+    'sparc': Source('Scheme for Promotion of Academic and Research Collaboration (SPARC)', 'https://sparc.iitkgp.ac.in/', programmes=(
+        Programme('SPARC — Scheme for Promotion of Academic and Research Collaboration', '/',
+                  ('/contents/sparc-guidelines.pdf', '/contents/proposal-submission-form-4C.docx')),
+    ), content='main'),
+    'inae': Source('Indian National Academy of Engineering', 'https://www.inae.in/', kind='academy', programmes=(
+        Programme('INAE Travel Grant Scheme for Engineering Students', '/inae-travel-grant-scheme/'),
+        Programme('AICTE-INAE Travel Grant Scheme for Engineering Students', '/aicte-inae-travel-grant-scheme/'),
+        Programme('INAE Young Engineer Award', '/inae-young-engineer-award/'),
+        Programme('INAE Young Innovator and Entrepreneur Award', '/inae-innovator-entrepreneur-award/'),
+        Programme('INAE Woman Engineer of the Year Award', '/women-engineer-of-year-award/'),
+        Programme('INAE Innovative Student Projects Award', '/innovative-student-projects-award/'),
+    ), content='.post_content'),
+    'isi': Source('Indian Statistical Institute', 'https://www.isical.ac.in/', kind='research_institute', programmes=(
+        Programme('ISI Junior and Senior Research Fellowships', '/isical_web/static/academics/academic_programmes/research-fellowships.php',
+                  ('/isical_web/static/academics/miscellaneous/fellowship.php',)),
+        Programme('ISI Kolkata Visiting Scientist — Biological Sciences Division', '/division/index?division_name=BSD'),
+    ), content='.academics-section, .bsd-section'),
+    'jncasr': Source('Jawaharlal Nehru Centre for Advanced Scientific Research', 'https://www.jncasr.ac.in/', kind='research_institute', programmes=(
+        Programme('JNCASR Summer Research Fellowship Programme (SRFP)', '/academic/fandeprogrammes/srfp'),
+        Programme('JNCASR North-East Summer Research Fellowship (NE-SRF)', '/academics/fandeprogrammes/programme/nesrf'),
+        Programme('JNCASR Project Oriented Chemistry Education (POCE)', '/academic/fandeprogrammes/poce'),
+        Programme('JNCASR Project Oriented Biology Education (POBE)', '/academic/fandeprogrammes/pobe'),
+    ), content='.node-content'),
+    'usief': Source('United States-India Educational Foundation (Fulbright)', 'https://usief.org.in/', kind='intergovernmental', listings=(
+        Listing('/fulbright-fellowships/fellowships-for-indian-citizen/', 'a[href*="/fellowships-for-indian-citizen/"]',
+                include=r'Fulbright-Nehru.*(?:Research|Excellence)'),
+    ), content='.right_page'),
+    'ciie': Source('IIMA Ventures (CIIE)', 'https://iimaventures.com/', kind='university', listings=(
+        Listing('/current-programs', 'a[href*="/programs/"]', include=r'ClimateTech|Aerospace|Defence'),
+    ), content='.same_padding_between'),
 }
 
 
-def adapters():
+def adapters(sources=SOURCES):
     """The same registry drives the scrape command and native Wagtail settings."""
-    for key, source in SOURCES.items():
+    for key, source in sources.items():
         yield key, type(key.upper(), (source.adapter,), {
             '__module__': __name__, 'base_url': source.url,
-            'organization': {'name': source.name, 'slug': key, 'type': source.kind, 'country': 'IN', 'url': source.url},
-            'listings': source.listings, 'programmes': source.programmes,
+            'organization': {'name': source.name, 'slug': key, 'type': source.kind, 'country': source.country, 'url': source.url},
+            'listings': source.listings, 'programmes': source.programmes, 'schemes': source.schemes,
             'content': source.content, 'empty_message': source.empty_message, 'attachment_hosts': source.attachment_hosts, 'rendered': source.rendered,
         })

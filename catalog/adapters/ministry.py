@@ -5,7 +5,19 @@ from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup
 
+from ..text import html_to_text
 from .listing import ListingAdapter, NOISE, absolute
+
+SCHEMES = '/cms/wp-json/wp/v2/schemes_and_services'
+
+
+def strings(value):
+    """Scheme text lives in nested ACF fields; media objects and URLs are not content."""
+    if isinstance(value, str):
+        return [] if value.startswith('http') else [value]
+    if isinstance(value, dict):
+        return [] if 'mime_type' in value else [s for v in value.values() for s in strings(v)]
+    return [s for v in value for s in strings(v)] if isinstance(value, list) else []
 
 
 class MinistryAdapter(ListingAdapter):
@@ -13,8 +25,19 @@ class MinistryAdapter(ListingAdapter):
     include = r'call.{0,40}proposals?|invites?.{0,40}proposals?|applications?.{0,40}fellowship|innovation grant'
     exclude = r'project management unit|consultant|empanel|procurement|recruit|expression of interest'
     content = 'main, article, .region-content, .entry-content, #fellowship, .about-fellow'
+    # Standing schemes from the CMS; their public pages are empty JavaScript shells.
+    schemes = ()
 
     def calls(self):
+        yield from super().calls()
+        for slug in self.schemes:
+            api = absolute(self.base_url, f'{SCHEMES}?slug={slug}&acf_format=standard')
+            records = json.loads(self.download(api)[0])
+            if len(records) != 1:
+                raise ValueError(f'Ministry scheme not found: {api}')
+            name = records[0]['acf'].get('long_title') or records[0]['title']['rendered']
+            yield self.make_call(BeautifulSoup(name, 'html.parser').get_text(' ', strip=True),
+                                 absolute(self.base_url, slug), self.base_url, [api])
         for page in range(1, 11):
             endpoint = absolute(self.base_url, f'{self.feed}?per_page=100&page={page}&acf_format=standard')
             body, headers, _ = self.download(endpoint)
@@ -56,3 +79,13 @@ class MinistryAdapter(ListingAdapter):
                 break
         else:
             raise ValueError('Ministry pagination exceeded 10 pages; increase the bound explicitly')
+
+    def documents(self, call):
+        if SCHEMES in call.documents[-1]:
+            return [self.fetch(call.documents[-1])]
+        return super().documents(call)
+
+    def to_text(self, body, content_type, url=''):
+        if SCHEMES not in url:
+            return super().to_text(body, content_type, url)
+        return html_to_text('\n\n'.join(strings(json.loads(body)[0]['acf'])), url)

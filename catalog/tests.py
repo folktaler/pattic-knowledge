@@ -264,6 +264,51 @@ class ListingTests(TestCase):
         self.assertEqual(call.slug, 'ministry-42')
         self.assertEqual(call.documents, ['https://example.org/call.pdf'])
 
+    def test_ministry_schemes_use_cms_json_text(self):
+        import json
+        from .adapters.ministry import MinistryAdapter
+        adapter = MinistryAdapter(None)
+        adapter.base_url = 'https://example.org/'
+        adapter.organization = {'slug': 'ministry'}
+        adapter.schemes = ('fellowship',)
+        scheme = [{'title': {'rendered': 'Short'}, 'acf': {'long_title': 'Women Fellowship', 'scheme_image': {'mime_type': 'image/jpeg', 'alt': 'x'},
+                                                         'components': [{'description': '<p>Eligibility: <b>women</b></p>'}], 'link': 'https://example.org/x'}}]
+        with patch.object(adapter, 'download', side_effect=[(json.dumps(scheme).encode(), {}, ''), (b'[]', {'X-WP-TotalPages': '1'}, '')]):
+            call, = adapter.calls()
+        self.assertEqual((call.name, call.official_url), ('Women Fellowship', 'https://example.org/fellowship'))
+        self.assertEqual(adapter.to_text(json.dumps(scheme).encode(), 'application/json', call.documents[-1]), 'Women Fellowship\n\nEligibility: women')
+        with patch.object(adapter, 'fetch', side_effect=lambda url: url):
+            self.assertEqual(adapter.documents(call), [call.documents[-1]])
+
+    def test_india_alliance_calls_and_text_come_from_api_tabs(self):
+        import json
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['indiaalliance'](None)
+        data = {'extras': {'Data': [
+            {'Title': 'Competitions at a Glance', 'All_Content_Information': [{'Content_Title': None, 'Content_Body': 'Intro'}]},
+            {'Title': 'Research Fellowships', 'All_Content_Information': [{'Content_Title': 'Early Career & Basic', 'Content_Body': '<p>ECF rules</p>'}]},
+            {'Title': 'Research Management Programme', 'All_Content_Information': [{'Content_Title': '', 'Content_Body': '<p>RM rules</p>'}]},
+        ]}}
+        adapter._phase3 = json.dumps(data).encode(), {}
+        calls = list(adapter.calls())
+        self.assertEqual([c.name for c in calls], ['India Alliance Early Career & Basic', 'India Alliance Research Management Programme'])
+        self.assertEqual(calls[0].official_url, 'https://www.indiaalliance.org/phase-iii/competitions')
+        body, headers, url = adapter.download(calls[0].documents[0])
+        self.assertEqual(adapter.to_text(body, 'application/json', url), 'ECF rules')
+
+    def test_csir_resolves_rotating_content_ids_by_menu(self):
+        from .adapters import ADAPTERS
+        from .adapters.listing import Programme
+        adapter = ADAPTERS['csir'](None)
+        adapter.programmes = (Programme('Research Associateship', '56'),)
+        html = b'<div class="main-nav"><a href="/Home/Index/1/Default/3374/56">RA</a></div><p><a href="/Home/Index/1/Default/9/56">Notice</a></p>'
+        with patch.object(adapter, 'download', return_value=(html, {}, 'https://csirhrdg.res.in/Home/Index/1')):
+            call, = adapter.calls()
+        self.assertEqual((call.slug, call.official_url), ('csir-menu-56', 'https://csirhrdg.res.in/Home/Index/1/Default/3374/56'))
+        adapter.programmes = (Programme('Missing', '99'),)
+        with patch.object(adapter, 'download', return_value=(html, {}, 'https://csirhrdg.res.in/Home/Index/1')), self.assertRaises(ValueError):
+            list(adapter.calls())
+
 
 class BrowserFallbackTests(TestCase):
     def response(self, body=b'<main>Research funding</main>', content_type='text/html'):

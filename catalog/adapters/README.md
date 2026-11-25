@@ -1,13 +1,16 @@
-# Official Indian sources
+# Official sources
 
-`indian.py` registers 42 sources in addition to ANRF. Settings → System → Adapters
+`indian.py` registers 53 Indian sources in addition to ANRF; `international.py` registers 31
+foreign and multinational funders open to researchers in India. Settings → System → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funder programmes
 (STARS, EMSTAR, Azim Premji research grants) are included.
 
 - `Adapter`: bounded downloads, per-host pacing, retries, caching, snapshots and extraction/publication.
-- `ListingAdapter`: HTML selectors, pagination, stable URL identities, programme pages and linked PDF/DOC attachments. India Alliance and Qualcomm always render HTML. All adapters can use the shared Chromium fallback.
-- `MinistryAdapter`: public WordPress feeds and linked central-document records (DST, MNRE, MeitY).
+- `ListingAdapter`: HTML selectors, pagination, stable URL identities, programme pages and linked PDF/DOC attachments. Qualcomm, Wellcome, Gates Grand Challenges, DAAD, DBT and Wildlife Acoustics always render HTML. All adapters can use the shared Chromium fallback.
+- `MinistryAdapter`: public WordPress feeds and linked central-document records (DST, DHR, DSIR, MoES, MNRE, MeitY), plus standing `schemes_and_services` records read as JSON because their public pages are empty JavaScript shells.
+- `CSIRAdapter`: HRDG page URLs embed rotating content IDs, so programmes are resolved by stable menu ID.
+- `IndiaAllianceAdapter`: programme pages are stubs; each competition's guidelines come from the site's POST-only JSON API.
 - `text.py`: PDF text extraction, per-page English/Hindi OCR fallback, isolated Word conversion. Rebuild Docker after updating dependencies.
 
 Inspect discovery without LLM requests, jobs or database writes:
