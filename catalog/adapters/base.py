@@ -122,10 +122,11 @@ class Adapter(ABC):
         try:
             settings = PipelineSettings.load()
             if not settings.openai_api_key:
-                raise RuntimeError('No OpenAI API key in Settings → Pipeline.')
+                raise RuntimeError('No OpenAI API key in Settings → System.')
             job.organization = pipeline.ensure_organization(job.adapter)
             schema = llm.schema(list(Category.objects.values_list('slug', flat=True)))
-            version = llm.prompt_version(settings.model + settings.extraction_prompt, schema)
+            prompt = settings.prompt_for(job.adapter)
+            version = llm.prompt_version(settings.model + prompt, schema)
             tags = ', '.join(Tag.objects.order_by('name').values_list('name', flat=True))
             calls = list(self.calls())
             if not calls:
@@ -148,7 +149,7 @@ class Adapter(ABC):
                         text = '\n\n'.join(f'--- Document: {d.url} ---\n{d.text}' for d in docs)
                         context = f'Funder: {job.organization.name}\nCall: {call.name}\nExisting tags: {tags}\n\n{text}'
                         future = pool.submit(llm.extract, settings.openai_api_key, settings.model,
-                                             settings.extraction_prompt, schema, context)
+                                             prompt, schema, context)
                         pending[future] = call, docs, text
                     except Exception as error:
                         fail(call, error)

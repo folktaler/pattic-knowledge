@@ -1,6 +1,6 @@
+from copy import deepcopy
 from dataclasses import replace
 from threading import Barrier, get_ident
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -9,7 +9,7 @@ from django.test import TestCase
 from . import llm, pipeline
 from .adapters import Call
 from .adapters.anrf import ANRF
-from .models import Extraction, FetchedDocument, Job, Organization, Scheme
+from .models import Extraction, FetchedDocument, Job, Organization, PipelineSettings, Scheme
 
 
 class PublicationTests(TestCase):
@@ -18,7 +18,7 @@ class PublicationTests(TestCase):
         self.call = Call(name='Research grant', slug='anrf-test-2026', documents=['https://example.org/call'],
                          official_url='https://example.org/call')
         self.doc = FetchedDocument.objects.create(url=self.call.documents[0], sha256='first', text='Call text')
-        self.settings = SimpleNamespace(model='test', openai_api_key='unused', extraction_prompt='test')
+        self.settings = PipelineSettings(model='test', openai_api_key='unused', extraction_prompt='test')
         self.fields = {'grant_type': 'research_grant', 'excerpt': 'Original', 'tags': ['biology'], 'categories': [],
                        'application_instructions': '- Upload the [PI certificate](https://example.org/pi.pdf).'}
 
@@ -97,7 +97,7 @@ class PublicationTests(TestCase):
             barrier.wait()  # A serial runner cannot get both requests here.
             if 'Broken call' in args[-1]:
                 raise RuntimeError('LLM unavailable')
-            return data, {}
+            return deepcopy(data), {}
 
         def fetch(url):
             self.assertEqual(get_ident(), caller)
@@ -123,6 +123,20 @@ class PublicationTests(TestCase):
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 2)
+            self.settings.adapter_prompts = {'anrf': {'prompt': 'Extra', 'override': False}}
+            request.side_effect = lambda *args: (deepcopy(data), {})
+            adapter.job = Job.objects.create(adapter='anrf')
+            with patch.object(adapter, 'calls', return_value=[self.call]):
+                self.assertEqual(adapter.run().status, 'success')
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(request.call_args.args[2], 'test\n\nExtra')
+            self.settings.adapter_prompts['anrf']['override'] = True
+            adapter.job = Job.objects.create(adapter='anrf')
+            with patch.object(adapter, 'calls', return_value=[self.call]):
+                self.assertEqual(adapter.run().status, 'success')
+            self.assertEqual(request.call_count, 4)
+            self.assertEqual(request.call_args.args[2], 'Extra')
+
 
     def test_source_links_survive_as_absolute_markdown(self):
         from .text import to_text
@@ -136,3 +150,49 @@ class PublicationTests(TestCase):
                   b'<p>Upload the invitation. Funding up to <strong>Rs. 60 lakh</strong>.</p>')
         text = ANRF(None).to_text(source, 'text/html', 'https://example.org/call')
         self.assertEqual(text, 'Upload the invitation. Funding up to Rs. 60 lakh.')
+
+
+class SystemSettingsTests(TestCase):
+    def test_adapter_prompt_resolution(self):
+        settings = PipelineSettings(extraction_prompt='Default')
+        self.assertEqual(settings.prompt_for('anrf'), 'Default')
+        settings.adapter_prompts = {'anrf': {'prompt': 'Specific', 'override': False}}
+        self.assertEqual(settings.prompt_for('anrf'), 'Default\n\nSpecific')
+        self.assertEqual(settings.prompt_for('another'), 'Default')
+        settings.adapter_prompts['anrf']['override'] = True
+        self.assertEqual(settings.prompt_for('anrf'), 'Specific')
+        settings.adapter_prompts['anrf']['prompt'] = ''
+        self.assertEqual(settings.prompt_for('anrf'), '')
+
+    def test_settings_form_round_trip(self):
+        settings = PipelineSettings.objects.create(
+            openai_api_key='saved-secret', adapters=['anrf'],
+            adapter_prompts={'anrf': {'prompt': 'Existing', 'override': True}})
+        form_class = PipelineSettings.edit_handler.bind_to_model(PipelineSettings).get_form_class()
+        form = form_class(instance=settings)
+        self.assertTrue(form.initial['anrf_enabled'])
+        self.assertEqual(form.initial['anrf_prompt'], 'Existing')
+        self.assertTrue(form.initial['anrf_override'])
+        self.assertNotIn('saved-secret', str(form['openai_api_key']))
+        form = form_class(instance=settings, data={
+            'model': 'test', 'extraction_prompt': 'Default', 'anrf_prompt': 'Extra',
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        settings.refresh_from_db()
+        self.assertEqual(settings.adapters, [])
+        self.assertEqual(settings.openai_api_key, 'saved-secret')
+        self.assertEqual(settings.prompt_for('anrf'), 'Default\n\nExtra')
+
+    def test_native_settings_page(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        self.client.force_login(get_user_model().objects.create_superuser('admin', password='test'))
+        response = self.client.get(reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings']), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'System')
+        self.assertContains(response, 'LLM')
+        self.assertContains(response, 'Adapters')
+        self.assertContains(response, 'name="anrf_enabled"')
+        self.assertContains(response, 'name="anrf_prompt"')
+        self.assertContains(response, 'Override default prompt?')

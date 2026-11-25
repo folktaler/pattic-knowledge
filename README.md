@@ -14,7 +14,7 @@ Admin: http://localhost:8000/admin/
 
 ## Scraping
 
-Enable adapters (`catalog/adapters/`) and set the OpenAI key in Settings → Pipeline, then run from cron:
+Enable adapters (`catalog/adapters/`) and set the OpenAI key in Settings → System, then run from cron:
 
 ```sh
 python manage.py scrape          # all enabled adapters; each run is logged under Pipeline → Jobs
@@ -24,7 +24,9 @@ python manage.py scrape anrf     # one
 ## Adding an adapter
 
 Subclass `Adapter` in `catalog/adapters/`, implement `calls()`, and add the class to `ADAPTERS` in
-`catalog/adapters/__init__.py`. It then appears in Settings → Pipeline.
+`catalog/adapters/__init__.py`. It then appears in Settings → System → Adapters with an enable checkbox and optional LLM prompt.
+Adapter prompts are appended to the default in the LLM tab. “Override default prompt?” uses only the
+adapter prompt instead. Changes to the effective prompt re-extract that adapter's calls on the next run.
 
 ```python
 from .base import Adapter, Call

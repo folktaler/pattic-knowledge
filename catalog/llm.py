@@ -1,6 +1,6 @@
 """Structured extraction of Scheme fields from document text with the OpenAI Responses API.
 
-Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → Pipeline holds the
+Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → System holds the
 general instructions.
 """
 import hashlib

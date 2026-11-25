@@ -267,8 +267,21 @@ def adapter_choices():
 class PipelineSettingsForm(WagtailAdminModelForm):
     """The saved API key is never sent to the browser; an empty input keeps it."""
 
+    for key, name in adapter_choices():
+        locals()[f'{key}_enabled'] = forms.BooleanField(required=False, label='Enabled')
+        locals()[f'{key}_prompt'] = forms.CharField(
+            required=False, label='LLM prompt', widget=forms.Textarea(attrs={'rows': 5}),
+            help_text='Optional. Appended to the default prompt unless overridden below.')
+        locals()[f'{key}_override'] = forms.BooleanField(required=False, label='Override default prompt?')
+    del key, name
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for key, _ in adapter_choices():
+            config = self.instance.adapter_prompts.get(key, {})
+            self.initial[f'{key}_enabled'] = key in self.instance.adapters
+            self.initial[f'{key}_prompt'] = config.get('prompt', '')
+            self.initial[f'{key}_override'] = config.get('override', False)
         if self.instance.openai_api_key:
             self.fields['openai_api_key'].widget.attrs['placeholder'] = '•••••••• (saved)'
 
@@ -276,6 +289,15 @@ class PipelineSettingsForm(WagtailAdminModelForm):
         data = super().clean()
         data['openai_api_key'] = data.get('openai_api_key') or self.instance.openai_api_key
         return data
+
+    def save(self, commit=True):
+        self.instance.adapters = [key for key, _ in adapter_choices() if self.cleaned_data[f'{key}_enabled']]
+        self.instance.adapter_prompts = {
+            **self.instance.adapter_prompts,
+            **{key: {'prompt': self.cleaned_data[f'{key}_prompt'],
+                     'override': self.cleaned_data[f'{key}_override']} for key, _ in adapter_choices()},
+        }
+        return super().save(commit=commit)
 
 
 @register_setting(icon='cogs')
@@ -289,13 +311,28 @@ class PipelineSettings(BaseGenericSetting):
                                          help_text="Sent with each call's document text. Editing it re-extracts "
                                                    "every call on the next run.")
 
+    adapter_prompts = models.JSONField(default=dict, blank=True)
+
     base_form_class = PipelineSettingsForm
-    panels = [FieldPanel('adapters'),
-              MultiFieldPanel([FieldPanel('openai_api_key'), FieldPanel('model'), FieldPanel('extraction_prompt')],
-                              heading='LLM')]
+    edit_handler = TabbedInterface([
+        ObjectList([FieldPanel('openai_api_key'), FieldPanel('model'),
+                    FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
+        ObjectList([
+            MultiFieldPanel([FieldPanel(f'{key}_enabled'), FieldPanel(f'{key}_prompt'),
+                             FieldPanel(f'{key}_override')], heading=name)
+            for key, name in adapter_choices()
+        ], heading='Adapters'),
+    ])
 
     class Meta:
-        verbose_name = 'pipeline'
+        verbose_name = 'system'
+
+    def prompt_for(self, adapter):
+        config = self.adapter_prompts.get(adapter, {})
+        prompt = config.get('prompt', '')
+        if config.get('override', False):
+            return prompt
+        return self.extraction_prompt + ('\n\n' + prompt if prompt else '')
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
