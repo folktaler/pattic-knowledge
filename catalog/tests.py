@@ -88,7 +88,7 @@ class PublicationTests(TestCase):
         barrier = Barrier(2, timeout=5)
         caller = get_ident()
         calls = [self.call, replace(self.call, name='Broken call', slug='anrf-broken')]
-        data = {**self.fields, 'applicant_rule': 'any', 'work_rule': 'any',
+        data = {**self.fields, 'applicant_rule': 'any', 'applicant_countries': [], 'work_rule': 'any', 'work_countries': [],
                 **{name: {'value': [] if llm.FIELDS[name].get('type') == 'array' else None, 'quote': ''}
                    for name in llm.QUOTED}}
 
@@ -380,7 +380,7 @@ class EvidenceTests(TestCase):
         return SimpleNamespace(pk=pk, url=f'https://example.org/{pk}', text=text)
 
     def test_formatting_and_indian_amount_units(self):
-        from .evidence import locate, supported
+        from .evidence import locate, present
         for source, quote, value in [
             ('Funding up to ₹1.5 crore.', 'Funding up to Rs. 150 lakh.', 15000000),
             ('Grant: INR 50,00,000', 'Grant: INR 50 lakh', 5000000),
@@ -388,8 +388,10 @@ class EvidenceTests(TestCase):
         ]:
             with self.subTest(source=source):
                 self.assertIsNotNone(locate(quote, [self.doc(source)]))
-                self.assertEqual(supported('amount_max', value, quote), '')
-                self.assertTrue(supported('amount_max', value // 10, quote))
+                self.assertTrue(present('amount_max', value, quote))
+                self.assertFalse(present('amount_max', value // 10, quote))
+        for text in ('Awards of $20k', 'Awards of USD 20 000', 'Awards of 20,000 dollars'):
+            self.assertTrue(present('amount_max', 20000, text))
         self.assertIsNotNone(locate('The scientific fellowship requires endorsement.', [self.doc(
             '--- Page 2 ---\nThe scientiﬁc fellow-\nship requires [endorsement](https://example.org/form).')]))
 
@@ -401,19 +403,51 @@ class EvidenceTests(TestCase):
         self.assertIsNone(locate('India', [self.doc('Indian')]))
 
     def test_value_checks(self):
-        from .evidence import supported
+        from .evidence import contradicts, present
         for field, good, bad, quote in [
             ('duration_months', 36, 3, 'Tenure is three years.'),
             ('age_max', 35, 50, 'Maximum age is 35 years.'),
             ('currency', 'INR', 'USD', 'Funding of Rs. 5 lakh.'),
             ('starts_at', '2026-11-25T00:00:00+05:30', '2027-11-25T00:00:00+05:30', 'Applications open on 25th November 2026.'),
-            ('requires_endorsement', False, True, 'Institutional endorsement is not required.'),
-            ('covered_costs', ['travel'], ['travel', 'equipment'], 'Travel costs are covered.'),
-            ('applicant_countries', ['IN'], ['IN', 'US'], 'Indian citizens may apply.'),
         ]:
             with self.subTest(field=field):
-                self.assertEqual(supported(field, good, quote), '')
-                self.assertTrue(supported(field, bad, quote))
+                self.assertTrue(present(field, good, quote))
+                self.assertFalse(present(field, bad, quote))
+        self.assertTrue(contradicts('requires_endorsement', True, 'Institutional endorsement is not required.'))
+        self.assertTrue(contradicts('requires_endorsement', False, 'The application must be forwarded by the head of the institution.'))
+        self.assertEqual(contradicts('requires_endorsement', True, 'Submit by the last date, not later than 5 pm, with endorsement.'), '')
+        self.assertEqual(contradicts('requires_endorsement', True, 'Applicants who do not receive the necessary endorsement will not be considered.'), '')
+
+    def test_date_formats(self):
+        from .evidence import date_precision
+        for text in ('31st January, 2027', 'January 31, 2027', '31.01.2027', '31/1/27', '2027-01-31', 'Jan. 31st 2027', '31-Jan-2027'):
+            with self.subTest(text=text):
+                self.assertEqual(date_precision('2027-01-31T23:59:00+05:30', 'Last date: ' + text), 'day')
+        self.assertEqual(date_precision('2027-01-31T00:00:00+05:30', 'Deadline 31 January'), 'day_without_year')
+        self.assertEqual(date_precision('2027-03-31T00:00:00+05:30', 'Applications close in March 2027'), 'month')
+        self.assertEqual(date_precision('2026-01-26T00:00:00+05:30', 'Opens in late January 2026'), 'month')
+        self.assertEqual(date_precision('2026-02-10T00:00:00+05:30', 'Last date is 10th Februrary 2026'), 'day')
+        self.assertIsNone(date_precision('2027-04-15T00:00:00+05:30', 'Applications close in March 2027'))
+
+    def test_values_outside_the_quote_are_inferred_and_absent_values_rejected(self):
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data['ends_at'] = {'value': '2027-01-31T00:00:00+05:30', 'quote': 'Applications are due at the end of January.'}
+        data['amount_max'] = {'value': 20000, 'quote': 'paraphrased text that is not in the source'}
+        data['age_max'] = {'value': 50, 'quote': ''}
+        fields, evidence, _ = check(data, [self.doc('Applications are due at the end of January.\n\nThe deadline is 31 Jan 2027. Awards of up to $20,000.')])
+        self.assertEqual((evidence['ends_at']['status'], evidence['ends_at']['inference']), ('inferred', 'value found in the page'))
+        self.assertEqual(evidence['amount_max']['status'], 'inferred')
+        self.assertEqual(fields['amount_max'], 20000)
+        self.assertIsNone(fields['currency'])  # A bare $ cannot tell which dollar.
+        self.assertEqual(evidence['age_max']['reason'], 'value not found in any source document')
+
+    def test_missing_currency_uses_the_only_currency_in_the_sources(self):
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data['amount_max'] = {'value': 500000, 'quote': 'up to 5 lakh'}
+        fields, evidence, _ = check(data, [self.doc('Support of up to 5 lakh. All payments in INR.')])
+        self.assertEqual((fields['currency'], evidence['currency']['status']), ('INR', 'inferred'))
 
     def test_raw_evidence_and_rejections_are_retained(self):
         from .evidence import check
@@ -438,7 +472,7 @@ class EvidenceTests(TestCase):
                 llm.extract('', '', '', {}, '')
 
     def test_approved_date_inference_preserves_precision(self):
-        from .evidence import check, supported
+        from .evidence import check, present
         data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
         quote = 'Applications open in the first week of November 2026.'
         data['starts_at'] = {'value': '2026-11-01T00:00:00+05:30', 'quote': quote}
@@ -446,27 +480,26 @@ class EvidenceTests(TestCase):
         self.assertEqual(fields['starts_at'], data['starts_at']['value'])
         self.assertEqual(evidence['starts_at']['status'], 'inferred')
         self.assertEqual(evidence['starts_at']['precision'], 'week_start')
-        self.assertTrue(supported('starts_at', '2026-12-01T00:00:00+05:30', quote))
-        self.assertTrue(supported('starts_at', '2027-11-01T00:00:00+05:30', quote))
+        self.assertFalse(present('starts_at', '2026-12-01T00:00:00+05:30', quote))
+        self.assertFalse(present('starts_at', '2027-11-01T00:00:00+05:30', quote))
 
-    def test_strict_age_boundaries_and_amount_bound_direction(self):
-        from .evidence import supported
-        self.assertEqual(supported('age_max', 39, 'Applicants must be under 40 years of age.'), '')
-        self.assertEqual(supported('age_min', 19, 'Applicants must be older than 18 years.'), '')
-        self.assertTrue(supported('amount_max', 100000, 'Minimum grant Rs. 1 lakh.'))
-        self.assertTrue(supported('amount_min', 100000, 'Maximum grant Rs. 1 lakh.'))
+    def test_exclusive_age_bounds_and_amount_bound_direction(self):
+        from .evidence import contradicts, present
+        self.assertTrue(present('age_max', 39, 'Applicants must be under 40 years of age.'))
+        self.assertTrue(present('age_max', 40, 'Applicants must be under 40 years of age.'))
+        self.assertTrue(contradicts('amount_max', 100000, 'Minimum grant Rs. 1 lakh.'))
+        self.assertTrue(contradicts('amount_min', 100000, 'Maximum grant Rs. 1 lakh.'))
+        self.assertEqual(contradicts('amount_max', 500000, 'Minimum Rs. 1 lakh and maximum Rs. 5 lakh.'), '')
 
-    def test_partial_cost_evidence_keeps_supported_items(self):
+    def test_explicitly_excluded_costs_are_dropped(self):
         from .evidence import check
         data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
-        data['covered_costs'] = {'value': ['travel', 'equipment'], 'quote': 'Travel costs are covered.'}
-        fields, evidence, _ = check(data, [self.doc('Travel costs are covered.')])
-        self.assertEqual(fields['covered_costs'], ['travel'])
-        self.assertEqual(evidence['covered_costs']['status'], 'partial')
-        self.assertEqual(evidence['covered_costs']['value'], ['travel', 'equipment'])
+        quote = 'Travel costs are covered. Equipment is not covered.'
+        data['covered_costs'] = {'value': ['travel', 'equipment', 'consumables'], 'quote': quote}
+        fields, evidence, _ = check(data, [self.doc(quote)])
+        self.assertEqual(fields['covered_costs'], ['travel', 'consumables'])
+        self.assertEqual(evidence['covered_costs']['status'], 'supported')
 
-
-class RepairRegressionTests(TestCase):
     def test_malformed_head_does_not_discard_main_content(self):
         from .text import to_text
         text = to_text(b'<html><head><title>ISRO</title><script>menu()</script><main>Research grants pay for equipment.</main></html>', 'text/html')
@@ -489,13 +522,13 @@ class RepairRegressionTests(TestCase):
         self.assertEqual(request.call_count, 2)
         self.assertIn('Optional attachment unavailable', adapter.job.log)
 
-    def test_rejected_country_evidence_does_not_publish_or_become_any(self):
+    def test_rejected_deadline_evidence_does_not_publish(self):
         org = Organization.objects.create(**ANRF.organization)
-        call = Call(name='Grant', slug='anrf-review', official_url='https://example.org', documents=['https://example.org'])
+        call = Call(name='Grant', slug='anrf-review', official_url='https://example.org', documents=['https://example.org'], dates_from_documents=True)
         doc = FetchedDocument.objects.create(url='https://example.org', sha256='review', text='Funding is available.')
         data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
-        data.update(applicant_rule='only', work_rule='any')
-        data['applicant_countries'] = {'value': ['IN'], 'quote': 'Indian citizens only.'}
+        data.update(applicant_rule='only', applicant_countries=['IN'], work_rule='any', work_countries=[])
+        data['ends_at'] = {'value': '2027-01-31T00:00:00+05:30', 'quote': 'Last date is 31 January 2027.'}
         settings = PipelineSettings(openai_api_key='test', model='test')
         adapter = ANRF(Job.objects.create(adapter='anrf'))
         with patch.object(adapter, 'calls', return_value=[call]), patch.object(adapter, 'fetch', return_value=doc), patch('catalog.models.PipelineSettings.load', return_value=settings), patch('catalog.llm.extract', return_value=(data, {})):
@@ -503,15 +536,23 @@ class RepairRegressionTests(TestCase):
         self.assertFalse(Scheme.objects.exists())
         record = Extraction.objects.get()
         self.assertEqual(record.status, 'needs_source')
-        self.assertEqual(record.output['applicant_rule'], 'only')
-        self.assertEqual(record.raw_output['applicant_countries']['value'], ['IN'])
-        self.assertEqual(record.evidence['applicant_countries']['reason'], 'evidence excerpt not found in a single source page')
+        self.assertEqual(record.output['applicant_countries'], ['IN'])
+        self.assertEqual(record.evidence['ends_at']['reason'], 'value not found in any source document')
+
+    def test_countries_are_not_evidence_checked_and_rules_stay_consistent(self):
+        from .pipeline import verify
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        data.update(applicant_rule='only', applicant_countries=['in', 'IN', 'XX'], work_rule='only', work_countries=[])
+        fields, evidence, _ = verify(data, [])
+        self.assertEqual((fields['applicant_rule'], fields['applicant_countries']), ('only', ['IN']))
+        self.assertEqual((fields['work_rule'], fields['work_countries']), ('any', []))
+        self.assertNotIn('applicant_countries', evidence)
 
     def test_context_recovery_checks_values_and_polarity(self):
         from types import SimpleNamespace
         from .evidence import recover
-        doc = SimpleNamespace(pk=1, url='https://example.org', text='Researchers and scientists from Afghanistan, Bangladesh, Bhutan, Maldives, Myanmar, Nepal, Sri Lanka and Thailand may apply.')
-        evidence = recover('applicant_countries', ['AF', 'BD', 'BT', 'MV', 'MM', 'NP', 'LK', 'TH'], 'citizen/permanent resident of Afghanistan, Bangladesh, Bhutan, Maldives, Myanmar, Nepal, Sri Lanka and Thailand', [doc])
+        doc = SimpleNamespace(pk=1, url='https://example.org', text='Each selected project receives funding up to Rs. 5 lakh for two years.')
+        evidence = recover('amount_max', 500000, 'Funding available up to Rs. 5 lakh per project.', [doc])
         self.assertIsNotNone(evidence)
         self.assertEqual(evidence['method'], 'recovered_context')
         doc.text = 'Funding is not available up to Rs. 5 lakh per project.'
@@ -519,14 +560,19 @@ class RepairRegressionTests(TestCase):
         doc.text = 'Funding is available up to Rs. 50 lakh per project.'
         self.assertIsNone(recover('amount_max', 500000, 'Funding available up to Rs. 5 lakh per project.', [doc]))
 
-    def test_currency_inference_and_exclusions(self):
-        from .evidence import supported
-        self.assertEqual(supported('currency', 'INR', 'Maximum funding of 5 lakh.'), '')
-        self.assertTrue(supported('currency', 'INR', 'Maximum funding of US$ 5 lakh.'))
-        self.assertTrue(supported('amount_max', 50, 'The grant covers 50% of costs.'))
-        self.assertTrue(supported('covered_costs', ['travel'], 'Travel is not reimbursed.'))
-        self.assertTrue(supported('age_max', 40, 'Applicants must be under 40 years of age.'))
-        self.assertTrue(supported('age_max', 4, 'Applicants must be below forty-five (45) years of age.'))
+    def test_currency_forms_and_contradictions(self):
+        from .evidence import contradicts, present
+        for code, text in [('INR', 'Maximum funding of 5 lakh.'), ('USD', 'Up to $20,000 for PhD candidates'),
+                           ('CAD', 'Awards of 100,000 dollars'), ('JPY', 'Monthly allowance of JPY387,800'),
+                           ('CHF', 'CHF120,000 per year'), ('EUR', '€ 1,200 per month')]:
+            with self.subTest(code=code):
+                self.assertTrue(present('currency', code, text))
+        self.assertTrue(contradicts('currency', 'INR', 'Maximum funding of US$ 5,000.'))
+        self.assertTrue(contradicts('currency', 'USD', 'Up to €20,000'))
+        self.assertEqual(contradicts('currency', 'INR', 'Rs 5 lakh (about $6,000)'), '')
+        self.assertFalse(present('amount_max', 50, 'The grant covers 50% of costs.'))
+        for value, text in [(362000, 'JPY362,000 per month'), (1500, 'Minimum is 1.500 € per month'), (10750000, 'Total support 107.5 (INR in lakhs)')]:
+            self.assertTrue(present('amount_max', value, text))
 
     def test_parser_version_invalidates_http_validators(self):
         from .text import VERSION
@@ -538,18 +584,6 @@ class RepairRegressionTests(TestCase):
         self.assertEqual(doc.parser_version, VERSION)
         self.assertIn('Valid grant text', doc.text)
 
-    def test_local_geography_is_explicitly_inferred(self):
-        from types import SimpleNamespace
-        from .evidence import check
-        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
-        data['work_countries'] = {'value': ['IN'], 'quote': 'government colleges across the state'}
-        doc = SimpleNamespace(pk=1, url='https://example.org', text=data['work_countries']['quote'])
-        fields, evidence, _ = check(data, [doc], {'name': 'Tamil Nadu State Council', 'country': 'IN'})
-        self.assertEqual(fields['work_countries'], ['IN'])
-        self.assertEqual(evidence['work_countries']['status'], 'inferred')
-        fields, _, _ = check(data, [doc])
-        self.assertEqual(fields['work_countries'], [])
-
     def test_certificate_chain_fallback_still_requires_browser_verification(self):
         import ssl
         from urllib.error import URLError
@@ -560,12 +594,11 @@ class RepairRegressionTests(TestCase):
                 adapter.download('https://example.org/grant')
         self.assertFalse(adapter._responses)
 
-    def test_amount_ranges_share_units_and_preserve_bound_direction(self):
-        from .evidence import supported, canonical
+    def test_amount_ranges_share_units(self):
+        from .evidence import canonical, present
         self.assertEqual(canonical('Rs. 5–10 lakh'), canonical('INR 500000 to 1000000'))
-        self.assertEqual(supported('amount_min', 500000, 'Funding of Rs. 5–10 lakh'), '')
-        self.assertEqual(supported('amount_max', 1000000, 'Funding of Rs. 5–10 lakh'), '')
-        self.assertTrue(supported('amount_max', 500000, 'Funding of Rs. 5–10 lakh'))
+        self.assertTrue(present('amount_min', 500000, 'Funding of Rs. 5–10 lakh'))
+        self.assertTrue(present('amount_max', 1000000, 'Funding of Rs. 5–10 lakh'))
 
     def test_rejected_new_fact_preserves_published_value(self):
         org = Organization.objects.create(**ANRF.organization)

@@ -221,7 +221,7 @@ class Adapter(ABC):
                     call, docs, text = pending[future]
                     try:
                         data, _ = future.result()
-                        fields, checked, notes = pipeline.verify(data, docs, job.organization)
+                        fields, checked, notes = pipeline.verify(data, docs)
                         for note in notes:
                             job.write(f'{call.slug}: {note}')
                         if any(checked[name]['status'] == 'rejected' for name in evidence.CRITICAL if name not in call.facts):

@@ -10,7 +10,6 @@ import urllib.error
 import urllib.request
 
 from . import choices as c
-from .countries import COUNTRIES
 
 API_URL = 'https://api.openai.com/v1/responses'
 
@@ -44,6 +43,8 @@ def rule(description, schema):
     return {**schema, 'description': description}
 
 
+# Plain codes, not a ~250-value enum sent with every request; pipeline.verify drops unknown codes.
+COUNTRY = {'type': 'string', 'description': 'ISO 3166-1 alpha-2 code'}
 TEXT_FIELDS = ['excerpt', 'description', 'eligibility_description', 'application_instructions']
 FIELDS = {
     'starts_at': rule('Opening of this application round, ISO 8601 with timezone. Use +05:30 for Indian calls without a stated timezone. Null for unspecified dates; never use a publication, project or event date.', nullable({'type': 'string', 'format': 'date-time'})),
@@ -90,10 +91,10 @@ FIELDS = {
                                    array(enum(c.HostInstitutionType.choices))),
     'applicant_rule': enum(c.CountryRule.choices),
     'applicant_countries': rule('Nationality or residence required of applicants, with applicant_rule '
-                                '(eg: Indian citizens → only, IN).', array(enum(COUNTRIES))),
+                                '(eg: Indian citizens → only, IN).', array(COUNTRY)),
     'work_rule': enum(c.CountryRule.choices),
     'work_countries': rule('Where the funded work or activity happens, with work_rule (eg: host institution in '
-                           'India → only, IN; travel to events abroad → except, IN).', array(enum(COUNTRIES))),
+                           'India → only, IN; travel to events abroad → except, IN).', array(COUNTRY)),
     'amount_min': rule('Lowest value of a single award.', nullable({'type': 'number'})),
     'amount_max': rule('Highest value of a single award ("up to X"). Not the call\'s total budget and not a cap on '
                        'one cost head (those are covered_costs). Plain number: ₹1.5 crore is 15000000, ₹60 lakh is '
@@ -108,8 +109,8 @@ FIELDS = {
     'requires_endorsement': rule('True when the application must be endorsed or forwarded by the head of the '
                                  'institution.', nullable({'type': 'boolean'})),
 }
-# Fields that carry a verbatim quote from the text. Country rules follow their country lists.
-UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'tags', 'categories', 'applicant_rule', 'work_rule']
+# Fields that carry a verbatim quote from the text. Countries are not evidence-checked: sources are curated for India.
+UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'tags', 'categories', 'applicant_rule', 'applicant_countries', 'work_rule', 'work_countries']
 QUOTED = [name for name in FIELDS if name not in UNQUOTED]
 
 

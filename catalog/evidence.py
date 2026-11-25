@@ -1,36 +1,32 @@
-"""Source-grounded evidence checks. Formatting tolerance never changes facts or polarity."""
+"""Source-grounded evidence checks.
+
+Wording and formats vary too much for strict patterns, so a value is rejected only when it appears in no source
+document, or when its quote explicitly contradicts it. Values are looked for in the quote, then the quote's page,
+then every document; anything found outside the quote is marked inferred."""
 import html
 import re
 import unicodedata
 from datetime import datetime
 from decimal import Decimal
 
-VERSION = 'evidence-3'
+VERSION = 'evidence-6'
 SCALES = {'lakh': 100000, 'lac': 100000, 'crore': 10000000, 'cr': 10000000,
           'thousand': 1000, 'million': 1000000, 'billion': 1000000000}
 NUMBER = r'\d+(?:,\d{2,3})*(?:\.\d+)?'
 MONEY = re.compile(rf'\b({NUMBER})\s*(lakhs?|lacs?|crores?|cr\.?|thousand|million|billion)\b', re.I)
 WORDS = dict(zip('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(), range(20)))
 TENS = dict(zip('twenty thirty forty fifty sixty seventy eighty ninety'.split(), range(20, 100, 10)))
-CURRENCIES = {'INR': r'₹|\binr\b|\brs\.?|rupees?', 'USD': r'us\s*\$|\busd\b|us dollars?',
-              'EUR': r'€|\beur\b|euros?', 'GBP': r'£|\bgbp\b|pounds? sterling'}
-SIGNALS = {
-    'amount_period': {'per_month': r'per month|monthly|p\s*m', 'per_year': r'per annum|per year|annual|yearly|p\s*a',
-                      'total': r'total|entire|project|grant|award|prize|1 time|one time|up to|upto|\bmax\b|maximum|not exceeding'},
-    'application_mode': {'nomination': r'nominat', 'invitation': r'invit', 'direct': r'appl|submit|portal|register|proposals?'},
-    'covered_costs': {'stipend': r'stipend|salary|fellowship', 'travel': r'travel|airfare|fare',
-                      'registration': r'registration|conference fee', 'accommodation': r'accommodat|living|lodg|subsistence',
-                      'equipment': r'equipment|instrument', 'consumables': r'consumable|supplies',
-                      'personnel': r'personnel|manpower|staff|research fellow|research associate|salary',
-                      'overheads': r'overhead|institutional charge', 'other': r'contingenc|other|miscellaneous|publication|patent'},
-    'employment_requirement': {'permanent_position': r'permanent|regular position|regular academic|regular research|regular faculty|regular salary',
-                               'affiliated_with_eligible_host': r'affiliat|employ|host|institution|working in',
-                               'none': r'no employment|not employed|unemployed|employment.*not required'},
-    'min_qualification': {0: r'no.*qualification', 1: r'secondary|class 12|class xii',
-                          2: r'bachelor|graduate|b\s*tech|b\s*e\b|mbbs', 3: r'master|m\s*tech|m\s*sc|m\s*d\b',
-                          4: r'ph\s*d|doctorat'},
-}
-CRITICAL = {'starts_at', 'ends_at', 'applicant_countries', 'work_countries'}
+# A bare $ or "dollars" supports any dollar currency; the model picks which one from the funder's context.
+CURRENCIES = {'INR': r'₹|\binr(?![a-z])|\brs\b|rupees?|\blakhs?\b|\blacs?\b|\bcrores?\b|\bcr\b', 'EUR': r'€|\beur(?![a-z])|euros?',
+              'GBP': r'£|\bgbp(?![a-z])|\bpounds?\b', 'JPY': r'¥|\bjpy(?![a-z])|\byen\b', 'CHF': r'\bchf(?![a-z])|swiss francs?',
+              **{code: rf'\$|\b{code}(?![a-z])|dollars?' for code in ('USD', 'CAD', 'AUD', 'NZD', 'SGD')}}
+DOLLARS = {'USD', 'CAD', 'AUD', 'NZD', 'SGD'}
+MONTHS = r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?'  # Tolerates misspellings such as "Februrary".
+COSTS = {'stipend': r'stipend|salary|fellowship', 'travel': r'travel|airfare|fare', 'registration': r'registration|conference fee',
+         'accommodation': r'accommodat|living|lodg|subsistence', 'equipment': r'equipment|instrument', 'consumables': r'consumable|supplies',
+         'personnel': r'personnel|manpower|staff|research fellow|research associate|salary', 'overheads': r'overhead|institutional charge',
+         'other': r'contingenc|miscellaneous|publication|patent'}
+CRITICAL = {'starts_at', 'ends_at'}
 
 
 def canonical(text):
@@ -38,11 +34,14 @@ def canonical(text):
     text = text.replace('\u00ad', '').replace('\u200b', '').replace('\ufeff', '')
     text = re.sub(r'(?<=[a-z])-\s*\n\s*(?=[a-z])', '', text)
     text = text.casefold()
+    text = re.sub(r'(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])', ' ', text)  # JPY362,000, 5lakh, 20k
     text = re.sub(r'\[([^\]]+)\]\([^\n]*?\)', r'\1', text)
     text = text.translate(str.maketrans({'’': "'", '‘': "'", '“': '"', '”': '"', '–': '-', '—': '-', '−': '-', '≤': '<=', '≥': '>='}))
     text = re.sub(r'\b(' + '|'.join(TENS) + r')(?:[- ](' + '|'.join(list(WORDS)[1:10]) + r'))?\b',
                   lambda m: str(TENS[m[1]] + WORDS.get(m[2], 0)), text)
     text = re.sub(r'\b(' + '|'.join(WORDS) + r')\b', lambda m: str(WORDS[m[0]]), text)
+    text = re.sub(r'(?<=\d)[ \u00a0\u202f](?=\d{3}\b)', '', text)
+    text = re.sub(r'\b(\d+(?:\.\d+)?) k\b', lambda m: str(Decimal(m[1]) * 1000), text)
     text = re.sub(rf'\b({NUMBER})\s*(?:to|-)\s*({NUMBER})\s*(lakhs?|lacs?|crores?|cr|million|thousand|billion)\b',
                   lambda m: f'{m[1]} {m[3]} to {m[2]} {m[3]}', text)
     text = MONEY.sub(lambda m: str(Decimal(m[1].replace(',', '')) * SCALES[m[2].rstrip('.').rstrip('s')]), text)
@@ -52,15 +51,21 @@ def canonical(text):
     return ' '.join(re.findall(r'\d+(?:\.\d+)?|\w+|[<>=%]', text))
 
 
+def pages(documents):
+    """(document, page number or None, text) for every page of every document."""
+    for doc in documents:
+        sections = re.split(r'--- Page (\d+) ---', doc.text)
+        yield doc, None, sections[0]
+        for i in range(1, len(sections), 2):
+            yield doc, int(sections[i]), sections[i + 1]
+
+
 def locate(quote, documents):
     """Find an ordered excerpt in one document/page; never fuzzy-match changed words."""
     chunks = [canonical(x) for x in re.split(r'\.{3,}|…', quote) if canonical(x)]
     if not chunks:
         return None
-    for doc in documents:
-        sections = re.split(r'--- Page (\d+) ---', doc.text)
-        pages = [(None, sections[0]), *[(int(sections[i]), sections[i + 1]) for i in range(1, len(sections), 2)]]
-        for page, text in pages:
+    for doc, page, text in pages(documents):
             source = canonical(text)
             pos, start = 0, None
             for chunk in chunks:
@@ -78,154 +83,162 @@ def locate(quote, documents):
     return None
 
 
+
+
 def recover(name, value, quote, documents):
-    """Recover paraphrased evidence only where value checks and source context agree."""
-    if name not in (set(SIGNALS) | CRITICAL | {'age_min', 'age_max', 'duration_months', 'amount_min', 'amount_max', 'application_fee', 'currency'}):
-        return None
+    """Find a paraphrased quote: the passage sharing most of its words, numbers and negations, and holding the value."""
     stop = set('the a an of to and or in is are be for with as by this that will which'.split())
     wanted = set(canonical(quote).split()) - stop
     if len(wanted) < 4:
         return None
-    polarity = {'no', 'not', 'except', 'excluding', 'without', 'only', 'minimum', 'maximum', 'under', 'over', 'before', 'after', '<', '>'}
+    polarity = {'no', 'not', 'except', 'excluding', 'without'}
     numbers = {x for x in wanted if re.fullmatch(r'\d+(?:\.\d+)?', x)}
-    best, score = None, 0.7
-    for doc in documents:
-        sections = re.split(r'--- Page (\d+) ---', doc.text)
-        pages = [(None, sections[0]), *[(int(sections[i]), sections[i + 1]) for i in range(1, len(sections), 2)]]
-        for page, source in pages:
-            for passage in re.split(r'\n\s*\n|(?<=[.!?])\s+(?=[A-Z])', source):
-                tokens = set(canonical(passage).split())
-                if len(passage.split()) > 160 or not numbers <= tokens or wanted & polarity != tokens & polarity:
-                    continue
-                overlap = len(wanted & tokens) / len(wanted)
-                if overlap < score or supported(name, value, passage):
-                    continue
-                if name in ('applicant_countries', 'work_countries') and not re.search(r'citizen|resident|national|researcher|scientist|institution|work|eligible|from', passage, re.I):
-                    continue
+    best, score = None, 0.6
+    for doc, page, source in pages(documents):
+        for passage in re.split(r'\n\s*\n|(?<=[.!?])\s+(?=[A-Z])', source):
+            tokens = set(canonical(passage).split())
+            if len(passage.split()) > 160 or not numbers <= tokens or wanted & polarity != tokens & polarity:
+                continue
+            overlap = len(wanted & tokens) / len(wanted)
+            if overlap >= score and present(name, value, passage):
                 best, score = {'document': doc.pk, 'url': doc.url, 'page': page,
                                'method': 'recovered_context', 'source_excerpt': passage.strip()}, overlap
     return best
 
 
-def date_precision(value, quote):
+def dates(text):
+    """{(year or None, month, day or None)} for every date written in common formats."""
+    text = re.sub(r'(\d)(?:st|nd|rd|th)\b', r'\1', text.casefold())
+    month = lambda m: 'jan feb mar apr may jun jul aug sep oct nov dec'.split().index(m[:3]) + 1
+    year = lambda y: int(y) + (2000 if len(y) == 2 else 0) if y else None
+    found = set()
+    for d, m, y in re.findall(rf'\b(\d{{1,2}})[\s,.-]*(?:of\s+)?{MONTHS}[\s,.-]*(\d{{4}})?', text):
+        found.add((year(y), month(m), int(d)))
+    for m, d, y in re.findall(rf'\b{MONTHS}\s*(\d{{1,2}})\b,?\s*(\d{{4}})?', text):
+        found.add((year(y), month(m), int(d)))
+    for m, y in re.findall(rf'\b{MONTHS},?\s+(\d{{4}})\b', text):
+        found.add((int(y), month(m), None))
+    for a, b, y in re.findall(r'\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})\b', text):
+        found |= {(year(y), int(b), int(a)), (year(y), int(a), int(b))}  # Day-first or month-first.
+    for y, m, d in re.findall(r'\b(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b', text):
+        found.add((int(y), int(m), int(d)))
+    return found
+
+
+def date_precision(value, text):
     date = datetime.fromisoformat(value).date()
-    forms = [date.strftime(fmt).casefold() for fmt in ('%d %B %Y', '%d %b %Y', '%B %d %Y', '%b %d %Y', '%Y-%m-%d', '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y')]
-    text = re.sub(r'(\d)(?:st|nd|rd|th)\b', r'\1', quote.casefold())
-    clean = lambda s: re.sub(r'\b0+(\d)', r'\1', canonical(s))
-    if any(clean(form) in clean(text) for form in forms):
+    found = dates(text)
+    if (date.year, date.month, date.day) in found:
         return 'day'
     # Approximate week references use the first day of the named week.
     weeks = {'first': 1, '1st': 1, 'second': 8, '2nd': 8, 'third': 15, '3rd': 15, 'fourth': 22, '4th': 22}
-    month = date.strftime('%B').casefold()
-    match = re.search(r'\b(' + '|'.join(weeks) + r')\s+week\s+(?:of\s+)?' + month + r'\s+' + str(date.year) + r'\b', quote.casefold())
+    match = re.search(r'\b(' + '|'.join(weeks) + r')\s+week\s+(?:of\s+)?' + date.strftime('%B').casefold() + r',?\s+' + str(date.year), text.casefold())
     if match and date.day == weeks[match[1]]:
         return 'week_start'
+    if (None, date.month, date.day) in found:
+        return 'day_without_year'
+    if (date.year, date.month, None) in found:
+        return 'month'
     return None
 
 
-def supported(name, value, quote):
-    """Reject detectable contradictions; a grounded excerpt alone is not semantic proof."""
-    text = canonical(quote)
-    if name in ('amount_min', 'amount_max', 'age_min', 'age_max'):
-        lower = bool(re.search(r'\bminimum\b|at least|not less than|>=', text))
-        upper = bool(re.search(r'\bmaximum\b|up to|upto|not exceed|not more than|<=', text))
-        if lower and not upper and name.endswith('_max'):
-            return 'lower bound does not establish an upper bound'
-        if upper and not lower and name.endswith('_min'):
-            return 'upper bound does not establish a lower bound'
-    if name in ('amount_min', 'amount_max') and (interval := re.search(r'\b(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)\b', text)):
-        bound = Decimal(interval[1 if name.endswith('_min') else 2])
-        if Decimal(str(value)) != bound:
-            return 'amount does not match the corresponding range bound'
+def numbers(text):
+    """Numbers in the text, also read with European thousands separators (1.500 €) and table units ("in lakhs")."""
+    found = {Decimal(n.replace('.', '')) for n in re.findall(r'\b\d{1,3}(?:\.\d{3})+\b', text)}
+    text = canonical(text)
+    found |= {Decimal(m[0]) for m in re.finditer(r'\b\d+(?:\.\d+)?\b', text) if not text.startswith(' %', m.end())}
+    for unit in set(re.findall(r'\bin (lakh|crore|thousand|million)s?\b', text)):
+        found |= {n * SCALES[unit] for n in found}
+    return found
+
+
+def present(name, value, text):
+    """Whether the value is written in the text. Fields without a checkable form are always present."""
     if name in ('amount_min', 'amount_max', 'application_fee'):
-        numbers = {Decimal(m[0]) for m in re.finditer(r'\b\d+(?:\.\d+)?\b', text) if not re.match(r'\s*%', text[m.end():])}
-        if Decimal(str(value)) not in numbers:
-            if value == 0 and re.search(r'free|no fee|nil', text):
-                return ''
-            return 'amount is not stated in the evidence (including lakh/crore units)'
-        if name != 'application_fee' and re.search(r'\b(?:corpus|outlay|overhead limit|equipment cost|travel allowance|fellowship fee)\b', text):
-            return 'evidence may describe a budget or cost head rather than a single award'
-    elif name in ('age_min', 'age_max', 'max_years_since_phd', 'duration_months'):
-        numbers = {Decimal(m[0]) for m in re.finditer(r'\b\d+\b', text)}
-        if name == 'duration_months':
-            months = {Decimal(n) * (12 if unit.startswith(('year', 'yr')) else 1)
-                      for n, unit in re.findall(r'\b(\d+)\s*(years?|yrs?|months?)\b', text)}
-            if Decimal(value) not in months:
-                return 'duration is not explicitly supported in months or years'
-        elif name in ('age_min', 'age_max') and (bound := re.search(
-                (r'(?:under|below|less than|not attained(?: the age of)?)' if name == 'age_max' else r'(?:over|above|older than)')
-                + r'\s+(\d+)(?:\s+\1)?(?:\s+years?|$)', text)):
-            expected = int(bound[1]) + (-1 if name == 'age_max' else 1)
-            if value != expected:
-                return f'exclusive age bound implies {expected} completed years'
-        elif Decimal(value) not in numbers or not re.search(r'age|years?|yrs?|ph\s*d|doctorat', text):
-            return 'numeric eligibility constraint is not supported'
-    elif name in ('starts_at', 'ends_at'):
-        if not date_precision(value, quote):
-            return 'extracted date is not supported by the stated date or week'
-    elif name == 'currency':
-        pattern = CURRENCIES.get(value, rf'\b{value}\b')
-        if not re.search(pattern, quote, re.I):
-            indian_unit = re.search(r'\b(?:lakhs?|lacs?|crores?|cr)\b', quote, re.I)
-            foreign = re.search(r'[$€£]|\b(?:USD|EUR|GBP|AUD|CAD|SGD|dollars?|euros?|pounds?)\b', quote, re.I)
-            if value != 'INR' or not indian_unit or foreign:
-                return 'currency is not supported by an explicit currency or unambiguous Indian amount unit'
-    elif name in ('applicant_countries', 'work_countries'):
-        from .countries import COUNTRIES
-        countries = dict(COUNTRIES)
-        aliases = {'IN': r'india|indian', 'US': r'united states|usa|u\s*s\s*a|american',
-                   'GB': r'united kingdom|british|uk', 'DE': r'german', 'FR': r'france|french',
-                   'LA': r'lao|laos', 'VN': r'viet\s*nam|vietnam', 'BN': r'brunei'}
-        if any(not re.search(aliases.get(code, re.escape(canonical(countries[code]))), text) for code in value):
-            return 'not every country is supported by the evidence'
-    elif name == 'requires_endorsement':
-        if not re.search(r'endors|forward|recommend|head of|institution.*approv', text):
-            return 'endorsement requirement is not explicit'
-        negative = bool(re.search(r'\bno\b|\bnot\b|without|optional', text))
-        if value == negative:
-            return 'endorsement polarity contradicts or is not established by evidence'
-    elif name in SIGNALS:
-        for item in value if isinstance(value, list) else [value]:
-            pattern = SIGNALS[name][item]
-            if not re.search(pattern, text):
-                return f'evidence does not support {item}'
-            if name == 'covered_costs' and re.search(r'(?:no|not|excluding|except|without)\s+(?:\w+\s+){0,3}(?:' + pattern + r')|(?:' + pattern + r')\s+(?:\w+\s+){0,3}(?:not covered|not reimbursed|not permitted)', text):
-                return f'evidence excludes {item}'
+        # "Less than ₹8 crore" can be extracted as 79999999.
+        return bool({Decimal(str(value)), Decimal(str(value)) + 1} & numbers(text)) or (value == 0 and bool(re.search(r'free|no fee|nil|no charge', text, re.I)))
+    if name in ('age_min', 'age_max', 'max_years_since_phd'):
+        return bool({Decimal(value), Decimal(value) + 1, Decimal(value) - 1} & numbers(text))  # Exclusive bounds.
+    if name == 'duration_months':
+        stated = re.findall(r'\b(\d+(?:\.\d+)?)\s*(years?|yrs?|months?)\b', canonical(text))
+        return Decimal(value) in ({Decimal(n) * (1 if unit.startswith('month') else 12) for n, unit in stated} if stated else numbers(text))
+    if name in ('starts_at', 'ends_at'):
+        return bool(date_precision(value, text))
+    if name == 'currency':
+        return bool(re.search(CURRENCIES.get(value, rf'\b{value}(?![a-z])'), text, re.I))
+    return True
+
+
+def contradicts(name, value, quote):
+    """Explicit contradictions in the quote itself."""
+    text = canonical(quote)
+    if name in ('amount_min', 'amount_max'):
+        lower = re.search(r'\bminimum\b|at least|not less than|>=', text)
+        upper = re.search(r'\bmaximum\b|up to|upto|not exceed|not more than|<=', text)
+        if name == 'amount_max' and lower and not upper:
+            return 'the quote states a lower bound, not a maximum'
+        if name == 'amount_min' and upper and not lower:
+            return 'the quote states an upper bound, not a minimum'
+    if name == 'currency':
+        others = [code for code, pattern in CURRENCIES.items() if code != value and re.search(pattern, quote, re.I)]
+        if others and not present(name, value, quote) and not (value in DOLLARS and set(others) <= DOLLARS):
+            return f'the quote states {others[0]}'
+    if name == 'requires_endorsement':
+        negated = re.search(r'not required|not necessary|not needed|optional|no need|need not|not mandatory', text)
+        required = re.search(r'\bmust\b|(?<!not )(?<!need )(?:required|mandatory|necessary|compulsory)|will not be (?:considered|accepted|entertained|reviewed|taken up|processed)|'
+                             r'(?:liable to be|will be) rejected', text)
+        required = required and re.search(r'endors|forward|recommend|head of|competent authority', text)
+        if value and negated and not required:
+            return 'the quote says endorsement is not required'
+        if value is False and required and not negated:
+            return 'the quote says endorsement is required'
     return ''
 
 
-def check(data, documents, geography=None):
+def excluded(cost, quote):
+    pattern = COSTS.get(cost, re.escape(cost))
+    return re.search(rf'(?:no|not|excluding|except|without)\s+(?:\w+\s+){{0,3}}(?:{pattern})|'
+                     rf'(?:{pattern})\w*\s+(?:\w+\s+){{0,3}}(?:not covered|not reimbursed|not permitted|not allowed)', canonical(quote))
+
+
+def check(data, documents):
     from . import llm
+    everything = '\n\n'.join(doc.text for doc in documents)
     fields, evidence, notes = dict(data), {}, []
     for name in llm.QUOTED:
         value, quote = data[name]['value'], data[name]['quote'].strip()
         record = {'value': value, 'quote': quote, 'status': 'unspecified'}
         if value is not None and value != []:
-            match = locate(quote, documents) or recover(name, value, quote, documents)
-            supporting_text = match['source_excerpt'] if match and match['method'] == 'recovered_context' else quote
-            reason = supported(name, value, supporting_text) if match else 'evidence excerpt not found in a single source page'
+            match = (locate(quote, documents) or recover(name, value, quote, documents)) if quote else None
             record.update(match or {})
-            if (match and reason and name in ('applicant_countries', 'work_countries') and geography
-                    and value == [geography['country']] and re.search(r'\bstates?\b|tamil nadu|kerala|karnataka|gujarat', canonical(quote))):
-                reason = ''
-                record['inference'] = 'Local state reference in ' + geography['name'] + ' (' + geography['country'] + ')'
-
-            record.update(status='rejected' if reason else 'inferred' if 'inference' in record else 'supported', reason=reason)
-            if not reason and name == 'currency' and value == 'INR' and not re.search(CURRENCIES['INR'], quote, re.I):
-                record.update(status='inferred', inference='INR from an Indian amount unit without a conflicting currency')
+            excerpt = match['source_excerpt'] if match else quote
+            reason = contradicts(name, value, excerpt)
+            if name == 'covered_costs':
+                kept = [cost for cost in value if not excluded(cost, excerpt)]
+                if kept != value:
+                    notes.append(f'evidence excludes covered_costs {sorted(set(value) - set(kept))!r}')
+                    value = kept
+            page = next((text for doc, number, text in pages(documents)
+                         if match and doc.pk == match['document'] and number == match['page']), '')
+            scope = next((scope for scope, text in (('quote', excerpt if match else ''), ('page', page), ('documents', everything))
+                          if present(name, value, text)), None)
+            if not reason and scope is None:
+                reason = 'value not found in any source document'
+            record.update(status='rejected' if reason else 'supported' if scope == 'quote' else 'inferred', reason=reason)
+            if record['status'] == 'inferred':
+                record['inference'] = f'value found in the {scope}' + ('' if match else '; quote not found verbatim')
             if not reason and name in ('starts_at', 'ends_at'):
-                record['precision'] = date_precision(value, supporting_text)
-                if record['precision'] == 'week_start':
-                    record['status'] = 'inferred'
-            if match and reason and isinstance(value, list) and name not in CRITICAL:
-                accepted = [item for item in value if not supported(name, [item], supporting_text)]
-                if accepted:
-                    record.update(status='partial', accepted=accepted)
-                    notes.append(f'evidence partially supports {name}: {accepted!r}')
-                    fields[name], evidence[name] = accepted, record
-                    continue
+                record['precision'] = date_precision(value, {'quote': excerpt, 'page': page}.get(scope, everything))
+                if record['precision'] != 'day':
+                    record.update(status='inferred', inference=record.get('inference', f"approximate date ({record['precision']})"))
             if reason:
                 notes.append(f'evidence rejected {name}={value!r}: {reason}')
                 value = [] if isinstance(value, list) else None
         fields[name], evidence[name] = value, record
+    if fields['currency'] is None and any(fields[name] is not None for name in ('amount_min', 'amount_max', 'application_fee')):
+        # Use the only currency the sources mention; a bare $ cannot tell which dollar.
+        mentioned = {code if code not in DOLLARS else '$' for code, pattern in CURRENCIES.items() if re.search(pattern, everything, re.I)}
+        if len(mentioned) == 1 and '$' not in mentioned:
+            fields['currency'] = mentioned.pop()
+            evidence['currency'].update(value=fields['currency'], status='inferred', inference='the only currency in the source documents')
     return fields, evidence, notes

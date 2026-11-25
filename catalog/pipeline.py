@@ -7,7 +7,10 @@ from django.utils import timezone
 
 from . import choices as c, evidence as evidence_check
 from .adapters import ADAPTERS
+from .countries import COUNTRIES
 from .models import Category, Extraction, Job, Organization, Scheme
+
+CODES = {code for code, _ in COUNTRIES}
 
 
 class WithdrawnCall(ValueError):
@@ -23,19 +26,21 @@ def ensure_organization(key):
     return organization
 
 
-def verify(data, documents, organization=None):
-    geography = ({'country': organization.country, 'name': organization.name}
-                 if organization and organization.type == c.OrganizationType.SUBNATIONAL_GOVT else None)
-    fields, evidence, notes = evidence_check.check(data, documents, geography)
+def verify(data, documents):
+    fields, evidence, notes = evidence_check.check(data, documents)
     for rule, countries in [('applicant_rule', 'applicant_countries'), ('work_rule', 'work_countries')]:
-        if (fields[rule] == c.CountryRule.ANY) != (not fields[countries]):
-            if evidence[countries]['status'] != 'rejected':
-                evidence[countries].update(status='rejected', reason='country rule and countries disagree')
-            notes.append(f'evidence rejected {countries}: country rule and countries disagree')
+        fields[countries] = list(dict.fromkeys(code.strip().upper() for code in fields[countries] if code.strip().upper() in CODES))
+        if not fields[countries]:
+            fields[rule] = c.CountryRule.ANY
+        elif fields[rule] == c.CountryRule.ANY:
+            fields[countries] = []
+    if (fields['amount_min'] is not None or fields['amount_max'] is not None) and not fields['amount_period']:
+        fields['amount_period'] = c.AmountPeriod.TOTAL
+        notes.append('amount period not stated; assuming total')
     for name in ('amount_min', 'amount_max', 'application_fee'):
-        if fields[name] is not None and (not fields['currency'] or (name != 'application_fee' and not fields['amount_period'])):
-            evidence[name].update(status='rejected', reason='missing supported currency or amount period')
-            notes.append(f'evidence rejected {name}: missing supported currency or amount period')
+        if fields[name] is not None and not fields['currency']:
+            evidence[name].update(status='rejected', reason='no currency in the sources')
+            notes.append(f'evidence rejected {name}: no currency in the sources')
             fields[name] = None
     return fields, evidence, notes
 
