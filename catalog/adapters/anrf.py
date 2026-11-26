@@ -39,7 +39,7 @@ PROGRAMMES = {
 class ANRF(Adapter):
     base_url = BASE
     organization = {
-        'name': 'Anusandhan National Research Foundation',
+        'name': 'Anusandhan National Research Foundation (ANRF)',
         'slug': 'anrf',
         'aliases': ['ANRF', 'SERB', 'Science and Engineering Research Board'],
         'type': 'national_govt',
