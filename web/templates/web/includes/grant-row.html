@@ -1,19 +1,18 @@
 {% load web %}<li>
   <article class="grant-row">
-    <div class="grant-main">
+    <div>
       <h3><a class="unstyled" href="{% url 'grant' scheme.slug %}">{{ scheme.name }}</a></h3>
-      <div class="grant-meta">{% if not hide_institution %}{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}">{{ scheme.organization.name }}</a> · {% endif %}{{ scheme.get_grant_type_display }}</div>
+      <div class="grant-meta hstack gap-2">
+        {% if not hide_institution %}<span>{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}">{{ scheme.organization.name }}</a></span>{% endif %}
+        <span>{% if not hide_institution %}<span aria-hidden="true">· </span>{% endif %}{{ scheme.get_grant_type_display }}</span>
+        {% with who=scheme.career_stages|stages %}{% if who %}<span><span aria-hidden="true">· </span>{{ who }}</span>{% endif %}{% endwith %}
+        {% for label in scheme.restricted_to|label_list:"RestrictedTo" %}<span class="badge" data-variant="secondary">{{ label }}</span>{% endfor %}
+      </div>
       {% if scheme.excerpt %}<p class="grant-excerpt">{{ scheme.excerpt }}</p>{% endif %}
     </div>
-    <dl class="grant-facts">
-      <div>
-        <dt>Deadline</dt>
-        <dd class="deadline">{% include 'web/includes/deadline.html' %}</dd>
-      </div>
-      <div>
-        <dt>Funding</dt>
-        <dd>{{ scheme|amount|default:"Not stated" }}</dd>
-      </div>
-    </dl>
+    <div class="grant-when vstack gap-1">
+      {% include 'web/includes/deadline.html' %}
+      {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
+    </div>
   </article>
 </li>

@@ -113,12 +113,34 @@ def days_until(dt):
 
 
 @register.filter
+def label_list(values, enum_name):
+    """['postdoc', 'senior'], 'CareerStage' → ['Postdoc', 'Senior']."""
+    names = dict(getattr(c, enum_name).choices)
+    return [str(names.get(v, v)) for v in values or []]
+
+
+@register.filter
 def labels(values, enum_name):
     """['postdoc', 'senior'], 'CareerStage' → 'Postdoc, Senior'."""
-    names = dict(getattr(c, enum_name).choices)
     if 'any' in (values or []):
         return 'Any'
-    return ', '.join(str(names.get(v, v)) for v in values or [])
+    return ', '.join(label_list(values, enum_name))
+
+
+STAGE_ORDER = [v for v in c.CareerStage.values if v != c.CareerStage.ANY]
+
+
+@register.filter
+def stages(values):
+    """Career stages in plain words: a contiguous run of three or more collapses to "Postdoc to Senior".
+    Empty when open to any stage."""
+    picked = sorted({STAGE_ORDER.index(v) for v in values or [] if v in STAGE_ORDER})
+    if not picked or 'any' in (values or []) or len(picked) == len(STAGE_ORDER):
+        return ''
+    names = [str(c.CareerStage(STAGE_ORDER[i]).label) for i in picked]
+    if len(picked) >= 3 and picked[-1] - picked[0] == len(picked) - 1:
+        return f'{names[0]} to {names[-1].lower()}'
+    return ', '.join(names[:1] + [n.lower() for n in names[1:]])
 
 
 @register.filter

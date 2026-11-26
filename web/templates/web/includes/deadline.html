@@ -1,10 +1,12 @@
-{% load web %}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
-  <span class="date">Opens {{ s.starts_at|date:"j M Y" }}</span>{% if s.ends_at %}<small class="text-light">Closes {{ s.ends_at|date:"j M Y" }}</small>{% endif %}
+{% load web %}{# Self-describing deadline lines for a vertical stack: how long is left and "Closes 30 Nov 2026". #}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
+  <span><span class="text-light">Opens</span> <time datetime="{{ s.starts_at|date:'c' }}">{{ s.starts_at|date:"j M Y" }}</time></span>
+  {% if s.ends_at %}<small class="text-light">Closes {{ s.ends_at|date:"j M Y" }}</small>{% endif %}
 {% elif status == 'closed' %}
-  <span class="date text-light">Closed {{ s.ends_at|date:"j M Y" }}</span>
+  <span class="text-light">Closed <time datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time></span>
 {% elif s.ends_at %}{% with days=s.ends_at|days_until %}
-  <time class="date" datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time>
-  {% if days == 0 %}<span class="badge" data-variant="danger">Closes today</span>{% elif days <= 7 %}<span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span>{% else %}<small class="text-light">{{ days }} days left</small>{% endif %}
+  {% if days == 0 %}<span><span class="badge" data-variant="danger">Closes today</span></span>{% elif days <= 7 %}<span><span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span></span>{% else %}<small class="text-light">{{ days }} days left</small>{% endif %}
+  <span><span class="text-light">Closes</span> <time datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time></span>
 {% endwith %}{% else %}
-  <span class="date">Rolling</span><small class="text-light">No fixed deadline</small>
+  <span>Rolling</span>
+  <small class="text-light">No fixed deadline</small>
 {% endif %}{% endwith %}
