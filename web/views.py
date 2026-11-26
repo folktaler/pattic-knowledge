@@ -250,12 +250,15 @@ ORG_SORTS = [('open', 'Most current grants'), ('name', 'Name')]
 def institutions(request):
     query = request.GET.get('q', '').strip()
     selected_types, region = request.GET.getlist('type'), request.GET.get('region', '')
+    country = request.GET.get('country', '').upper()
     sort = request.GET.get('sort', 'open')
     sort = sort if sort in dict(ORG_SORTS) else 'open'
 
     orgs = Organization.objects.filter(live=True)
     if query:
         orgs = orgs.filter(Q(name__icontains=query) | Q(pk__in=search_pks(query, Organization)))
+    if country:
+        orgs = orgs.filter(country=country)
     regioned = {'india': orgs.filter(country='IN'), 'intl': orgs.exclude(country='IN')}.get(region, orgs)
     type_counts = Counter(regioned.values_list('type', flat=True))
     typed = orgs.filter(type__in=selected_types) if selected_types else orgs
@@ -272,13 +275,13 @@ def institutions(request):
 
     return render(request, 'web/institutions.html', {
         'results': Paginator(results, 60).get_page(request.GET.get('page')),
-        'query': query, 'sort': sort, 'sorts': ORG_SORTS, 'region': region,
+        'query': query, 'sort': sort, 'sorts': ORG_SORTS, 'region': region, 'country': country,
         'regions': [('', 'Anywhere', region_counts['']), ('india', 'India', region_counts['india']),
                     ('intl', 'International', region_counts['intl'])],
         'types': [{'value': v, 'label': label, 'count': type_counts.get(v, 0)}
                   for v, label in c.OrganizationType.choices if type_counts.get(v) or v in selected_types],
         'selected_types': selected_types,
-        'filtered': query or selected_types or region,
+        'filtered': query or selected_types or region or country,
     })
 
 

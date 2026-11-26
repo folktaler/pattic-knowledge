@@ -22,6 +22,7 @@
           </fieldset>
         </div>
         <input type="hidden" name="sort" value="{% if sort != 'open' %}{{ sort }}{% endif %}">
+        {% if country %}<input type="hidden" name="country" value="{{ country }}">{% endif %}
 
         <details open>
           <summary>Based in</summary>
@@ -60,7 +61,7 @@
 
     <section class="col-9" aria-label="Institutions">
       <header class="hstack justify-between results-heading">
-        <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}</p>
+        <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% if country %} in {{ country|country }} <a href="{% querystring country=None page=None %}" aria-label="Remove country filter">×</a>{% endif %}</p>
         <form method="get" class="hstack gap-2">
           {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
             <input type="hidden" name="{{ key }}" value="{{ value }}">
@@ -85,9 +86,9 @@
               {% for org in results %}
                 <tr>
                   <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'institution' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
-                  <td>{{ org.get_type_display }}</td>
-                  <td>{{ org.country|country|default:"International" }}</td>
-                  <td class="num">{{ org.active|intcomma }}</td>
+                  <td><a href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
+                  <td>{% if org.country %}<a href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
+                  <td class="num"><a href="{% url 'institution' org.slug %}">{{ org.active|intcomma }}</a></td>
                   <td class="num text-light">{{ org.total|intcomma }}</td>
                 </tr>
               {% endfor %}
