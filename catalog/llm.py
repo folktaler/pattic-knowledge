@@ -22,7 +22,7 @@ The text may be noisy (menus, FAQs, forms). Use only what it states about this c
 - Never derive values: no stipend × duration, no age from "years since PhD", no currency conversion.
 - For every fact you extract, add one {field, quote} to quotes: a short excerpt copied verbatim from the text that supports it.
 - Description, eligibility and application instructions are Markdown in your own words: paragraphs separated by a blank line, list items starting with "- ", descriptive links as [label](source URL), no HTML. The excerpt is plain text. Never comment on the source text or what it lacks.
-- Application instructions are an actionable checklist in submission order. Be concise by removing filler, never by omitting required steps, named documents, limits or links. Include the exact source URLs beside the relevant portal, template, form or guidance name as descriptive Markdown links. Use only supplied URLs and source-stated requirements; never invent steps or links.'''
+- Application instructions are a brief, consolidated checklist an applicant can follow at a glance, not a transcript of the form. Use only supplied URLs and source-stated requirements; never invent steps or links.'''
 
 
 # Flat values with no unions keep the schema small enough for every provider's constrained decoding:
@@ -66,17 +66,15 @@ FIELDS = {
     'eligibility_description': text('Who can apply: every condition, limit and relaxation, as terse "- " bullets of '
                                     'a few words each. No filler, no repetition.'),
     'application_instructions': text(
-        'A self-contained application checklist: terse, specific "- " bullets in submission order, one action per bullet. '
-        'Include registration/login and the submission portal URL; exact scheme/menu selection if stated; '
-        'profile details; named online fields and their character/word/item limits; every required document '
-        'and its direct template/download URL; file formats, sizes and page limits; signatures, institutional '
-        'endorsement/forwarding, fees, submission stages and final submission actions, wherever stated. '
-        'Attach descriptive Markdown links using exact source URLs to the relevant named action or document, not a generic "see website" bullet. '
-        'Read application instructions, document lists and relevant FAQs together. Distinguish application '
-        'requirements from post-award duties: EXCLUDE progress reports, reimbursements, instalment releases, '
-        'utilization certificates and project closure. Preserve every actionable application detail; no arbitrary '
-        'word or bullet limit. Do not invent steps, deadlines or URLs. If the source only links to detailed '
-        'instructions, include that precise link without guessing its contents.'),
+        'How to apply, as a short checklist of "- " bullets in submission order, typically 3 to 6. '
+        'Each bullet is one meaningful step (register, prepare, get endorsed, submit), written as a plain instruction. '
+        'Consolidate: summarise forms by what they cover (eg: "Fill in personal, academic and employment details"), '
+        'never list individual fields; name required documents together in one bullet. '
+        'Keep only details that would trip up an applicant: page/word limits, formats, signatures, '
+        'institutional forwarding, fees, hard-copy submission. '
+        'Link the portal and any templates or guidelines with descriptive Markdown links using exact source URLs. '
+        'Exclude anything after submission (selection, award, reporting) and the obvious (eg: "click submit"). '
+        'Never invent steps or links; if the source only points elsewhere, link there.'),
     'grant_type': enum(c.GrantType.choices),
     'tags': rule('Up to 8 short lowercase themes, eg: artificial intelligence, quantum, climate, renewable energy, '
                  'medical devices. Prefer the existing tags listed in the input.', array({'type': 'string'})),
