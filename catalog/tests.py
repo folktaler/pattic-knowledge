@@ -176,18 +176,24 @@ class PublicationTests(TestCase):
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 2)
+            # LLM-only maintenance bypasses an otherwise reusable extraction.
+            request.side_effect = lambda *args: (deepcopy(data), {})
+            adapter.job = Job.objects.create(adapter='anrf', llm_only=True)
+            with patch.object(adapter, 'calls', return_value=[self.call]):
+                self.assertEqual(adapter.run().status, 'success')
+            self.assertEqual(request.call_count, 3)
             self.settings.adapter_prompts = {'anrf': {'prompt': 'Extra', 'override': False}}
             request.side_effect = lambda *args: (deepcopy(data), {})
             adapter.job = Job.objects.create(adapter='anrf')
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
-            self.assertEqual(request.call_count, 3)
+            self.assertEqual(request.call_count, 4)
             self.assertEqual(request.call_args.args[3], 'test\n\nExtra')
             self.settings.adapter_prompts['anrf']['override'] = True
             adapter.job = Job.objects.create(adapter='anrf')
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
-            self.assertEqual(request.call_count, 4)
+            self.assertEqual(request.call_count, 5)
             self.assertEqual(request.call_args.args[3], 'Extra')
 
 

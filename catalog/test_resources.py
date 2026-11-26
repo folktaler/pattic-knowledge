@@ -192,8 +192,9 @@ class ResourceCacheTests(TestCase):
         data = {'extras': {'Data': [{'Title': 'Fellowship', 'All_Content_Information': [
             {'Content_Title': 'ECF', 'Content_Body': '<p>Grant rules</p>'}]}]}}
         with patch('urllib.request.urlopen', side_effect=lambda request, **kw: response(json.dumps(data).encode(), {'Content-Type': 'application/json'}, IndiaAllianceAdapter.api)) as request:
-            for _ in range(2):
+            for llm_only in (False, False, True):
                 adapter = self.adapter(IndiaAllianceAdapter)
+                adapter.job.llm_only = llm_only
                 call, = adapter.calls()
                 document, = adapter.documents(call)
                 self.assertEqual(document.text, 'Grant rules')

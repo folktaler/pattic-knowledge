@@ -2,11 +2,12 @@
 from contextlib import contextmanager
 
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from . import choices as c
 from .adapters import ADAPTERS
-from .models import Job, PipelineSettings
+from .models import Extraction, FetchedDocument, Job, PipelineSettings, SourceResource
 
 QUEUE_LOCK = 743810
 RUN_LOCK = 743811
@@ -20,7 +21,7 @@ def queue_lock():
         yield
 
 
-def enqueue(adapter, retry_of=None):
+def enqueue(adapter, retry_of=None, *, llm_only=False):
     with queue_lock():
         if adapter not in ADAPTERS or adapter not in PipelineSettings.load().adapters:
             raise ValueError('Enable this adapter in Settings → System before running it.')
@@ -29,8 +30,10 @@ def enqueue(adapter, retry_of=None):
         active = Job.objects.filter(adapter=adapter, status__in=[c.JobStatus.QUEUED, c.JobStatus.RUNNING]).first()
         if active:
             return active, False
-        job = Job.objects.create(adapter=adapter, status=c.JobStatus.QUEUED, retry_of=retry_of)
-        job.write(f'Queued retry of job #{retry_of.pk}.' if retry_of else 'Queued scrape.')
+        job = Job.objects.create(adapter=adapter, status=c.JobStatus.QUEUED, retry_of=retry_of,
+                                 llm_only=retry_of.llm_only if retry_of else llm_only)
+        job.write(f'Queued retry of job #{retry_of.pk}.' if retry_of else
+                  'Queued LLM-only run from cached sources.' if job.llm_only else 'Queued scrape.')
         return job, True
 
 
@@ -79,3 +82,35 @@ def execute_next(job_id=None):
     finally:
         with connection.cursor() as cursor:
             cursor.execute('SELECT pg_advisory_unlock(%s)', [RUN_LOCK])
+
+
+def retry_failed():
+    """Retry each enabled adapter's latest failed run, preserving its pipeline mode."""
+    with queue_lock():
+        enabled = set(PipelineSettings.load().adapters) & ADAPTERS.keys()
+        latest = Job.objects.filter(adapter__in=enabled).order_by('adapter', '-started_at', '-pk').distinct('adapter')
+        return sum(enqueue(job.adapter, retry_of=job)[1] for job in latest
+                   if job.status in (c.JobStatus.FAILED, c.JobStatus.PARTIAL))
+
+
+def clear_history(cutoff):
+    """Keep current publication evidence; serialize deletion against the worker and queue."""
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT pg_try_advisory_xact_lock(%s)', [RUN_LOCK])
+            if not cursor.fetchone()[0]:
+                raise ValueError('A pipeline is running. Try cleanup again once it has finished.')
+        with queue_lock():
+            current = (Extraction.objects.filter(status=c.ExtractionStatus.APPLIED, scheme__isnull=False)
+                       .order_by('scheme_id', '-created_at', '-pk').distinct('scheme_id').values('pk'))
+            old = Extraction.objects.filter(created_at__lt=cutoff).exclude(pk__in=current)
+            counts = {'extractions': old.delete()[1].get('catalog.Extraction', 0)}
+            counts['documents'] = FetchedDocument.objects.filter(
+                fetched_at__lt=cutoff, extractions__isnull=True).delete()[1].get('catalog.FetchedDocument', 0)
+            counts['cached responses'] = SourceResource.objects.filter(
+                checked_at__lt=cutoff).delete()[1].get('catalog.SourceResource', 0)
+            counts['jobs'] = Job.objects.filter(status__in=[c.JobStatus.SUCCESS, c.JobStatus.FAILED,
+                                                            c.JobStatus.PARTIAL, c.JobStatus.CANCELLED]).filter(
+                Q(finished_at__lt=cutoff) | Q(finished_at__isnull=True, started_at__lt=cutoff)
+            ).delete()[1].get('catalog.Job', 0)
+            return counts

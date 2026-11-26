@@ -127,7 +127,7 @@ def prepare(adapter, call, version):
     if not docs or not any(doc.text.strip() for doc in docs):
         raise ValueError('Call has no document text.')
     facts = call.facts
-    if (last and last.prompt_version == version
+    if (not adapter.llm_only and last and last.prompt_version == version
             and sorted(d.text for d in docs) == sorted(last.documents.values_list('text', flat=True))
             and all(last.output.get(name) == value for name, value in facts.items())):
         return docs, ({name: value for name, value in last.output.items() if name not in facts}, last.evidence)

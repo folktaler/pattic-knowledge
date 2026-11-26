@@ -20,6 +20,7 @@ from . import choices as c
 from .countries import COUNTRIES
 from .fields import ChoiceArrayField, EncryptedField, LinesArrayField
 from .llm import DEFAULT_PROMPT, PROVIDERS
+from .maintenance import MaintenancePanel
 
 validate_slug = RegexValidator(r'^[a-z0-9]+(?:-[a-z0-9]+)*\Z',
                                'Use lowercase Latin letters, digits and single hyphens, eg: anrf-arg-2026.')
@@ -428,6 +429,8 @@ class PipelineSettings(BaseGenericSetting):
                              FieldPanel(f'{key}_override')], heading=name)
             for key, name in adapter_choices()
         ], heading='Adapters'),
+        ObjectList([MaintenancePanel(template='catalog/maintenance.html')],
+                   heading='Maintenance'),
     ])
 
     class Meta:
@@ -450,6 +453,8 @@ class PipelineSettings(BaseGenericSetting):
 class Job(models.Model):
     """One run of an adapter by `manage.py scrape`."""
     adapter = models.CharField(max_length=50, choices=adapter_choices)
+    llm_only = models.BooleanField('LLM only', default=False,
+                                   help_text='Re-extract from cached sources without remote fetching.')
     organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.SET_NULL,
                                      related_name='jobs')
     status = models.CharField(max_length=16, choices=c.JobStatus.choices, default=c.JobStatus.RUNNING)

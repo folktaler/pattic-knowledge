@@ -67,13 +67,16 @@ class JobActionsColumn(Column):
 
 @hooks.register('register_permissions')
 def job_permissions():
-    return Permission.objects.filter(content_type__app_label='catalog', codename='retry_job')
+    return Permission.objects.filter(content_type__app_label='catalog', codename__in=['retry_job', 'delete_job'])
 
 
 @hooks.register('register_admin_urls')
 def job_urls():
     from . import job_views
-    return [path('pipeline/jobs/<int:pk>/retry/', job_views.retry, name='catalog_job_retry'),
+    return [path('pipeline/maintenance/retry-failed/', job_views.retry_failed, name='catalog_retry_failed'),
+            path('pipeline/maintenance/clear-history/', job_views.clear_history, name='catalog_clear_history'),
+            path('pipeline/maintenance/', job_views.maintenance, name='catalog_maintenance'),
+            path('pipeline/jobs/<int:pk>/retry/', job_views.retry, name='catalog_job_retry'),
             path('pipeline/jobs/<int:pk>/cancel/', job_views.cancel, name='catalog_job_cancel')]
 
 
@@ -82,9 +85,9 @@ class JobViewSet(SnippetViewSet):
     model = Job
     icon = 'history'
     inspect_view_enabled = True
-    list_display = ['id', '__str__', 'organization', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
+    list_display = ['id', '__str__', 'organization', 'llm_only', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
                     'finished_at', 'retry_of', JobActionsColumn('actions', label='Actions', accessor=lambda job: '')]
-    list_filter = ['adapter', 'status']
+    list_filter = ['adapter', 'status', 'llm_only']
     list_select_related = ['organization', 'retry_of']
 
 

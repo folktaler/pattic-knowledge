@@ -57,6 +57,10 @@ class Adapter(ABC):
         self._blocked_hosts = {}
         self._browser_hosts = set()
 
+    @property
+    def llm_only(self):
+        return bool(self.job and self.job.llm_only)
+
     @abstractmethod
     def calls(self):
         """Yield Calls with stable, source-prefixed slugs (one per round)."""
@@ -97,6 +101,12 @@ class Adapter(ABC):
         # --discover remains database-free. Normal jobs share a persistent response cache.
         from ..models import SourceResource
         cached = SourceResource.objects.filter(pk=key).first() if self.job else None
+        if self.llm_only:
+            if cached is None:
+                raise ValueError(f'No cached response for {url}; run the full pipeline first.')
+            result = bytes(cached.body), CaseInsensitiveMapping(cached.headers), cached.final_url
+            self._responses[key] = result
+            return result
         saved_headers = Message()
         if cached:
             for name, value in cached.headers.items():
@@ -187,6 +197,13 @@ class Adapter(ABC):
         if url in self._documents:
             return self._documents[url]
         from ..models import FetchedDocument
+
+        if self.llm_only:
+            doc = FetchedDocument.objects.filter(url=url).first()
+            if doc is None:
+                raise ValueError(f'No cached document for {url}; run the full pipeline first.')
+            self._documents[url] = doc
+            return doc
 
         job = self.job
         started = time.monotonic()

@@ -1,0 +1,53 @@
+{% load wagtailadmin_tags %}
+{% if can_retry_jobs %}
+<h2>Adapters</h2>
+<p>Select enabled adapters below. Save any settings changes before running maintenance.</p>
+<div style="height: 18rem; overflow-y: auto;" aria-label="Adapters">
+  {{ maintenance_form.adapters }}
+</div>
+<p>Full runs fetch sources and reuse unchanged extractions. LLM-only runs use cached sources and documents, and always re-run extraction. Missing cached data is reported in the job log.</p>
+{% dialog_toggle dialog_id='maintenance-full' text='Re-run pipeline' classname='button' %}
+{% dialog_toggle dialog_id='maintenance-llm' text='Re-run LLM pipeline' classname='button button-secondary' %}
+<p><a href="{% url 'wagtailsnippets_catalog_job:list' %}">View jobs, logs, retries and cancellation</a></p>
+<template data-controller="w-teleport">
+  <form id="maintenance-jobs" method="post" action="{% url 'catalog_maintenance' %}">{% csrf_token %}</form>
+</template>
+{% dialog id='maintenance-full' title='Re-run pipeline?' icon_name='warning' %}
+  <p>Queue a full pipeline run for each selected adapter? This fetches remote sources and may update published schemes. Existing queued or running jobs are kept.</p>
+  <button type="submit" form="maintenance-jobs" name="mode" value="full" class="button">Re-run pipeline</button>
+  <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+{% enddialog %}
+{% dialog id='maintenance-llm' title='Re-run LLM pipeline?' icon_name='warning' %}
+  <p>Queue fresh LLM extraction for each selected adapter using cached data? No source websites will be fetched. This makes LLM API requests and may update published schemes. Existing queued or running jobs are kept.</p>
+  <button type="submit" form="maintenance-jobs" name="mode" value="llm" class="button">Re-run LLM pipeline</button>
+  <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+{% enddialog %}
+
+<h2>Bulk retry failed jobs</h2>
+<p>Retry enabled adapters whose latest job failed or partially failed. Each retry preserves the original pipeline mode. Adapters with newer successful, queued, or running jobs are skipped.</p>
+{% dialog_toggle dialog_id='maintenance-retry' text='Bulk retry failed jobs' classname='button button-secondary' %}
+{% dialog id='maintenance-retry' title='Retry failed jobs?' icon_name='warning' %}
+  <p>Queue retries for the latest failed or partially failed job of every enabled adapter?</p>
+  <form method="post" action="{% url 'catalog_retry_failed' %}">
+    {% csrf_token %}
+    <button type="submit" class="button">Retry failed jobs</button>
+    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+  </form>
+{% enddialog %}
+
+{% endif %}
+{% if can_clear_history %}
+<h2>History cleanup</h2>
+{{ cleanup_form.media }}
+{% include 'wagtailadmin/shared/field.html' with field=cleanup_form.before %}
+<p>Deletes completed jobs and their logs, old extraction history, unused document text, and cached source responses before midnight on the selected date (site time). Current applied extractions and their evidence, schemes, editorial revisions, and queued jobs are retained. Cleanup is unavailable while a pipeline is running. Cleared caches require a full pipeline run before LLM-only reruns can use them again.</p>
+{% dialog_toggle dialog_id='maintenance-clear' text='Clear' classname='button serious' %}
+{% dialog id='maintenance-clear' title='Clear old pipeline history?' icon_name='warning' %}
+  <p>Permanently delete history and caches older than the selected date? This cannot be undone.</p>
+  <form id="maintenance-cleanup" method="post" action="{% url 'catalog_clear_history' %}">
+    {% csrf_token %}
+    <button type="submit" class="button serious">Clear</button>
+    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+  </form>
+{% enddialog %}
+{% endif %}
