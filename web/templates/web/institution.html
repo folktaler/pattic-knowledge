@@ -7,17 +7,17 @@
 {% block content %}
 <header class="stage">
   <div class="container">
-    {% url 'funders' as funders_url %}
-    {% include 'web/includes/breadcrumbs.html' with url=funders_url label='Funders' %}
-    <div class="funder-head">
+    {% url 'institutions' as institutions_url %}
+    {% include 'web/includes/breadcrumbs.html' with url=institutions_url label='Institutions' %}
+    <div class="institution-head">
       <h1>{{ organization.name }}</h1>
-      {% if organization.logo %}<img class="funder-logo" src="{{ organization.logo.file.url }}" alt="{{ organization.name }} logo">{% endif %}
+      {% if organization.logo %}<img class="institution-logo" src="{{ organization.logo.file.url }}" alt="{{ organization.name }} logo">{% endif %}
     </div>
     <dl class="hstack facts">
       <div><dt>Type</dt><dd>{{ organization.get_type_display }}</dd></div>
       <div><dt>Country</dt><dd>{{ organization.country|country|default:"International" }}</dd></div>
       {% if organization.parent and organization.parent.live %}
-        <div><dt>Part of</dt><dd>{% include 'web/includes/org-icon.html' with org=organization.parent %}<a href="{% url 'funder' organization.parent.slug %}">{{ organization.parent.name }}</a></dd></div>
+        <div><dt>Part of</dt><dd>{% include 'web/includes/org-icon.html' with org=organization.parent %}<a href="{% url 'institution' organization.parent.slug %}">{{ organization.parent.name }}</a></dd></div>
       {% endif %}
       {% if organization.url %}
         <div><dt>Website</dt><dd><a href="{{ organization.url }}" rel="noopener">{{ organization.url|cut:"https://"|cut:"http://"|cut:"www."|truncatechars:48 }}</a></dd></div>
@@ -26,7 +26,7 @@
     {% if organization.description %}<div class="prose">{{ organization.description|markdown }}</div>{% endif %}
     {% if children %}
       <p class="text-light">Includes:
-        {% for child in children %}{% include 'web/includes/org-icon.html' with org=child %}<a href="{% url 'funder' child.slug %}">{{ child.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+        {% for child in children %}{% include 'web/includes/org-icon.html' with org=child %}<a href="{% url 'institution' child.slug %}">{{ child.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
       </p>
     {% endif %}
   </div>
@@ -35,7 +35,7 @@
 <div class="container mt-8">
   <div class="row mb-8">
     {% include 'web/includes/grant-filters.html' %}
-    {% include 'web/includes/grant-results.html' with hide_funder=True %}
+    {% include 'web/includes/grant-results.html' with hide_institution=True %}
   </div>
 </div>
 {% endblock %}

@@ -89,7 +89,7 @@ Doc URLs:
 | 950 | `birac` / 226 (Waste to Energy) | "Department of Biotechnology ... New Delhi ... India" | `https://birac.nic.in/webcontent/1667211701_Guidelines_w2e.pdf`, `https://birac.nic.in/cfp_view.php?id=76&scheme_type=21` |
 | 583 | `dbt` / 427 (Rolling LoI) | "Quantum of support sought from DBT" | `https://dbt.gov.in/storage/media/WKbbTLFeepwa0BDj5ZGM9yBHK7JyAFPTxFQWBYE4.pdf` |
 
-Finding: the model assumed INR from the Indian funder, but no rupee, lakh or crore marker is anywhere in the text.
+Finding: the model assumed INR from the Indian institution, but no rupee, lakh or crore marker is anywhere in the text.
 This is harmless when no amount was extracted. Consider defaulting the currency to INR for Indian (`country='IN'`)
 organisations when the text has no currency at all.
 

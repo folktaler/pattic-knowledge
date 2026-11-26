@@ -106,7 +106,7 @@ adapter prompt instead. Changes to the effective prompt re-extract that adapter'
 ```python
 from .base import Adapter, Call
 
-class Funder(Adapter):
+class Institution(Adapter):
     base_url = 'https://example.org/'
     organization = {
         'name': 'Example Foundation', 'slug': 'example',

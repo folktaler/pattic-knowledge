@@ -6,7 +6,7 @@ urlpatterns = [
     path('', views.home, name='home'),
     path('grants/', views.grants, name='grants'),
     path('grants/<slug:slug>/', views.grant, name='grant'),
-    path('funders/', views.funders, name='funders'),
-    path('funders/<slug:slug>/', views.funder, name='funder'),
-    path('subjects/', views.subjects, name='subjects'),
+    path('institutions/', views.institutions, name='institutions'),
+    path('institutions/<slug:slug>/', views.institution, name='institution'),
+    path('fields/', views.fields, name='fields'),
 ]

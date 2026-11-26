@@ -5,7 +5,7 @@
 <section class="stage">
   <div class="container hero">
     <h1>Research funding for researchers in India</h1>
-    <p class="lede text-light">Grants, fellowships, travel grants and awards from Indian and international funders, with deadlines and eligibility in one place.</p>
+    <p class="lede text-light">Grants, fellowships, travel grants and awards from Indian and international institutions, with deadlines and eligibility in one place.</p>
     <search>
       <form action="{% url 'grants' %}" method="get" role="search">
         <fieldset class="group">
@@ -18,7 +18,7 @@
     <p class="text-light">
       <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> accepting applications</a> ·
       <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a> ·
-      <a href="{% url 'funders' %}"><strong>{{ counts.funders|intcomma }}</strong> funders</a>
+      <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
     </p>
   </div>
 </section>
@@ -58,14 +58,14 @@
           {% endfor %}
         </ul>
       </section>
-      <section aria-labelledby="subject-heading">
-        <header class="results-heading"><h2 id="subject-heading">By subject</h2></header>
+      <section aria-labelledby="field-heading">
+        <header class="results-heading"><h2 id="field-heading">By field</h2></header>
         <ul class="unstyled index-list">
-          {% for s in subjects %}
-            <li class="hstack"><a href="{% url 'grants' %}?subject={{ s.slug }}">{{ s.name }}</a><small class="text-light count">{{ s.count|intcomma }}</small></li>
+          {% for s in fields %}
+            <li class="hstack"><a href="{% url 'grants' %}?field={{ s.slug }}">{{ s.name }}</a><small class="text-light count">{{ s.count|intcomma }}</small></li>
           {% endfor %}
         </ul>
-        <p class="mt-4"><a href="{% url 'subjects' %}">All subjects →</a></p>
+        <p class="mt-4"><a href="{% url 'fields' %}">All fields →</a></p>
       </section>
     </aside>
   </div>

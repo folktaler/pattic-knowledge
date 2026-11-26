@@ -136,14 +136,14 @@ dt {
   input { background: var(--background); }
 }
 
-.funder-head {
+.institution-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-6);
 }
 
-.funder-logo { max-height: 4.5rem; max-width: 40%; }
+.institution-logo { max-height: 4.5rem; max-width: 40%; }
 
 .org-icon {
   --sz: 1.25rem;
@@ -304,7 +304,7 @@ dt {
 
 /* Index lists */
 .index-list li,
-.subject-index li {
+.field-index li {
   padding-block: var(--space-2);
   border-bottom: 1px solid var(--border);
 
@@ -314,7 +314,7 @@ dt {
   }
 }
 
-.subject-index {
+.field-index {
   columns: 3 20em;
   column-gap: var(--space-10);
 

@@ -8,8 +8,8 @@
 {% with org=scheme.organization status=scheme.availability %}
 <header class="stage">
   <div class="container">
-    {% url 'funder' org.slug as funder_url %}
-    {% include 'web/includes/breadcrumbs.html' with url=funder_url label=org.name %}
+    {% url 'institution' org.slug as institution_url %}
+    {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name %}
     <p class="grant-meta">{{ scheme.get_grant_type_display }}</p>
     <h1>{{ scheme.name }}</h1>
     {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
@@ -21,12 +21,12 @@
       </div>
       {% if scheme|amount %}<div><dt>Funding</dt><dd>{{ scheme|amount }}</dd></div>{% endif %}
       {% if scheme.duration_months %}<div><dt>Duration</dt><dd>{{ scheme.duration_months|duration }}</dd></div>{% endif %}
-      <div><dt>Funder</dt><dd>{% include 'web/includes/org-icon.html' with org=org %}<a href="{{ funder_url }}">{{ org.name }}</a></dd></div>
+      <div><dt>Institution</dt><dd>{% include 'web/includes/org-icon.html' with org=org %}<a href="{{ institution_url }}">{{ org.name }}</a></dd></div>
     </dl>
 
     <p class="hstack gap-2">
-      {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">Apply on funder's site</a>{% endif %}
-      {% if scheme.official_url %}<a class="button outline" href="{{ scheme.official_url }}" rel="noopener">Official page</a>{% endif %}
+      {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Apply</a>{% endif %}
+      {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
     </p>
   </div>
 </header>
@@ -120,9 +120,9 @@
 
       {% if categories %}
         <section>
-          <h3>Subjects</h3>
+          <h3>Fields</h3>
           <p class="hstack gap-2 tags">
-            {% for cat in categories %}<a class="badge outline" href="{% url 'grants' %}?subject={{ cat.slug }}">{{ cat.name }}</a>{% endfor %}
+            {% for cat in categories %}<a class="badge outline" href="{% url 'grants' %}?field={{ cat.slug }}">{{ cat.name }}</a>{% endfor %}
           </p>
         </section>
       {% endif %}
@@ -133,7 +133,7 @@
           {% if scheme.last_verified_at %}<div><dt>Last verified</dt><dd>{{ scheme.last_verified_at|date:"j M Y" }}</dd></div>{% endif %}
           {% if scheme.source_url and scheme.source_url != scheme.official_url %}<div><dt>Found at</dt><dd><a href="{{ scheme.source_url }}" rel="nofollow noopener">{{ scheme.source_url|cut:"https://"|cut:"http://"|truncatechars:48 }}</a></dd></div>{% endif %}
         </dl>
-        <p class="text-light"><small>Compiled from official sources. Confirm details with the funder before applying.</small></p>
+        <p class="text-light"><small>Compiled from official sources. Confirm details with the institution before applying.</small></p>
       </section>
     </aside>
   </div>

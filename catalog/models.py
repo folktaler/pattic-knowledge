@@ -77,7 +77,7 @@ class Organization(EditorialRecord, index.Indexed):
 
 
 class Category(models.Model):
-    """Subject area. Two levels, seeded from OECD Fields of Science (FORD)."""
+    """Field of science. Two levels, seeded from OECD Fields of Science (FORD)."""
     name = models.CharField(max_length=255)
     slug = models.SlugField(max_length=100, unique=True, validators=[validate_slug])
     parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='children')
@@ -158,7 +158,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     eligibility_description = models.TextField(
         blank=True, help_text='Markdown. Authoritative eligibility wording; structured fields are for filtering only.')
     application_instructions = models.TextField(blank=True, help_text='Markdown checklist with specific steps, requirements and direct links.')
-    official_url = models.URLField(max_length=1000, blank=True, help_text="The funder's page for this scheme or call.")
+    official_url = models.URLField(max_length=1000, blank=True, help_text="The institution's page for this scheme or call.")
     source_url = models.URLField(max_length=1000, blank=True, help_text='Where we discovered it.')
     application_url = models.URLField(max_length=1000, blank=True)
 
@@ -189,7 +189,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     work_countries = country_array()
 
     amount_min = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True,
-                                     help_text='Lowest value of a single award, as stated by the funder.')
+                                     help_text='Lowest value of a single award, as stated by the institution.')
     amount_max = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True,
                                      help_text='Highest value of a single award ("up to"). Not the total call budget.')
     currency = models.CharField(max_length=3, choices=c.Currency.choices, blank=True)
@@ -229,7 +229,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             MultiFieldPanel([FieldPanel('excerpt'), FieldPanel('description')], heading='Summary'),
             MultiFieldPanel([
                 FieldPanel('categories', widget=forms.CheckboxSelectMultiple),
-            ], heading='Subjects'),
+            ], heading='Fields'),
         ], heading='Details'),
         ObjectList([
             FieldPanel('eligibility_description'),

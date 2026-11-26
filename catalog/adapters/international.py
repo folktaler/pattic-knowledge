@@ -1,4 +1,4 @@
-"""Foreign and multinational funders whose schemes are open to researchers in India."""
+"""Foreign and multinational institutions whose schemes are open to researchers in India."""
 from .indian import Source
 from .listing import Listing, Programme
 

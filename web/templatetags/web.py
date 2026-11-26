@@ -1,4 +1,5 @@
 from decimal import Decimal
+from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element
 
 import markdown as md
@@ -85,7 +86,7 @@ PERIODS = {c.AmountPeriod.PER_MONTH: ' / month', c.AmountPeriod.PER_YEAR: ' / ye
 
 @register.filter
 def amount(scheme):
-    """The award value as the funder states it: "₹10 lakh – ₹1 crore / year", "Up to USD 50,000"."""
+    """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to USD 50,000"."""
     lo, hi, cur = scheme.amount_min, scheme.amount_max, scheme.currency
     if lo is None and hi is None:
         return ''
@@ -146,3 +147,8 @@ def intcomma(value):
         return _indian_digits(int(value))
     except (TypeError, ValueError):
         return value
+
+
+@register.filter
+def is_pdf(url):
+    return urlsplit(url or '').path.lower().endswith('.pdf')

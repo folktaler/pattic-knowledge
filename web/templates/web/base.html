@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}India Science Grants{% endblock %}</title>
-  <meta name="description" content="{% block description %}Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international funders.{% endblock %}">
+  <meta name="description" content="{% block description %}Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international institutions.{% endblock %}">
   {# Apply the stored theme before first paint; no stored value follows the system. #}
   <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="{% static 'web/vendor/oat.min.css' %}">
@@ -24,8 +24,8 @@
         <ul class="unstyled hstack gap-6">
           {% with name=request.resolver_match.url_name %}
           <li><a href="{% url 'grants' %}"{% if name == 'grants' or name == 'grant' %} aria-current="page"{% endif %}>Grants</a></li>
-          <li><a href="{% url 'funders' %}"{% if name == 'funders' or name == 'funder' %} aria-current="page"{% endif %}>Funders</a></li>
-          <li><a href="{% url 'subjects' %}"{% if name == 'subjects' %} aria-current="page"{% endif %}>Subjects</a></li>
+          <li><a href="{% url 'institutions' %}"{% if name == 'institutions' or name == 'institution' %} aria-current="page"{% endif %}>Institutions</a></li>
+          <li><a href="{% url 'fields' %}"{% if name == 'fields' %} aria-current="page"{% endif %}>Fields</a></li>
           {% endwith %}
         </ul>
       </nav>
@@ -34,7 +34,7 @@
         <form action="{% url 'grants' %}" method="get" role="search">
           <fieldset class="group">
             <label for="site-search" class="visually-hidden">Search grants</label>
-            <input id="site-search" type="search" name="q" value="{{ query|default:'' }}" placeholder="Search grants, funders…">
+            <input id="site-search" type="search" name="q" value="{{ query|default:'' }}" placeholder="Search grants, institutions…">
             <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
           </fieldset>
         </form>
@@ -56,7 +56,7 @@
     <div class="container row">
       <div class="col-4">
         <p><strong>India Science Grants</strong></p>
-        <p class="text-light"><small>An index of research funding open to researchers in India, from Indian and international funders. Details are compiled from official sources. Always confirm with the funder before applying.</small></p>
+        <p class="text-light"><small>An index of research funding open to researchers in India, from Indian and international institutions. Details are compiled from official sources. Always confirm with the institution before applying.</small></p>
       </div>
       <nav class="col-8 row footer-nav" aria-label="Footer">
         <div class="col-4">
@@ -80,8 +80,8 @@
         <div class="col-4">
           <h2>Index</h2>
           <ul class="unstyled">
-            <li><a href="{% url 'funders' %}">Funders</a></li>
-            <li><a href="{% url 'subjects' %}">Subjects</a></li>
+            <li><a href="{% url 'institutions' %}">Institutions</a></li>
+            <li><a href="{% url 'fields' %}">Fields</a></li>
           </ul>
         </div>
       </nav>

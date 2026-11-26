@@ -82,7 +82,7 @@ class TextCleanupTests(SimpleTestCase):
 
     def test_repeated_pdf_lines_and_padding(self):
         from .text import clean_text, strip_repeated
-        pages = [f'Funder letterhead\nBody {i}\nPage {i} of 4' for i in range(4)]
+        pages = [f'Institution letterhead\nBody {i}\nPage {i} of 4' for i in range(4)]
         self.assertEqual(strip_repeated(pages), [f'Body {i}' for i in range(4)])
         self.assertEqual(strip_repeated(pages[:2]), pages[:2])
         self.assertEqual(clean_text('  Item      Amount', layout=True), '  Item  Amount')

@@ -16,7 +16,7 @@ NUMBER = r'\d+(?:,\d{2,3})*(?:\.\d+)?'
 MONEY = re.compile(rf'\b({NUMBER})\s*(lakhs?|lacs?|crores?|cr\.?|thousand|million|billion)\b', re.I)
 WORDS = dict(zip('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(), range(20)))
 TENS = dict(zip('twenty thirty forty fifty sixty seventy eighty ninety'.split(), range(20, 100, 10)))
-# A bare $ or "dollars" supports any dollar currency; the model picks which one from the funder's context.
+# A bare $ or "dollars" supports any dollar currency; the model picks which one from the institution's context.
 CURRENCIES = {'INR': r'₹|\binr(?![a-z])|\brs\b|rupees?|\blakhs?\b|\blacs?\b|\bcrores?\b|\bcr\b', 'EUR': r'€|\beur(?![a-z])|euros?',
               'GBP': r'£|\bgbp(?![a-z])|\bpounds?\b', 'JPY': r'¥|\bjpy(?![a-z])|\byen\b', 'CHF': r'\bchf(?![a-z])|swiss francs?',
               **{code: rf'\$|\b{code}(?![a-z])|dollars?' for code in ('USD', 'CAD', 'AUD', 'NZD', 'SGD')}}
