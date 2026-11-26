@@ -11,7 +11,7 @@
   <div class="container">
     {% url 'institution' org.slug as institution_url %}
     {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name %}
-    <div class="grant-meta hstack gap-2">
+    <div class="grant-meta hstack gap-2 mb-2">
       <span>{% include 'web/includes/org-icon.html' with org=org %}<a href="{{ institution_url }}">{{ org.name }}</a></span>
       <span><span aria-hidden="true">· </span>{{ scheme.get_grant_type_display }}</span>
     </div>
@@ -25,43 +25,43 @@
     </p>
 
     <div class="row mt-8" aria-label="Key facts" role="group">
-      <article class="card col-4 vstack gap-2">
-        <h2 class="stat-label">Funding</h2>
+      <article class="card col-4">
+        <small class="text-light">Funding</small>
         {% with value=scheme|amount %}{% if value %}
-          <p class="stat">{{ value }}</p>
+          <p class="stat mb-2">{{ value }}</p>
           {% if scheme.duration_months %}<p class="text-light">For {{ scheme.duration_months|duration }}</p>{% endif %}
         {% else %}
-          <p class="stat text-light">N/A</p>
+          <p class="stat text-light mb-2">N/A</p>
           <p class="text-light">{% if scheme.duration_months %}For {{ scheme.duration_months|duration }}. {% endif %}See the official page.</p>
         {% endif %}{% endwith %}
       </article>
 
-      <article class="card col-4 vstack gap-2">
+      <article class="card col-4">
         {% if status == 'upcoming' %}
-          <h2 class="stat-label">Opens</h2>
-          <p class="stat">{{ scheme.starts_at|date:"j M Y" }}</p>
+          <small class="text-light">Opens</small>
+          <p class="stat mb-2">{{ scheme.starts_at|date:"j M Y" }}</p>
           <p class="text-light">{% if scheme.ends_at %}Closes {{ scheme.ends_at|date:"j M Y, g:i A" }} IST{% else %}No fixed deadline{% endif %}</p>
         {% elif status == 'closed' %}
-          <h2 class="stat-label">Deadline</h2>
-          <p class="stat text-light">{{ scheme.ends_at|date:"j M Y" }}</p>
+          <small class="text-light">Deadline</small>
+          <p class="stat text-light mb-2">{{ scheme.ends_at|date:"j M Y" }}</p>
           <p class="text-light">This call has closed.</p>
         {% elif scheme.ends_at %}{% with days=scheme.ends_at|days_until %}
-          <h2 class="stat-label">Deadline</h2>
-          <p class="stat">{{ scheme.ends_at|date:"j M Y" }}</p>
+          <small class="text-light">Deadline</small>
+          <p class="stat mb-2">{{ scheme.ends_at|date:"j M Y" }}</p>
           <p class="hstack gap-2">
             {% if days == 0 %}<span class="badge" data-variant="danger">Closes today</span>{% elif days <= 7 %}<span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span>{% else %}<span class="badge" data-variant="success">{{ days }} days left</span>{% endif %}
             <span class="text-light">{{ scheme.ends_at|date:"g:i A" }} IST</span>
           </p>
         {% endwith %}{% else %}
-          <h2 class="stat-label">Deadline</h2>
-          <p class="stat">Rolling</p>
+          <small class="text-light">Deadline</small>
+          <p class="stat mb-2">Rolling</p>
           <p class="text-light">Apply any time</p>
         {% endif %}
       </article>
 
-      <article class="card col-4 vstack gap-2">
-        <h2 class="stat-label">Who can apply</h2>
-        <p class="stat">{% firstof scheme.career_stages|stages 'Any career stage' %}</p>
+      <article class="card col-4">
+        <small class="text-light">Who can apply</small>
+        <p class="stat mb-2">{% firstof scheme.career_stages|stages 'Any career stage' %}</p>
         <p class="hstack gap-2 text-light">
           {% if scheme.applicant_type %}<span>{{ scheme.get_applicant_type_display }} applicants</span>{% endif %}
           <span>{% if scheme.applicant_type %}<span aria-hidden="true">· </span>{% endif %}{% if scheme.applicant_rule == 'only' %}From {{ scheme.applicant_countries|countries }}{% elif scheme.applicant_rule == 'except' %}Not from {{ scheme.applicant_countries|countries }}{% else %}Any nationality{% endif %}</span>
@@ -124,8 +124,8 @@
 
     <aside class="col-4 vstack gap-4" aria-label="Details">
       <article class="card">
-        <header><h3>Eligibility</h3></header>
-        <dl class="vstack gap-3 mt-4">
+        <h4>Eligibility</h4>
+        <dl class="vstack gap-3">
           {% if scheme.applicant_type %}<div><dt>Applicant</dt><dd>{{ scheme.get_applicant_type_display }}</dd></div>{% endif %}
           <div><dt>Career stage</dt><dd>{% if scheme.career_stages and 'any' not in scheme.career_stages %}{{ scheme.career_stages|labels:"CareerStage" }}{% else %}Any{% endif %}</dd></div>
           {% if scheme.min_qualification is not None %}<div><dt>Minimum qualification</dt><dd>{{ scheme.get_min_qualification_display }}</dd></div>{% endif %}
@@ -141,8 +141,8 @@
 
       {% if scheme.covered_costs or scheme.duration_months or scheme.application_fee or scheme.application_mode or scheme.requires_endorsement is not None or scheme.starts_at %}
         <article class="card">
-          <header><h3>Award and application</h3></header>
-          <dl class="vstack gap-3 mt-4">
+          <h4>Award and application</h4>
+          <dl class="vstack gap-3">
             {% if scheme.covered_costs %}<div><dt>Covers</dt><dd>{{ scheme.covered_costs|labels:"CoveredCost" }}</dd></div>{% endif %}
             {% if scheme.duration_months %}<div><dt>Duration</dt><dd>{{ scheme.duration_months|duration }}</dd></div>{% endif %}
             {% if scheme.starts_at %}<div><dt>Opens</dt><dd>{{ scheme.starts_at|date:"j M Y" }}</dd></div>{% endif %}
@@ -155,8 +155,8 @@
 
       {% if categories %}
         <article class="card">
-          <header><h3>Fields</h3></header>
-          <p class="hstack gap-2 mt-4">
+          <h4>Fields</h4>
+          <p class="hstack gap-2">
             {% for cat in categories %}<a class="badge outline" href="{% url 'grants' %}?field={{ cat.slug }}">{{ cat.name }}</a>{% endfor %}
           </p>
         </article>

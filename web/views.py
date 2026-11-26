@@ -229,6 +229,7 @@ def home(request):
     closing = live.filter(open_q, ends_at__isnull=False).select_related('organization__icon').order_by('ends_at')[:8]
     types = (live.filter(status_q('active')).values('grant_type').annotate(n=Count('id')).order_by('-n'))
     type_labels = dict(c.GrantType.choices)
+    stage_counts = array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)(live.filter(status_q('active')))
     return render(request, 'web/home.html', {
         'closing': closing,
         'upcoming': live.filter(starts_at__gt=now).select_related('organization__icon').order_by('starts_at')[:5],
@@ -236,6 +237,8 @@ def home(request):
                    'institutions': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
         'fields': field_tree(live.filter(status_q('active'))),
+        'stages': [{'key': k, 'label': label, 'count': stage_counts[k]}
+                   for k, label in c.CareerStage.choices if k != c.CareerStage.ANY and stage_counts[k]],
         'ld': seo.website(request),
     })
 

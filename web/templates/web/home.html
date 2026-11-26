@@ -5,11 +5,11 @@
 
 {% block content %}
 <section class="stage">
-  <div class="container hero">
-    <h1>Research funding for researchers in India</h1>
-    <p class="lede text-light">Grants, fellowships, travel grants and awards from Indian and international institutions, with deadlines and eligibility in one place.</p>
-    <search>
-      <form action="{% url 'grants' %}" method="get" role="search">
+  <div class="container">
+    <h1>Find research funding in India</h1>
+    <p class="lede text-light">Grants, fellowships and awards from Indian and international institutions, with deadlines and eligibility in one place.</p>
+    <search class="row mt-8 mb-8">
+      <form class="col-6" action="{% url 'grants' %}" method="get" role="search">
         <fieldset class="group">
           <label for="hero-search" class="visually-hidden">Search grants</label>
           <input id="hero-search" type="search" name="q" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
@@ -17,10 +17,22 @@
         </fieldset>
       </form>
     </search>
-    <p class="text-light">
-      <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> accepting applications</a> ·
-      <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a> ·
-      <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
+
+    {% if stages %}
+      <nav aria-label="Grants by career stage">
+        <p class="text-light mb-2">Or browse what’s open for</p>
+        <ul class="unstyled hstack gap-2">
+          {% for s in stages %}<li><a class="button outline small" href="{% url 'grants' %}?stage={{ s.key }}">{{ s.label }}</a></li>{% endfor %}
+        </ul>
+      </nav>
+    {% endif %}
+
+    <p class="hstack gap-2 text-light mt-6">
+      <a class="unstyled" href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
+      <span aria-hidden="true">·</span>
+      <a class="unstyled" href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
+      <span aria-hidden="true">·</span>
+      <a class="unstyled" href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
     </p>
   </div>
 </section>
@@ -34,7 +46,7 @@
       </header>
       {% if closing %}
         <ol class="unstyled grant-list">
-          {% for scheme in closing %}{% include 'web/includes/grant-row.html' %}{% endfor %}
+          {% for scheme in closing %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
         </ol>
       {% else %}
         <p class="text-light">No calls with a fixed deadline are open right now.</p>
@@ -46,7 +58,7 @@
           <a href="{% url 'grants' %}?status=upcoming">All upcoming →</a>
         </header>
         <ol class="unstyled grant-list">
-          {% for scheme in upcoming %}{% include 'web/includes/grant-row.html' %}{% endfor %}
+          {% for scheme in upcoming %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
         </ol>
       {% endif %}
     </section>
@@ -63,8 +75,8 @@
       <section aria-labelledby="field-heading">
         <header class="results-heading"><h2 id="field-heading">By field</h2></header>
         <ul class="unstyled index-list">
-          {% for s in fields %}
-            <li class="hstack"><a href="{% url 'grants' %}?field={{ s.slug }}">{{ s.name }}</a><small class="text-light count">{{ s.count|intcomma }}</small></li>
+          {% for f in fields %}
+            <li class="hstack"><a href="{% url 'grants' %}?field={{ f.slug }}">{{ f.name }}</a><small class="text-light count">{{ f.count|intcomma }}</small></li>
           {% endfor %}
         </ul>
         <p class="mt-4"><a href="{% url 'fields' %}">All fields →</a></p>
