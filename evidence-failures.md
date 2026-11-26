@@ -101,7 +101,7 @@ organisations when the text has no currency at all.
 
 ## How to re-run a single case
 Call slugs are `<adapter>-<sha256(url)[:16]>`, so filter an adapter's `calls()` by `official_url`. Then run it through
-`Adapter.run()`, or call `llm.extract` with the same context: funder, call name, tags and joined document texts, as
+`Adapter.run()`, or call `llm.extract` with the same context: funder, call name and joined document texts, as
 built in `catalog/adapters/base.py`. That allows a direct model comparison against `Extraction.raw_output`.
 
 ---

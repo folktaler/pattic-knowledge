@@ -19,15 +19,13 @@ def comparable(result):
 
 
 def value(scheme, name):
-    if name == 'tags':
-        return sorted(scheme.tags.names())
     if name == 'categories':
         return sorted(category.slug for category in scheme.categories.all())
     return comparable(getattr(scheme, name))
 
 
 def proposed_value(scheme, name, proposed):
-    if name in ('tags', 'categories'):
+    if name == 'categories':
         return sorted(proposed)
     field = scheme._meta.get_field(name)
     if proposed is None and not field.null:

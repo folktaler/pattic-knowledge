@@ -100,10 +100,7 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None,
     review_changed = needs_review != scheme.source_review_required
     scheme.source_review_required = needs_review
     for name in changed:
-        if name == 'tags':
-            scheme.tags.set(output[name])
-        else:
-            setattr(scheme, name, to_model(name, output[name]))
+        setattr(scheme, name, to_model(name, output[name]))
     scheme.last_verified_at = timezone.now()
     revision = None
     if changed or review_changed:

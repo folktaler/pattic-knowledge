@@ -235,8 +235,6 @@ class Adapter(ABC):
 
     def run(self):
         """Shared runner: fetch serially, extract concurrently, publish on the calling thread."""
-        from taggit.models import Tag
-
         from .. import choices as c, evidence, llm, pipeline
         from ..models import Category, Extraction, PipelineSettings, Scheme
 
@@ -262,7 +260,6 @@ class Adapter(ABC):
             schema = llm.schema(list(Category.objects.values_list('slug', flat=True)))
             prompt = settings.prompt_for(job.adapter)
             version = llm.prompt_version(settings.model + prompt, schema)
-            tags = ', '.join(Tag.objects.order_by('name').values_list('name', flat=True))
             calls = list(self.calls())
             if not calls:
                 if not self.empty_message:
@@ -284,7 +281,7 @@ class Adapter(ABC):
                             publish(call, docs, *cached)
                             continue
                         text = document_context(docs)
-                        context = f'Funder: {job.organization.name}\nCall: {call.name}\nExisting tags: {tags}\n\n{text}'
+                        context = f'Funder: {job.organization.name}\nCall: {call.name}\n\n{text}'
                         future = pool.submit(llm.extract, settings.llm_provider, settings.llm_secret,
                                              settings.model, prompt, schema, context)
                         pending[future] = call, docs, text

@@ -17,7 +17,7 @@ class RecheckTests(TestCase):
         self.raw = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
         for name in ('career_stages', 'restricted_to', 'host_institution_types', 'covered_costs'):
             self.raw[name]['value'] = []
-        self.raw.update(grant_type='research_grant', tags=[], categories=[], applicant_rule='except',
+        self.raw.update(grant_type='research_grant', categories=[], applicant_rule='except',
                         applicant_countries={'value': ['JP'], 'quote': 'Japanese nationals are excluded.'},
                         work_rule='only', work_countries={'value': ['JP'], 'quote': 'Research in Japan.'})
         self.record = Extraction.objects.create(status='needs_source', model='original-model', prompt_version='old',

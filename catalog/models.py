@@ -6,10 +6,8 @@ from django.db import models
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.text import slugify
-from modelcluster.contrib.taggit import ClusterTaggableManager
 from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from modelcluster.models import ClusterableModel
-from taggit.models import TaggedItemBase
 from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
 from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
@@ -95,10 +93,6 @@ class Category(models.Model):
             raise ValidationError({'parent': 'Choose a top-level category; categories have two levels.'})
 
 
-class SchemeTag(TaggedItemBase):
-    content_object = ParentalKey('Scheme', on_delete=models.CASCADE, related_name='tagged_items')
-
-
 def editorial_field_choices():
     from .editorial import FIELDS_MANAGED
     return [(name, str(Scheme._meta.get_field(name).verbose_name).capitalize()) for name in FIELDS_MANAGED]
@@ -136,7 +130,7 @@ class SchemeAdminForm(WagtailAdminModelForm):
         if accepted & FUNDING:
             accepted |= FUNDING & self.source.output.keys()
         for name in accepted:
-            data[name] = self.source.output[name] if name == 'tags' else to_model(name, self.source.output[name])
+            data[name] = to_model(name, self.source.output[name])
             protected.add(name)
         if data.get('reviewed_sources'):
             self.instance.source_review_required = False
@@ -153,7 +147,6 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     slug = models.SlugField(max_length=200, unique=True, blank=True, validators=[validate_slug],
                             help_text='Include the year or cycle, eg: anrf-arg-2026. Generated from the name if empty.')
     categories = ParentalManyToManyField(Category, blank=True, related_name='schemes')
-    tags = ClusterTaggableManager(through=SchemeTag, blank=True, help_text='Themes: quantum, AI, climate, missions …')
 
     excerpt = models.TextField(blank=True, help_text='2–3 line plain-language summary.')
     description = models.TextField(blank=True, help_text='Markdown.')
@@ -230,8 +223,8 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             ], heading='Type and dates'),
             MultiFieldPanel([FieldPanel('excerpt'), FieldPanel('description')], heading='Summary'),
             MultiFieldPanel([
-                FieldPanel('categories', widget=forms.CheckboxSelectMultiple), FieldPanel('tags'),
-            ], heading='Subjects and themes'),
+                FieldPanel('categories', widget=forms.CheckboxSelectMultiple),
+            ], heading='Subjects'),
         ], heading='Details'),
         ObjectList([
             FieldPanel('eligibility_description'),

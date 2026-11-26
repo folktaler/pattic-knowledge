@@ -76,8 +76,6 @@ FIELDS = {
         'Exclude anything after submission (selection, award, reporting) and the obvious (eg: "click submit"). '
         'Never invent steps or links; if the source only points elsewhere, link there.'),
     'grant_type': enum(c.GrantType.choices),
-    'tags': rule('Up to 8 short lowercase themes, eg: artificial intelligence, quantum, climate, renewable energy, '
-                 'medical devices. Prefer the existing tags listed in the input.', array({'type': 'string'})),
     'applicant_type': rule('Who applies: one person, a team, or an institution.', optional(enum(c.ApplicantType.choices))),
     'career_stages': rule('Career stages that may apply, as stated or as the stated eligibility defines them '
                           '(eg: "within 5 years of PhD" is postdoc and early_career_researcher).',
@@ -116,7 +114,7 @@ FIELDS = {
                                  'institution.', optional({'type': 'boolean'})),
 }
 # Fields evidence-checked against a verbatim quote. Countries are not: sources are curated for India.
-UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'tags', 'categories', 'applicant_rule', 'applicant_countries', 'work_rule', 'work_countries']
+UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'categories', 'applicant_rule', 'applicant_countries', 'work_rule', 'work_countries']
 QUOTED = [name for name in FIELDS if name not in UNQUOTED]
 
 

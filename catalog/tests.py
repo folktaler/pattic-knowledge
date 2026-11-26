@@ -87,7 +87,7 @@ class PublicationTests(TestCase):
                          official_url='https://example.org/call')
         self.doc = FetchedDocument.objects.create(url=self.call.documents[0], sha256='first', text='Call text')
         self.settings = PipelineSettings(model='test', llm_secret='unused', extraction_prompt='test')
-        self.fields = {'grant_type': 'research_grant', 'excerpt': 'Original', 'tags': ['biology'], 'categories': [],
+        self.fields = {'grant_type': 'research_grant', 'excerpt': 'Original', 'categories': [],
                        'application_instructions': '- Upload the [PI certificate](https://example.org/pi.pdf).'}
 
     def apply(self, fields=None, docs=None, version='v1'):
@@ -98,7 +98,6 @@ class PublicationTests(TestCase):
         scheme = Scheme.objects.get()
         self.assertTrue(scheme.live)
         self.assertIsNotNone(scheme.live_revision_id)
-        self.assertEqual(list(scheme.tags.names()), ['biology'])
         self.assertEqual(scheme.application_instructions, self.fields['application_instructions'])
         self.assertEqual(self.apply(), 'unchanged')
         self.assertEqual(scheme.revisions.count(), 1)

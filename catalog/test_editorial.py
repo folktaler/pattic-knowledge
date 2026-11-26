@@ -21,7 +21,7 @@ class EditorialOwnershipTests(TestCase):
                          official_url='https://example.org/call')
         self.doc = FetchedDocument.objects.create(url=self.call.official_url, sha256='one', text='Original source')
         self.fields = {'grant_type': 'research_grant', 'excerpt': 'Original', 'description': 'Source description',
-                       'tags': ['biology'], 'categories': [], 'age_max': 35,
+                       'categories': [], 'age_max': 35,
                        'amount_max': 1000, 'currency': 'INR', 'amount_period': 'total'}
         self.settings = PipelineSettings(model='test', llm_secret='unused')
         self.apply()
@@ -73,16 +73,14 @@ class EditorialOwnershipTests(TestCase):
         self.scheme.refresh_from_db()
         self.assertIn('description', self.scheme.protected_fields)
 
-    def test_tags_and_categories_keep_editor_ownership(self):
+    def test_categories_keep_editor_ownership(self):
         category = Category.objects.create(name='Science', slug='science')
-        self.scheme.tags.set(['edited'])
         self.scheme.categories.set([category])
         self.scheme.save_revision(user=self.user).publish(user=self.user)
-        self.apply({**self.fields, 'tags': ['other'], 'categories': []})
+        self.apply({**self.fields, 'categories': []})
         self.scheme.refresh_from_db()
-        self.assertEqual(list(self.scheme.tags.names()), ['edited'])
         self.assertEqual(list(self.scheme.categories.all()), [category])
-        self.assertTrue({'tags', 'categories'} <= set(self.scheme.protected_fields))
+        self.assertIn('categories', self.scheme.protected_fields)
 
     def form_data(self):
         form_class = Scheme.edit_handler.bind_to_model(Scheme).get_form_class()
