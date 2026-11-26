@@ -107,10 +107,8 @@ class SchemeAdminForm(WagtailAdminModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.source = self.instance.latest_extraction
-        self.fields['accept_source'].choices = [
-            (name, label) for name, label in editorial_field_choices()
-            if name in (self.instance.protected_fields or []) and self.source and name in self.source.output]
+        self.source, differences = self.instance.source_differences()
+        self.fields['accept_source'].choices = [(name, label) for name, label, *_ in differences]
         self.initial['source_extraction_id'] = self.source.pk if self.source else None
         if self.source:
             self.fields['slug'].disabled = True
@@ -291,17 +289,31 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     def latest_extraction(self):
         return self.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if self.pk else None
 
+    def source_differences(self):
+        """Latest extraction and the editor-managed fields where it disagrees with this scheme."""
+        from .editorial import proposed_value, value
+        source = self.latest_extraction
+        if not source:
+            return None, []
+        return source, [(name, label, current, proposed) for name, label in editorial_field_choices()
+                        if name in self.protected_fields and name in source.output
+                        for current, proposed in [(value(self, name), proposed_value(self, name, source.output[name]))]
+                        if current != proposed]
+
     @property
     def source_proposals(self):
-        source = self.latest_extraction
+        source, differences = self.source_differences()
         if not source:
             return 'No source extraction yet.'
         from django.urls import reverse
-        rows = format_html_join('', '<dt>{}</dt><dd><pre>{}</pre></dd>',
-            ((label, source.output[name]) for name, label in editorial_field_choices()
-             if name in self.protected_fields and name in source.output))
-        return format_html('<p><a href="{}">Inspect source extraction #{}</a></p><dl>{}</dl>',
-                           reverse('wagtailsnippets_catalog_extraction:inspect', args=[source.pk]), source.pk, rows)
+        show = lambda v: ', '.join(map(str, v)) if isinstance(v, list) else '—' if v in (None, '') else v
+        rows = format_html_join('', '<tr><th>{}</th><td><pre>{}</pre></td><td><pre>{}</pre></td></tr>',
+                                ((label, show(current), show(proposed)) for _, label, current, proposed in differences))
+        table = format_html('<table class="listing"><thead><tr><th>Field</th><th>Current</th><th>Source proposes</th></tr></thead>'
+                            '<tbody>{}</tbody></table>', rows) if differences else \
+            'The source agrees with all editor-managed fields.'
+        return format_html('<p><a href="{}">Inspect source extraction #{}</a></p>{}',
+                           reverse('wagtailsnippets_catalog_extraction:inspect', args=[source.pk]), source.pk, table)
 
     def save_revision(self, *args, automated=False, **kwargs):
         from .editorial import FIELDS_MANAGED, protect, value

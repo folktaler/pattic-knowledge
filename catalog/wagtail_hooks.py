@@ -13,11 +13,12 @@ from django.utils.functional import cached_property
 from django.utils.html import format_html
 from wagtail import hooks
 
+from wagtail.admin import messages
 from wagtail.admin.filters import WagtailFilterSet
 from wagtail.admin.ui.tables import Column
 from wagtail.admin.widgets import AdminDateInput
 from wagtail.snippets.models import register_snippet
-from wagtail.snippets.views.snippets import IndexView, SnippetViewSet, SnippetViewSetGroup
+from wagtail.snippets.views.snippets import EditView, IndexView, SnippetViewSet, SnippetViewSetGroup
 
 from . import choices as c
 from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, SourceResource, Suggestion
@@ -104,9 +105,26 @@ class SchemeIndexView(IndexView):
                 for column in super().columns]
 
 
+class SchemeEditView(EditView):
+    """Say up front why a scheme is awaiting editors."""
+    def get(self, request, *args, **kwargs):
+        scheme = self.object
+        if scheme.source_review_required:
+            _, differences = scheme.source_differences()
+            messages.warning(request, (f'The source now disagrees with editor-managed fields: {", ".join(d[1] for d in differences)}. '
+                                       if differences else 'The source changed, but agrees with all editor-managed fields. ')
+                             + 'Compare and accept proposals, or tick "I have reviewed", under Automation → Latest source proposals.')
+        if scheme.availability != 'closed' and (not scheme.last_verified_at or scheme.last_verified_at < timezone.now() - timedelta(days=30)):
+            since = f'since {timezone.localtime(scheme.last_verified_at):%d %b %Y}' if scheme.last_verified_at else 'ever'
+            messages.warning(request, f'Not verified {since}. Check the official page, then update "Last verified at" '
+                                      'under Application → Links.')
+        return super().get(request, *args, **kwargs)
+
+
 class SchemeViewSet(SnippetViewSet):
     model = Scheme
     index_view_class = SchemeIndexView
+    edit_view_class = SchemeEditView
     icon = 'doc-full'
     menu_label = 'Schemes'
     add_to_admin_menu = True
