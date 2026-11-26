@@ -20,6 +20,30 @@ class TextCleanupTests(SimpleTestCase):
         source = '- Parent\n  - Child   text\n\n    code    value\n\n```\na   b\n\n\nc\n```'
         self.assertEqual(clean_text(source), source.replace('Child   text', 'Child text'))
 
+    def test_clean_title(self):
+        from .text import clean_title
+        for title, expected in [
+            ('BIRAC Announces 24th Call for Proposals under the Biotechnology Ignition Grant BIG Scheme - Last Date is '
+             'extended till 10th June 2024 05:30 PM...', '24th Call for Proposals under the Biotechnology Ignition Grant BIG Scheme'),
+            ('BIRAC Announces Call for under Proposal Early Translational Accelerator...',
+             'Call for Proposals under Early Translational Accelerator'),
+            ('BIRAC Announces Call for Proposals under SBIRI 15th October â€“ 30th November, 2018...',
+             'Call for Proposals under SBIRI (Oct–Nov 2018)'),
+            ('BIRAC announces fourth Call of SPARSH on Ageing and Health 15th Aug - 30th Sept, 2016...',
+             'Fourth Call of SPARSH on Ageing and Health (Aug–Sep 2016)'),
+            ('NBM invites proposal for Follow-on Funding for projects Biotherapeutics| Call Starts 17 April 2023 till 17 May 2023...',
+             'Follow-on Funding for projects Biotherapeutics'),
+            ('Call for Investigator-Initiated Research Proposals for First in World Challenge Grants (2026) Last Date: '
+             'November 30, 2026, 17:30 hrs', 'Call for Investigator-Initiated Research Proposals for First in World Challenge Grants (2026)'),
+            ('EXTENSION OF LAST DATE FOR CALL FOR RESEARCH PROPOSALS FOR THE YEAR 2026-27', 'CALL FOR RESEARCH PROPOSALS FOR THE YEAR 2026-27'),
+            # Rules that would leave too little are skipped; plain names are untouched.
+            ('BIRAC invites Proposals in the area of GUAR-GUM...', 'BIRAC invites Proposals in the area of GUAR-GUM'),
+            ('Mental Health Award: Transforming early intervention for anxiety, depression and psychosis in young people',
+             'Mental Health Award: Transforming early intervention for anxiety, depression and psychosis in young people'),
+            ('Scheme for Transformational and Advanced Research in Sciences (STARS)', 'Scheme for Transformational and Advanced Research in Sciences (STARS)'),
+        ]:
+            self.assertEqual(clean_title(title), expected)
+
     def test_content_selection_and_links(self):
         from .adapters.listing import ListingAdapter
         adapter = ListingAdapter(None)
@@ -293,6 +317,27 @@ class ListingTests(TestCase):
         self.assertEqual(calls[0].documents, ['https://example.org/call?id=1', 'https://example.org/guide.pdf'])
         self.assertNotEqual(calls[0].slug, calls[1].slug)
         self.assertEqual(calls[0].slug, adapter.make_call('Changed title', calls[0].official_url, '').slug)
+
+    def test_heading_replaces_truncated_listing_title(self):
+        import urllib.error
+        from .adapters.listing import Listing
+        adapter = self.adapter()
+        adapter.listings = (Listing('/calls', 'a.call', heading='h4.heading'),)
+        pages = {
+            '/calls': b'<a class="call" href="/call?id=1">BIRAC Announces Call for Proposals under BioE3 Poli...</a>'
+                      b'<a class="call" href="/call?id=2">Grant without heading</a><a class="call" href="/call?id=3">Gone grant</a>',
+            '/call?id=1': b'<h4 class="heading">BIRAC Announces Call for Proposals under BioE3 Policy Last Date : 10th May, 2025</h4>',
+            '/call?id=2': b'<p>No heading</p>',
+        }
+
+        def download(url):
+            path = url.removeprefix(adapter.base_url[:-1])
+            if path not in pages:
+                raise urllib.error.HTTPError(url, 404, 'Not Found', {}, None)
+            return pages[path], {}, url
+        with patch.object(adapter, 'download', side_effect=download):
+            names = [call.name for call in adapter.calls()]
+        self.assertEqual(names, ['Call for Proposals under BioE3 Policy', 'Grant without heading', 'Gone grant'])
 
     def test_attachment_scope_and_www_alias(self):
         adapter = self.adapter()

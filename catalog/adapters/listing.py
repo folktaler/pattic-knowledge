@@ -7,6 +7,7 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
+from ..text import clean_title
 from .base import Adapter, Call
 from .browser import SourceBlocked
 
@@ -32,6 +33,7 @@ class Listing:
     next_page: str = ''
     pages: int = 1
     name: str = ''
+    heading: str = ''  # The call page's full title, when the listing truncates it.
 
 
 @dataclass(frozen=True)
@@ -68,7 +70,7 @@ class ListingAdapter(Adapter):
         key = self.organization['slug']
         # URL identities survive title edits and deadline extensions. Query parameters are significant.
         identity = hashlib.sha256(url.encode()).hexdigest()[:16]
-        return Call(name=' '.join(name.split())[:500], slug=f'{key}-{identity}',
+        return Call(name=clean_title(name)[:500], slug=f'{key}-{identity}',
                     official_url=url, source_url=source, dates_from_documents=True, documents=list(dict.fromkeys([url, *documents])))
 
     def calls(self):
@@ -108,6 +110,12 @@ class ListingAdapter(Adapter):
                     if listing.exclude and re.search(listing.exclude, name, re.I):
                         continue
                     seen.add(target)
+                    if listing.heading:
+                        try:
+                            heading = self.page(target)[0].select_one(listing.heading)
+                            name = heading.get_text(' ', strip=True) if heading else name
+                        except (OSError, ValueError, SourceBlocked):
+                            pass
                     attachments = [absolute(final, a['href']) for a in item.select('a[href]')
                                    if DOCUMENT.search(a['href'])]
                     yield self.make_call(listing.name or name, target, final, attachments)

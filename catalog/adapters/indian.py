@@ -85,7 +85,7 @@ SOURCES = {
     'dbt': Source('Department of Biotechnology', 'https://dbt.gov.in/', rendered=True, listings=(
         Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
     'birac': Source('Biotechnology Industry Research Assistance Council', 'https://birac.nic.in/', listings=(
-        Listing('/cfp.php', 'a[href^="cfp_view.php?"]'),
+        Listing('/cfp.php', 'a[href^="cfp_view.php?"]', heading='h4.heading'),
     ), programmes=(
         Programme('BIRAC SITARE — Students Innovations for Translation and Advancement of Research Explorations', '/desc_new.php?id=581'),
     ), content='.container'),

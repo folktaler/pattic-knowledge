@@ -17,6 +17,50 @@ MAX_CONTEXT = 240_000
 SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'title', 'meta', 'link', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
 
+_MONTH = r'(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?'
+_DATE = rf'(?:\d{{1,2}}\s*(?:st|nd|rd|th)?\s*{_MONTH}|{_MONTH}\s*\d{{1,2}}(?:st|nd|rd|th)?)(?:\s*,?\s*\d{{4}})?'
+
+
+def _round(match):
+    """Rounds differ only by their dates: "15th October – 30th November, 2018" → "(Oct–Nov 2018)"."""
+    start, end = (re.search(_MONTH, date, re.I)[0][:3].title() for date in match.groups())
+    year = re.search(r'\d{4}', match[2]) or re.search(r'\d{4}', match[1])
+    return f' ({start}–{end}{" " + year[0] if year else ""}) '
+
+
+# Listings headline announcements; keep the call's name. Each rule only removes text.
+TITLE_RULES = [(re.compile(pattern, re.I), replacement) for pattern, replacement in [
+    (r'\s*(?:\.{2,}|…)\s*$', ''),  # Truncated by the listing.
+    (r'^extension\s+of\s+(?:the\s+)?last\s+date\s+(?:for\s+)?(?:submission\s+of\s+applications\s+(?:under|for)\s+)?', ''),
+    (r'^(?:\S+\s+){1,12}?(?:announces?|invites?)\s+(?:the\s+launch\s+of\s+|(?:applications|proposals?|nominations)\s+'
+     r'(?:for|under|in\s+the\s+area\s+of)\s+)?', ''),
+    (r'\bcall\s+for\s+under\s+proposals?\b', 'Call for Proposals under'),
+    (r'\bproposals?\s+for\s+under\b', 'Proposals under'),
+    (r'[\s(\[|,:;.–—-]*\b(?:(?:now\s+|call\s+)?extended\s+(?:last\s+)?(?:date|till|to|upto|up\s+to|until|by)|last\s+date|'
+     r'closing\s+date|deadline|call\s+starts|earlier\s+last)\b.*$', ''),
+    (rf'[\s,]*\(?\s*({_DATE})\s*(?:[-–—]|to|till)\s*({_DATE})(?:\s*\d{{1,2}}(?:[:.]\d\d)?\s*[ap]\.?m\.?)?\s*\)?', _round),
+]]
+
+
+def _unmangle(match):
+    """UTF-8 read as Windows-1252 at the source: 'â€“' → '–'."""
+    text = match[0]
+    try:
+        return (text[:2].encode('cp1252') + (text[2].encode('cp1252') if ord(text[2]) > 255 else bytes([ord(text[2])]))).decode()
+    except UnicodeError:
+        return text
+
+
+def clean_title(title):
+    """A call's name from an announcement headline; rules that would leave under 3 words are skipped."""
+    title = re.sub(r'â€.', _unmangle, ' '.join(title.split()))
+    for pattern, replacement in TITLE_RULES:
+        cleaned = pattern.sub(replacement, title).strip(' \t|,:;.–—-')
+        if len(cleaned.split()) >= 3:
+            title = ' '.join(cleaned.split())
+    return title[:1].upper() + title[1:]
+
+
 def clean_text(text, layout=False):
     """Compact prose without flattening Markdown indentation, code or PDF columns."""
     text = text.replace('\r\n', '\n').replace('\r', '\n')
