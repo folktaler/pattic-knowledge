@@ -1,26 +1,124 @@
+from datetime import datetime
+
+import django_filters
+from django import forms
 from django.contrib.auth.models import Permission
+from django.db.models import Count, Q
+from django.http import QueryDict
 from django.middleware.csrf import get_token
-from django.urls import path
+from django.urls import path, reverse
+from django.utils import timezone
+from django.utils.functional import cached_property
 from wagtail import hooks
 
-from wagtail.admin.ui.tables import Column, UpdatedAtColumn
+from wagtail.admin.filters import WagtailFilterSet
+from wagtail.admin.ui.tables import Column
+from wagtail.admin.widgets import AdminDateInput
 from wagtail.snippets.models import register_snippet
-from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
+from wagtail.snippets.views.snippets import IndexView, SnippetViewSet, SnippetViewSetGroup
 
 from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, SourceResource, Suggestion
 
 
+class FilterColumn(Column):
+    cell_template_name = 'catalog/filter_cell.html'
+
+    def __init__(self, name, *, target=None, parameter=None, value_accessor=None, badge=False, **kwargs):
+        super().__init__(name, **kwargs)
+        self.target = target
+        self.parameter = parameter or name
+        self.value_accessor = value_accessor or name
+        self.badge = badge
+
+    def get_cell_context_data(self, instance, parent_context):
+        context = super().get_cell_context_data(instance, parent_context)
+        value = getattr(instance, self.value_accessor)
+        display = getattr(instance, f'get_{self.name}_display', None)
+        if display:
+            context['value'] = display()
+        elif isinstance(value, bool):
+            context['value'] = 'Yes' if value else 'No'
+        context['status'] = value
+        context['is_date'] = isinstance(value, datetime)
+        if value is not None and value != '':
+            if isinstance(value, datetime):
+                value = timezone.localtime(value).date().isoformat()
+            elif isinstance(value, bool):
+                value = str(value).lower()
+            elif hasattr(value, 'pk'):
+                value = value.pk
+            request = context['request']
+            params = request.GET.copy() if not self.target else QueryDict(mutable=True)
+            params.pop('p', None)
+            params[self.parameter] = value
+            model = self.target or instance._meta.model_name
+            path = reverse(f'wagtailsnippets_catalog_{model}:list')
+            context['filter_url'] = f'{path}?{params.urlencode()}'
+        return context
+
+
+def count_column(relation, target, parameter):
+    return FilterColumn(f'{relation}_count', label=relation.capitalize(), sort_key=f'{relation}_count',
+                        target=target, parameter=parameter, value_accessor='pk')
+
+
+class EditorialFilterSet(WagtailFilterSet):
+    updated = django_filters.DateFilter(field_name='_updated_at', lookup_expr='date',
+                                        label='Updated', widget=AdminDateInput)
+
+
+class SchemeFilterSet(EditorialFilterSet):
+    availability = django_filters.ChoiceFilter(
+        choices=[('upcoming', 'Upcoming'), ('open', 'Open'), ('closed', 'Closed')],
+        method='filter_availability', widget=forms.RadioSelect, empty_label='All')
+
+    class Meta:
+        model = Scheme
+        fields = {'grant_type': ['exact'], 'organization': ['exact'], 'categories': ['exact'],
+                  'live': ['exact'], 'source_review_required': ['exact'], 'ends_at': ['date', 'isnull']}
+
+    def filter_availability(self, queryset, name, value):
+        now = timezone.now()
+        started = Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+        if value == 'upcoming':
+            return queryset.filter(starts_at__gt=now)
+        if value == 'closed':
+            return queryset.filter(started, ends_at__lt=now)
+        return queryset.filter(started, Q(ends_at__isnull=True) | Q(ends_at__gte=now))
+
+
+class OrganizationFilterSet(EditorialFilterSet):
+    class Meta:
+        model = Organization
+        fields = ['type', 'country', 'parent', 'live']
+
+
+class SchemeIndexView(IndexView):
+    @cached_property
+    def columns(self):
+        return [self._get_title_column('name') if column.name == 'name' else column
+                for column in super().columns]
+
+
 class SchemeViewSet(SnippetViewSet):
     model = Scheme
+    index_view_class = SchemeIndexView
     icon = 'doc-full'
     menu_label = 'Schemes'
     add_to_admin_menu = True
     menu_order = 100
-    list_display = ['name', 'organization', Column('grant_type', label='Type', accessor='get_grant_type_display'),
-                    Column('ends_at', label='Deadline', sort_key='ends_at'),
-                    Column('availability', label='Availability'), 'source_review_required', UpdatedAtColumn()]
-    list_filter = ['grant_type', 'organization', 'live', 'source_review_required']
+    list_display = [FilterColumn('availability', badge=True), 'name', FilterColumn('organization'), FilterColumn('grant_type', label='Type'),
+                    FilterColumn('ends_at', label='Deadline', parameter='ends_at__date', sort_key='ends_at'),
+                    FilterColumn('source_review_required', badge=True),
+                    count_column('extractions', 'extraction', 'scheme'),
+                    count_column('suggestions', 'suggestion', 'scheme'),
+                    FilterColumn('_updated_at', label='Updated', parameter='updated', sort_key='_updated_at')]
+    filterset_class = SchemeFilterSet
     list_select_related = ['organization']
+
+    def get_queryset(self, request):
+        return Scheme.objects.annotate(extractions_count=Count('extractions', distinct=True),
+                                       suggestions_count=Count('suggestions', distinct=True))
 
 
 register_snippet(SchemeViewSet)
@@ -29,15 +127,27 @@ register_snippet(SchemeViewSet)
 class OrganizationViewSet(SnippetViewSet):
     model = Organization
     icon = 'group'
-    list_display = ['name', Column('type', label='Type', accessor='get_type_display'), 'country', UpdatedAtColumn()]
-    list_filter = ['type', 'country', 'live']
+    list_display = ['name', FilterColumn('type'), FilterColumn('country'), FilterColumn('parent'),
+                    count_column('schemes', 'scheme', 'organization'),
+                    FilterColumn('_updated_at', label='Updated', parameter='updated', sort_key='_updated_at')]
+    filterset_class = OrganizationFilterSet
+    list_select_related = ['parent']
+
+    def get_queryset(self, request):
+        return Organization.objects.annotate(schemes_count=Count('schemes'))
 
 
 class CategoryViewSet(SnippetViewSet):
     model = Category
     icon = 'tag'
-    list_display = ['__str__', 'slug']
+    list_display = ['name', FilterColumn('slug'), FilterColumn('parent'),
+                    count_column('schemes', 'scheme', 'categories')]
+    list_filter = ['slug', 'parent']
+    list_select_related = ['parent']
     search_fields = ['name']
+
+    def get_queryset(self, request):
+        return Category.objects.annotate(schemes_count=Count('schemes'))
 
 
 class DirectoryViewSetGroup(SnippetViewSetGroup):
@@ -48,10 +158,6 @@ class DirectoryViewSetGroup(SnippetViewSetGroup):
 
 
 register_snippet(DirectoryViewSetGroup)
-
-
-class StatusColumn(Column):
-    cell_template_name = 'catalog/status_cell.html'
 
 
 class JobActionsColumn(Column):
@@ -85,10 +191,19 @@ class JobViewSet(SnippetViewSet):
     model = Job
     icon = 'history'
     inspect_view_enabled = True
-    list_display = ['id', '__str__', 'organization', 'llm_only', StatusColumn('status'), 'found', 'created', 'updated', 'failed',
-                    'finished_at', 'retry_of', JobActionsColumn('actions', label='Actions', accessor=lambda job: '')]
-    list_filter = ['adapter', 'status', 'llm_only']
+    list_display = ['id', '__str__', FilterColumn('adapter'), FilterColumn('organization'),
+                    FilterColumn('llm_only'), FilterColumn('status', badge=True),
+                    *[FilterColumn(name, sort_key=name) for name in ('found', 'created', 'updated', 'failed')],
+                    count_column('documents', 'fetcheddocument', 'job'),
+                    FilterColumn('finished_at', parameter='finished_at__date', sort_key='finished_at'),
+                    FilterColumn('retry_of'), JobActionsColumn('actions', label='Actions', accessor=lambda job: '')]
+    list_filter = {**dict.fromkeys(['adapter', 'organization', 'status', 'llm_only', 'retry_of',
+                                  'found', 'created', 'updated', 'failed'], ['exact']),
+                   'started_at': ['date'], 'finished_at': ['date', 'isnull']}
     list_select_related = ['organization', 'retry_of']
+
+    def get_queryset(self, request):
+        return Job.objects.annotate(documents_count=Count('documents'))
 
 
 class SourceResourceViewSet(SnippetViewSet):
@@ -97,8 +212,9 @@ class SourceResourceViewSet(SnippetViewSet):
     inspect_view_enabled = True
     inspect_view_fields = ['url', 'final_url', 'sha256', 'headers', 'rendered', 'checked_at']
 
-    list_display = ['url', 'rendered', 'checked_at']
-    list_filter = ['rendered']
+    list_display = ['url', FilterColumn('rendered'),
+                    FilterColumn('checked_at', parameter='checked_at__date', sort_key='checked_at')]
+    list_filter = {'rendered': ['exact'], 'checked_at': ['date']}
     search_fields = ['url']
 
     def get_queryset(self, request):
@@ -110,9 +226,16 @@ class FetchedDocumentViewSet(SnippetViewSet):
     model = FetchedDocument
     icon = 'doc-empty'
     inspect_view_enabled = True
-    list_display = ['url', 'job', 'content_type', 'ocr_used', 'fetched_at']
-    list_filter = ['ocr_used']
+    list_display = ['url', FilterColumn('job'), FilterColumn('content_type'), FilterColumn('ocr_used'),
+                    count_column('extractions', 'extraction', 'documents'),
+                    FilterColumn('fetched_at', parameter='fetched_at__date', sort_key='fetched_at')]
+    list_filter = {'job': ['exact'], 'extractions': ['exact'], 'content_type': ['exact'],
+                   'ocr_used': ['exact'], 'fetched_at': ['date']}
+    list_select_related = ['job']
     search_fields = ['url']
+
+    def get_queryset(self, request):
+        return FetchedDocument.objects.annotate(extractions_count=Count('extractions', distinct=True))
 
 
 class ExtractionViewSet(SnippetViewSet):
@@ -120,8 +243,16 @@ class ExtractionViewSet(SnippetViewSet):
     model = Extraction
     icon = 'cogs'
     inspect_view_enabled = True
-    list_display = ['__str__', 'scheme', 'doc_kind', 'status', 'confidence', 'created_at']
-    list_filter = ['status', 'doc_kind']
+    list_display = ['__str__', FilterColumn('scheme'), FilterColumn('doc_kind'), FilterColumn('status', badge=True),
+                    FilterColumn('confidence', sort_key='confidence'),
+                    count_column('documents', 'fetcheddocument', 'extractions'),
+                    FilterColumn('created_at', parameter='created_at__date', sort_key='created_at')]
+    list_filter = {'scheme': ['exact'], 'documents': ['exact'], 'status': ['exact'], 'doc_kind': ['exact'],
+                   'confidence': ['exact', 'gte', 'lte'], 'created_at': ['date']}
+    list_select_related = ['scheme']
+
+    def get_queryset(self, request):
+        return Extraction.objects.annotate(documents_count=Count('documents', distinct=True))
 
 
 class PipelineViewSetGroup(SnippetViewSetGroup):
@@ -142,8 +273,12 @@ class SuggestionViewSet(SnippetViewSet):
     menu_order = 130
     inspect_view_enabled = True
     list_per_page = 50
-    list_display = ['__str__', 'scheme', 'url', 'status', 'created_at']
-    list_filter = ['kind', 'status']
+    list_display = ['__str__', FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('url'),
+                    FilterColumn('status', badge=True),
+                    FilterColumn('created_at', parameter='created_at__date', sort_key='created_at')]
+    list_filter = {'kind': ['exact'], 'scheme': ['exact'], 'url': ['exact'], 'status': ['exact'],
+                   'created_at': ['date']}
+    list_select_related = ['scheme']
     search_fields = ['message', 'url']
 
 
