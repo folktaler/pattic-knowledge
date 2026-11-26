@@ -1,4 +1,5 @@
 import json
+import re
 from decimal import Decimal
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element
@@ -141,6 +142,17 @@ def stages(values):
     if len(picked) >= 3 and picked[-1] - picked[0] == len(picked) - 1:
         return f'{names[0]} to {names[-1].lower()}'
     return ', '.join(names[:1] + [n.lower() for n in names[1:]])
+
+
+ACRONYM = re.compile(r'\(([^()]+)\)(\s+—\s+.+)?\s*$')
+
+
+@register.filter
+def short_name(name):
+    """'Department of Health Research (DHR)' → 'DHR', '… (USIEF) — Fulbright' → 'USIEF — Fulbright'.
+    Names without an acronym stay as they are."""
+    match = ACRONYM.search(name or '')
+    return match.group(1).strip() + (match.group(2) or '').rstrip() if match else name
 
 
 @register.filter
