@@ -6,9 +6,11 @@ from django.contrib.auth.models import Permission
 from django.db.models import Count, Q
 from django.http import QueryDict
 from django.middleware.csrf import get_token
+from django.templatetags.static import static
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.html import format_html
 from wagtail import hooks
 
 from wagtail.admin.filters import WagtailFilterSet
@@ -290,3 +292,8 @@ def catalog_dashboard(request, panels):
     from .dashboard import CatalogDashboardPanel
     if any(request.user.has_perm(f'catalog.view_{model}') for model in ('scheme', 'job', 'extraction', 'suggestion', 'sourceresource', 'fetcheddocument')):
         panels.append(CatalogDashboardPanel())
+
+
+@hooks.register('insert_global_admin_css')
+def editor_css():
+    return format_html('<link rel="stylesheet" href="{}">', static('catalog/editor.css'))

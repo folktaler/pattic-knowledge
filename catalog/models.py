@@ -55,9 +55,11 @@ class Organization(EditorialRecord, index.Indexed):
                                     related_name='+')
 
     panels = [
-        FieldPanel('name'), FieldPanel('aliases'), FieldPanel('slug'),
-        FieldRowPanel([FieldPanel('type'), FieldPanel('country')]),
-        FieldPanel('parent'), FieldPanel('url'), FieldPanel('description'), FieldPanel('cover_image'),
+        MultiFieldPanel([
+            FieldPanel('name'), FieldPanel('aliases'), FieldPanel('slug'),
+            FieldRowPanel([FieldPanel('type'), FieldPanel('country')]), FieldPanel('parent'),
+        ], heading='Organization'),
+        MultiFieldPanel([FieldPanel('url'), FieldPanel('description'), FieldPanel('cover_image')], heading='Profile'),
     ]
     search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name')]
 
@@ -218,35 +220,57 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
 
     edit_handler = TabbedInterface([
         ObjectList([
-            FieldPanel('name'), FieldPanel('slug'),
-            FieldRowPanel([FieldPanel('organization'), FieldPanel('previous')]),
-            FieldRowPanel([FieldPanel('grant_type'), FieldPanel('applicant_type')]),
-            FieldRowPanel([FieldPanel('starts_at'), FieldPanel('ends_at')]),
-            FieldPanel('excerpt'), FieldPanel('description'),
-            FieldPanel('categories', widget=forms.CheckboxSelectMultiple), FieldPanel('tags'),
+            MultiFieldPanel([
+                FieldPanel('name'), FieldPanel('slug'),
+                FieldRowPanel([FieldPanel('organization'), FieldPanel('previous')]),
+            ], heading='Scheme'),
+            MultiFieldPanel([
+                FieldRowPanel([FieldPanel('grant_type'), FieldPanel('applicant_type')]),
+                FieldRowPanel([FieldPanel('starts_at'), FieldPanel('ends_at')]),
+            ], heading='Type and dates'),
+            MultiFieldPanel([FieldPanel('excerpt'), FieldPanel('description')], heading='Summary'),
+            MultiFieldPanel([
+                FieldPanel('categories', widget=forms.CheckboxSelectMultiple), FieldPanel('tags'),
+            ], heading='Subjects and themes'),
         ], heading='Details'),
         ObjectList([
             FieldPanel('eligibility_description'),
-            FieldPanel('career_stages'), FieldPanel('min_qualification'),
-            FieldRowPanel([FieldPanel('age_min'), FieldPanel('age_max'), FieldPanel('max_years_since_phd')]),
-            FieldPanel('employment_requirement'), FieldPanel('restricted_to'), FieldPanel('host_institution_types'),
+            MultiFieldPanel([
+                FieldPanel('career_stages'),
+                FieldRowPanel([FieldPanel('min_qualification'), FieldPanel('employment_requirement')]),
+                FieldRowPanel([FieldPanel('age_min'), FieldPanel('age_max'), FieldPanel('max_years_since_phd')]),
+                FieldPanel('restricted_to'),
+            ], heading='Applicant profile'),
+            FieldPanel('host_institution_types'),
             MultiFieldPanel([FieldPanel('applicant_rule'), FieldPanel('applicant_countries')], heading='Applicant countries'),
             MultiFieldPanel([FieldPanel('work_rule'), FieldPanel('work_countries')], heading='Work location'),
         ], heading='Eligibility'),
         ObjectList([
-            FieldRowPanel([FieldPanel('amount_min'), FieldPanel('amount_max'), FieldPanel('currency'),
-                           FieldPanel('amount_period')]),
-            FieldPanel('covered_costs'), FieldRowPanel([FieldPanel('duration_months'), FieldPanel('application_fee')]),
-            FieldPanel('application_instructions'),
-            FieldRowPanel([FieldPanel('application_mode'), FieldPanel('requires_endorsement')]),
-            FieldPanel('application_url'), FieldPanel('official_url'), FieldPanel('source_url'),
-            FieldPanel('last_verified_at'),
-            InlinePanel('documents', heading='Official documents', label='Document'),
-        ], heading='Funding & application'),
+            MultiFieldPanel([
+                FieldRowPanel([FieldPanel('amount_min'), FieldPanel('amount_max')]),
+                FieldRowPanel([FieldPanel('currency'), FieldPanel('amount_period')]),
+                FieldRowPanel([FieldPanel('application_fee'), FieldPanel('duration_months')]),
+            ], heading='Award amount'),
+            FieldPanel('covered_costs'),
+        ], heading='Funding'),
         ObjectList([
-            FieldPanel('protected_fields'), FieldPanel('source_review_required', read_only=True),
-            HelpPanel(template='catalog/source_proposals.html', heading='Latest source proposals'), FieldPanel('accept_source'),
-            FieldPanel('reviewed_sources'), FieldPanel('source_extraction_id'),
+            MultiFieldPanel([
+                FieldRowPanel([FieldPanel('application_mode'), FieldPanel('requires_endorsement')]),
+                FieldPanel('application_instructions'),
+            ], heading='How to apply'),
+            MultiFieldPanel([
+                FieldPanel('application_url'), FieldPanel('official_url'), FieldPanel('source_url'),
+                FieldPanel('last_verified_at'),
+            ], heading='Links'),
+            InlinePanel('documents', heading='Official documents', label='Document'),
+        ], heading='Application'),
+        ObjectList([
+            MultiFieldPanel([
+                FieldPanel('source_review_required', read_only=True),
+                HelpPanel(template='catalog/source_proposals.html'),
+                FieldPanel('accept_source'), FieldPanel('reviewed_sources'),
+            ], heading='Latest source proposals'),
+            FieldPanel('protected_fields'),
         ], heading='Automation'),
     ])
     search_fields = [

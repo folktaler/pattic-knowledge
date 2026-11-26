@@ -1,0 +1,7 @@
+/* Edit forms: lay out checkbox lists in columns instead of one tall list. */
+[data-edit-form] .w-field--checkbox_select_multiple { display: block; }
+[data-edit-form] .w-field--checkbox_select_multiple .w-field__input > div {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0 1.5rem;
+}
+/* Keep inputs in a field row level when only some fields have help text. */
+[data-edit-form] .w-field-row { align-items: end; }
