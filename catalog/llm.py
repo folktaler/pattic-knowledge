@@ -194,25 +194,35 @@ def _openai(secret, model, prompt, schema, text):
             if part['type'] == 'refusal':
                 raise LLMError(f'Refused: {part["refusal"]}')
             if part['type'] == 'output_text':
-                return json.loads(part['text']), result.get('usage') or {}
+                usage = result.get('usage') or {}
+                cached = (usage.get('input_tokens_details') or {}).get('cached_tokens') or 0
+                return json.loads(part['text']), {
+                    'input_tokens': (usage.get('input_tokens') or 0) - cached, 'cache_read_tokens': cached,
+                    'cache_write_tokens': 0, 'output_tokens': usage.get('output_tokens') or 0}
     raise LLMError('No output text in the response.')
 
 
 def _anthropic(secret, model, prompt, schema, text):
     """Returns (the schema-conformant dict for the text, token usage)."""
     result = _post('https://api.anthropic.com/v1/messages', {
-        'model': model, 'max_tokens': 16000, 'system': prompt, 'messages': [{'role': 'user', 'content': text}],
+        # The system prompt is identical across a run's calls, so it is cached and billed at the cache-read rate.
+        'model': model, 'max_tokens': 16000,
+        'system': [{'type': 'text', 'text': prompt, 'cache_control': {'type': 'ephemeral'}}], 'messages': [{'role': 'user', 'content': text}],
         'output_config': {'format': {'type': 'json_schema', 'schema': schema}},
     }, {'x-api-key': secret, 'anthropic-version': '2026-10-21'})
     if result.get('stop_reason') != 'end_turn':
         raise LLMError(f'stop_reason {result.get("stop_reason")}: {result.get("stop_details")}')
     for block in result['content']:
         if block['type'] == 'text':
-            return json.loads(block['text']), result.get('usage') or {}
+            usage = result.get('usage') or {}
+            return json.loads(block['text']), {
+                'input_tokens': usage.get('input_tokens') or 0, 'cache_read_tokens': usage.get('cache_read_input_tokens') or 0,
+                'cache_write_tokens': usage.get('cache_creation_input_tokens') or 0, 'output_tokens': usage.get('output_tokens') or 0}
     raise LLMError('No output text in the response.')
 
 
 def extract(provider, secret, model, prompt, schema, text):
+    """Returns (unpacked fields, usage): input_tokens (uncached), cache_read_tokens, cache_write_tokens, output_tokens."""
     call = {'openai': _openai, 'anthropic': _anthropic}[provider]
     for attempt in range(2):
         try:

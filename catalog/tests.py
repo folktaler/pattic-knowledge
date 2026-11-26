@@ -551,11 +551,12 @@ class EvidenceTests(TestCase):
                     'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': '{"ok": true}'}]}
         with patch('catalog.llm._post', return_value=response) as post, patch('catalog.llm.unpack', side_effect=lambda data: data):
             self.assertEqual(llm.extract('anthropic', 'key', 'claude-haiku-5-5', 'Prompt', {'type': 'object'}, 'Text'),
-                             ({'ok': True}, {'input_tokens': 5}))
+                             ({'ok': True}, {'input_tokens': 5, 'cache_read_tokens': 0, 'cache_write_tokens': 0, 'output_tokens': 0}))
         url, body, headers = post.call_args.args
         self.assertEqual(url, 'https://api.anthropic.com/v1/messages')
         self.assertEqual((body['system'], body['messages'], body['output_config']['format']['schema']),
-                         ('Prompt', [{'role': 'user', 'content': 'Text'}], {'type': 'object'}))
+                         ([{'type': 'text', 'text': 'Prompt', 'cache_control': {'type': 'ephemeral'}}],
+                          [{'role': 'user', 'content': 'Text'}], {'type': 'object'}))
         self.assertEqual(headers['x-api-key'], 'key')
         with patch('catalog.llm._post', return_value={**response, 'stop_reason': 'refusal', 'stop_details': {'category': 'cyber'}}):
             with self.assertRaises(llm.LLMError):

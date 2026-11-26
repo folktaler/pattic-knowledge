@@ -65,7 +65,7 @@ def to_model(name, value):
 
 
 @transaction.atomic
-def apply(org, call, docs, fields, evidence, settings, version, raw_output=None):
+def apply(org, call, docs, fields, evidence, settings, version, raw_output=None, usage=None):
     """Apply only changed source facts, leaving other editorial corrections intact."""
     scheme = Scheme.objects.select_for_update().filter(slug=call.slug).first()
     # Automated publication must not overwrite a draft, lock, or editorial withdrawal.
@@ -116,11 +116,12 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None)
     else:
         Scheme.objects.filter(pk=scheme.pk).update(last_verified_at=scheme.last_verified_at)
     # Record new inputs even if the model returned identical fields, so subsequent runs can reuse them.
-    if not last or output != last.output or last.prompt_version != version or set(last.documents.all()) != set(docs):
+    # Every LLM request is recorded, for its token usage.
+    if usage or not last or output != last.output or last.prompt_version != version or set(last.documents.all()) != set(docs):
         Extraction.objects.create(
             scheme=scheme, doc_kind=c.DocKind.NEW_CALL, model=settings.model, prompt_version=version,
             output=output, evidence=evidence, raw_output=raw_output or {}, status=c.ExtractionStatus.APPLIED,
-            applied_revision=revision or scheme.live_revision).documents.set(docs)
+            applied_revision=revision or scheme.live_revision, **(usage or {})).documents.set(docs)
     return 'created' if created else 'updated' if changed or review_changed else 'unchanged'
 
 

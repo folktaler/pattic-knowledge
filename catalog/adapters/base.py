@@ -247,8 +247,8 @@ class Adapter(ABC):
             job.write(f'{call.slug}: failed: {error!r}')
             job.save()
 
-        def publish(call, docs, fields, checked, raw_output=None):
-            result = pipeline.apply(job.organization, call, docs, fields, checked, settings, version, raw_output)
+        def publish(call, docs, fields, checked, raw_output=None, usage=None):
+            result = pipeline.apply(job.organization, call, docs, fields, checked, settings, version, raw_output, usage)
             if result != 'unchanged':
                 setattr(job, result, getattr(job, result) + 1)
             job.write(f'{call.slug}: {result}')
@@ -296,7 +296,7 @@ class Adapter(ABC):
                 for future in as_completed(pending):
                     call, docs, text = pending[future]
                     try:
-                        data, _ = future.result()
+                        data, usage = future.result()
                         fields, checked, notes = pipeline.verify(data, docs)
                         for note in notes:
                             job.write(f'{call.slug}: {note}')
@@ -304,10 +304,10 @@ class Adapter(ABC):
                             extraction = Extraction.objects.create(
                                 scheme=Scheme.objects.filter(slug=call.slug).first(), model=settings.model,
                                 prompt_version=version, doc_kind=c.DocKind.NEW_CALL, output={**fields, **call.facts},
-                                raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE)
+                                raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE, **usage)
                             extraction.documents.set(docs)
                             raise ValueError(f'Evidence needs review (extraction {extraction.pk}); publication withheld.')
-                        publish(call, docs, fields, checked, data)
+                        publish(call, docs, fields, checked, data, usage)
                     except Exception as error:
                         fail(call, error)
             job.status = (c.JobStatus.SUCCESS if not job.failed else

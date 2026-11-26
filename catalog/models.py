@@ -560,6 +560,11 @@ class Extraction(models.Model):
     evidence = models.JSONField(default=dict, help_text='Per-field evidence, source, check status and reason.')
     raw_output = models.JSONField(default=dict, blank=True, help_text='Original extraction before evidence checks.')
     confidence = models.FloatField(null=True, blank=True)
+    # LLM token usage; null when the extraction was reused or rechecked without an LLM request.
+    input_tokens = models.PositiveIntegerField(null=True, blank=True, help_text='Uncached input tokens.')
+    cache_read_tokens = models.PositiveIntegerField(null=True, blank=True)
+    cache_write_tokens = models.PositiveIntegerField(null=True, blank=True)
+    output_tokens = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=c.ExtractionStatus.choices, default=c.ExtractionStatus.PENDING)
     applied_revision = models.ForeignKey('wagtailcore.Revision', null=True, blank=True, on_delete=models.SET_NULL,
                                          related_name='+')
