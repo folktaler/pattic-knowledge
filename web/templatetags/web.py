@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element
@@ -152,3 +153,24 @@ def intcomma(value):
 @register.filter
 def is_pdf(url):
     return urlsplit(url or '').path.lower().endswith('.pdf')
+
+
+@register.filter
+def ld_json(data):
+    """A JSON-LD <script>, escaped so text in the data cannot close the tag."""
+    text = json.dumps(data, ensure_ascii=False).translate({ord('<'): '\\u003c', ord('>'): '\\u003e', ord('&'): '\\u0026'})
+    return mark_safe(f'<script type="application/ld+json">{text}</script>')
+
+
+@register.simple_tag(takes_context=True)
+def canonical_url(context):
+    """The page's absolute URL without filters or search, keeping only a page number past 1."""
+    request = context['request']
+    url = request.build_absolute_uri(request.path)
+    page = request.GET.get('page', '')
+    return f'{url}?page={page}' if page.isdigit() and int(page) > 1 else url
+
+
+@register.simple_tag(takes_context=True)
+def absolute_url(context, path):
+    return context['request'].build_absolute_uri(path)

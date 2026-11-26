@@ -2,7 +2,8 @@
 {% load web %}
 
 {% block title %}{{ scheme.name }} · {{ scheme.organization.name }} · India Science Grants{% endblock %}
-{% block description %}{{ scheme.excerpt|default:scheme.name }}{% endblock %}
+{% block meta %}{% include 'web/includes/meta.html' with title=scheme.name description=scheme.excerpt|default:scheme.name image=scheme.organization.logo %}{% endblock %}
+{% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}{% endblock %}
 
 {% block content %}
 {% with org=scheme.organization status=scheme.availability %}

@@ -1,6 +1,7 @@
 {% extends 'web/base.html' %}
 
 {% block title %}{% if query %}“{{ query }}” · {% endif %}Grants · India Science Grants{% endblock %}
+{% block meta %}{% include 'web/includes/meta.html' with title='Grants' description='Grants, fellowships, travel grants and awards for researchers in India, with deadlines and eligibility.' %}{% endblock %}
 
 {% block content %}
 <div class="container">

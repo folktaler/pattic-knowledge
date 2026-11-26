@@ -11,6 +11,8 @@ from catalog import choices as c
 from catalog.countries import COUNTRIES
 from catalog.models import Category, Organization, Scheme
 
+from . import seo
+
 PER_PAGE = 30
 
 STATUSES = [
@@ -230,14 +232,18 @@ def home(request):
                    'institutions': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
         'fields': field_tree(live.filter(status_q('active'))),
+        'ld': seo.website(request),
     })
 
 
 def grant(request, slug):
     scheme = get_object_or_404(
-        Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'previous'), slug=slug)
+        Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'organization__logo', 'previous'), slug=slug)
+    org = scheme.organization
     return render(request, 'web/grant.html', {
         'scheme': scheme,
+        'ld': seo.grant(request, scheme),
+        'breadcrumbs': seo.breadcrumbs(request, (org.name, 'institution', org.slug), (scheme.name, 'grant', scheme.slug)),
         'categories': scheme.categories.select_related('parent'),
         'documents': scheme.documents.select_related('document'),
         'next_rounds': scheme.next_rounds.filter(live=True),
@@ -306,6 +312,9 @@ def institution(request, slug):
     organization = get_object_or_404(Organization.objects.filter(live=True).select_related('parent__icon', 'logo'), slug=slug)
     return scheme_list(request, organization, template='web/institution.html', extra={
         'organization': organization,
+        'ld': seo.organization(request, organization),
+        'breadcrumbs': seo.breadcrumbs(request, ('Institutions', 'institutions'),
+                                       (organization.name, 'institution', organization.slug)),
         'children': organization.children.filter(live=True).select_related('icon'),
     })
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}India Science Grants{% endblock %}</title>
-  <meta name="description" content="{% block description %}Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international institutions.{% endblock %}">
+{% block meta %}{% include 'web/includes/meta.html' %}{% endblock %}
   {# Apply the stored theme before first paint; no stored value follows the system. #}
   <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="{% static 'web/vendor/oat.min.css' %}">

@@ -1,0 +1,16 @@
+{% load web wagtailimages_tags %}{# Takes optional title, description, image (a Wagtail image) and type (og:type). #}
+{% canonical_url as canonical %}{% firstof description 'Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international institutions.' as desc %}
+  <meta name="description" content="{{ desc }}">
+  <link rel="canonical" href="{{ canonical }}">
+  {% if request.GET.q %}<meta name="robots" content="noindex, follow">{% endif %}
+  <meta property="og:site_name" content="India Science Grants">
+  <meta property="og:type" content="{{ type|default:'website' }}">
+  <meta property="og:title" content="{% firstof title 'India Science Grants' %}">
+  <meta property="og:description" content="{{ desc }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:locale" content="en_IN">
+  {% if image and not image.is_svg %}{% image image max-1200x630 as og %}
+  <meta property="og:image" content="{% absolute_url og.url %}">
+  <meta property="og:image:width" content="{{ og.width }}">
+  <meta property="og:image:height" content="{{ og.height }}">{% endif %}
+  <meta name="twitter:card" content="summary">
