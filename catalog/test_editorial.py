@@ -91,7 +91,6 @@ class EditorialOwnershipTests(TestCase):
         for name, field in form.fields.items():
             prepared = field.prepare_value(form.initial.get(name))
             data[name] = '' if prepared is None else prepared
-        data['accept_source'] = []
         for formset in form.formsets.values():
             for name, field in formset.management_form.fields.items():
                 data[formset.management_form.add_prefix(name)] = formset.management_form.initial.get(name, '')
@@ -107,7 +106,7 @@ class EditorialOwnershipTests(TestCase):
         self.scheme.refresh_from_db()
         self.assertTrue(self.scheme.source_review_required)
         form_class, data = self.form_data()
-        data.update(accept_source=['description'], reviewed_sources=True)
+        data.update({'action-publish': 'accept', 'source-description': 'source'})
         form = form_class(data=data, instance=self.scheme)
         self.assertTrue(form.is_valid(), form.errors)
         instance = form.save(commit=False)
@@ -153,11 +152,11 @@ class EditorialOwnershipTests(TestCase):
     def test_native_form_rejects_stale_proposals_and_partial_funding_unprotection(self):
         self.edit(description='Editorial rewrite', amount_max=2000)
         form_class, data = self.form_data()
-        data.update(accept_source=['description'], source_extraction_id=0)
+        data.update({'action-publish': 'accept', 'source-description': 'source', 'source_extraction_id': 0})
         form = form_class(data=data, instance=self.scheme)
         self.assertFalse(form.is_valid())
         self.assertIn('Reload', str(form.non_field_errors()))
-        data.update(accept_source=[], protected_fields=['amount_max'])
+        data.update({'action-publish': '', 'protected_fields': ['amount_max']})
         form = form_class(data=data, instance=self.scheme)
         self.assertFalse(form.is_valid())
         self.assertIn('protected_fields', form.errors)

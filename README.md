@@ -73,21 +73,21 @@ lines are persisted as they happen, including before a process interruption.
 
 ### Editorial corrections
 
-Publishing manual edits to a scheme automatically makes those fields editor-managed.
+Publishing manual edits to a scheme automatically makes those fields protected.
 Scraping preserves them, including prose that a later LLM extraction rewords. Other
 fields continue updating. Ownership is stored in Wagtail revisions: draft changes
 remain drafts, publishing activates them, and revision history records the changes.
 Existing published corrections are protected by the migration.
 
-The scheme's **Automation** tab uses standard Wagtail fields:
+The scheme's **Manual review** tab:
 
-- **Editor-managed fields:** clear a selection and publish to resume automatic updates
+- **Source changes:** where the latest extraction disagrees with a protected field, pick
+  Current or New per field and click **Accept changes** (publishes). Accepted fields stay
+  protected. Source-text changes (or changed discovery facts) flag protected schemes for
+  review; new LLM phrasing or prompt/model changes alone do not. Accepting clears the flag,
+  which is also visible/filterable in the list.
+- **Protected fields:** clear a selection and publish to resume automatic updates
   on the next scrape, including when the latest extraction is already cached.
-- **Latest source proposals / Accept source proposals:** inspect and apply selected
-  source values through normal publishing. Accepted fields stay editor-managed.
-- **Source review required / I have reviewed the source changes:** source-text changes
-  (or changed discovery facts) flag protected schemes for review. New LLM phrasing or
-  prompt/model changes alone do not. Review state is also visible/filterable in the list.
 
 Amounts, currency, period and application fee are protected and accepted together.
 Imported slugs are fixed source identities, preventing edits from creating duplicates

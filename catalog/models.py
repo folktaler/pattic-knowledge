@@ -5,6 +5,7 @@ from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from modelcluster.models import ClusterableModel
@@ -98,17 +99,21 @@ def editorial_field_choices():
     return [(name, str(Scheme._meta.get_field(name).verbose_name).capitalize()) for name in FIELDS_MANAGED]
 
 
+class ReviewTab(ObjectList):
+    """Tab whose heading counts the protected fields where the source disagrees."""
+    class BoundPanel(ObjectList.BoundPanel):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            if count := len(getattr(self.form, 'differences', [])):
+                self.heading = f'{self.heading} ({count})'
+
+
 class SchemeAdminForm(WagtailAdminModelForm):
-    accept_source = forms.MultipleChoiceField(
-        required=False, widget=forms.CheckboxSelectMultiple, label='Accept source proposals',
-        help_text='Apply selected proposals when publishing. These fields remain editor-managed. Funding proposals apply together.')
-    reviewed_sources = forms.BooleanField(required=False, label='I have reviewed the source changes')
     source_extraction_id = forms.IntegerField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.source, differences = self.instance.source_differences()
-        self.fields['accept_source'].choices = [(name, label) for name, label, *_ in differences]
+        self.source, self.differences = self.instance.source_differences()
         self.initial['source_extraction_id'] = self.source.pk if self.source else None
         if self.source:
             self.fields['slug'].disabled = True
@@ -121,16 +126,16 @@ class SchemeAdminForm(WagtailAdminModelForm):
         protected = set(data.get('protected_fields', []))
         if protected & FUNDING and not FUNDING <= protected:
             self.add_error('protected_fields', 'Manage amount, currency, period and application fee together; select or clear all five.')
-        if data.get('accept_source') or data.get('reviewed_sources'):
+        # "Accept changes" is a publish button carrying the per-field current/source choices.
+        if self.data.get('action-publish') == 'accept':
             if not self.source or data.get('source_extraction_id') != self.source.pk:
-                raise ValidationError('New source proposals are available. Reload this page before reviewing them.')
-        accepted = set(data.get('accept_source', []))
-        if accepted & FUNDING:
-            accepted |= FUNDING & self.source.output.keys()
-        for name in accepted:
-            data[name] = to_model(name, self.source.output[name])
-            protected.add(name)
-        if data.get('reviewed_sources'):
+                raise ValidationError('New source changes are available. Reload this page before reviewing them.')
+            accepted = {name for name, *_ in self.differences if self.data.get(f'source-{name}') == 'source'}
+            if accepted & FUNDING:
+                accepted |= FUNDING & self.source.output.keys()
+            for name in accepted:
+                data[name] = to_model(name, self.source.output[name])
+                protected.add(name)
             self.instance.source_review_required = False
         data['protected_fields'] = protect(protected)
         return data
@@ -201,11 +206,11 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
                                                help_text='Eg: forwarded by the head of institution.')
     last_verified_at = models.DateTimeField(null=True, blank=True)
     protected_fields = ChoiceArrayField(models.CharField(max_length=64, choices=editorial_field_choices),
-        blank=True, default=list, verbose_name='Editor-managed fields',
-        help_text='Published edits are protected automatically. Clear a field to resume automatic updates on the next scrape. '
-                  'Amount, currency, period and application fee are managed together.')
+        blank=True, default=list, verbose_name='Protected fields',
+        help_text='These fields will be protected from automated filling and will only be changed via manual edits. '
+                  'Amount, currency, period and application fee are protected together.')
     source_review_required = models.BooleanField(default=False, editable=False,
-        help_text='Source text changed since the previous extraction. Editor-managed fields may need review.')
+        help_text='Source text changed since the previous extraction. Protected fields may need review.')
 
     base_form_class = SchemeAdminForm
 
@@ -255,14 +260,12 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             ], heading='Links'),
             InlinePanel('documents', heading='Official documents', label='Document'),
         ], heading='Application'),
-        ObjectList([
+        ReviewTab([
             MultiFieldPanel([
-                FieldPanel('source_review_required', read_only=True),
                 HelpPanel(template='catalog/source_proposals.html'),
-                FieldPanel('accept_source'), FieldPanel('reviewed_sources'),
-            ], heading='Latest source proposals'),
+            ], heading='Source changes'),
             FieldPanel('protected_fields'),
-        ], heading='Automation'),
+        ], heading='Manual review'),
     ])
     search_fields = [
         index.SearchField('name'), index.AutocompleteField('name'), index.SearchField('excerpt'),
@@ -290,7 +293,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
         return self.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if self.pk else None
 
     def source_differences(self):
-        """Latest extraction and the editor-managed fields where it disagrees with this scheme."""
+        """Latest extraction and the protected fields where it disagrees with this scheme."""
         from .editorial import proposed_value, value
         source = self.latest_extraction
         if not source:
@@ -307,13 +310,17 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             return 'No source extraction yet.'
         from django.urls import reverse
         show = lambda v: ', '.join(map(str, v)) if isinstance(v, list) else '—' if v in (None, '') else v
-        rows = format_html_join('', '<tr><th>{}</th><td><pre>{}</pre></td><td><pre>{}</pre></td></tr>',
-                                ((label, show(current), show(proposed)) for _, label, current, proposed in differences))
-        table = format_html('<table class="listing"><thead><tr><th>Field</th><th>Current</th><th>Source proposes</th></tr></thead>'
+        radio = '<td><label><input type="radio" name="source-{}" value="%s"%s> <pre>{}</pre></label></td>'
+        rows = format_html_join('', '<tr><th>{}</th>' + radio % ('current', ' checked') + radio % ('source', '') + '</tr>',
+                                ((label, name, show(current), name, show(proposed))
+                                 for name, label, current, proposed in differences))
+        table = format_html('<table class="listing"><thead><tr><th>Field</th><th>Current</th><th>New</th></tr></thead>'
                             '<tbody>{}</tbody></table>', rows) if differences else \
-            'The source agrees with all editor-managed fields.'
-        return format_html('<p><a href="{}">Inspect source extraction #{}</a></p>{}',
-                           reverse('wagtailsnippets_catalog_extraction:inspect', args=[source.pk]), source.pk, table)
+            'The source agrees with all protected fields.'
+        button = mark_safe('<p><button type="submit" name="action-publish" value="accept" class="button">Accept changes</button></p>') \
+            if differences or self.source_review_required else ''
+        return format_html('<p><a href="{}">Inspect source extraction #{}</a></p>{}{}',
+                           reverse('wagtailsnippets_catalog_extraction:inspect', args=[source.pk]), source.pk, table, button)
 
     def save_revision(self, *args, automated=False, **kwargs):
         from .editorial import FIELDS_MANAGED, protect, value

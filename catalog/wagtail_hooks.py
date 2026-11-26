@@ -112,14 +112,20 @@ class SchemeEditView(EditView):
         scheme = self.object
         if scheme.source_review_required:
             _, differences = scheme.source_differences()
-            messages.warning(request, (f'The source now disagrees with editor-managed fields: {", ".join(d[1] for d in differences)}. '
-                                       if differences else 'The source changed, but agrees with all editor-managed fields. ')
-                             + 'Compare and accept proposals, or tick "I have reviewed", under Automation → Latest source proposals.')
+            messages.warning(request, (f'The source now disagrees with protected fields: {", ".join(d[1] for d in differences)}. '
+                                       if differences else 'The source changed, but agrees with all protected fields. ')
+                             + 'Review them under Manual review and click "Accept changes".')
         if scheme.availability != 'closed' and (not scheme.last_verified_at or scheme.last_verified_at < timezone.now() - timedelta(days=30)):
             since = f'since {timezone.localtime(scheme.last_verified_at):%d %b %Y}' if scheme.last_verified_at else 'ever'
             messages.warning(request, f'Not verified {since}. Check the official page, then update "Last verified at" '
                                       'under Application → Links.')
         return super().get(request, *args, **kwargs)
+
+    def get_success_url(self):
+        # "Accept changes" returns to the review queue.
+        if self.request.POST.get('action-publish') == 'accept':
+            return f'{super().get_success_url()}?availability=current&source_review_required=True'
+        return super().get_success_url()
 
 
 class SchemeViewSet(SnippetViewSet):
