@@ -18,8 +18,8 @@ class SchemeViewSet(SnippetViewSet):
     menu_order = 100
     list_display = ['name', 'organization', Column('grant_type', label='Type', accessor='get_grant_type_display'),
                     Column('ends_at', label='Deadline', sort_key='ends_at'),
-                    Column('availability', label='Availability'), UpdatedAtColumn()]
-    list_filter = ['grant_type', 'organization', 'live']
+                    Column('availability', label='Availability'), 'source_review_required', UpdatedAtColumn()]
+    list_filter = ['grant_type', 'organization', 'live', 'source_review_required']
     list_select_related = ['organization']
 
 

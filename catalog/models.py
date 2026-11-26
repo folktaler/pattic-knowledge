@@ -4,13 +4,14 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
+from django.utils.html import format_html, format_html_join
 from django.utils.text import slugify
 from modelcluster.contrib.taggit import ClusterTaggableManager
 from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from modelcluster.models import ClusterableModel
 from taggit.models import TaggedItemBase
 from wagtail.admin.forms import WagtailAdminModelForm
-from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
 from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
 from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
 from wagtail.search import index
@@ -95,6 +96,51 @@ class SchemeTag(TaggedItemBase):
     content_object = ParentalKey('Scheme', on_delete=models.CASCADE, related_name='tagged_items')
 
 
+def editorial_field_choices():
+    from .editorial import FIELDS_MANAGED
+    return [(name, str(Scheme._meta.get_field(name).verbose_name).capitalize()) for name in FIELDS_MANAGED]
+
+
+class SchemeAdminForm(WagtailAdminModelForm):
+    accept_source = forms.MultipleChoiceField(
+        required=False, widget=forms.CheckboxSelectMultiple, label='Accept source proposals',
+        help_text='Apply selected proposals when publishing. These fields remain editor-managed. Funding proposals apply together.')
+    reviewed_sources = forms.BooleanField(required=False, label='I have reviewed the source changes')
+    source_extraction_id = forms.IntegerField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.source = self.instance.latest_extraction
+        self.fields['accept_source'].choices = [
+            (name, label) for name, label in editorial_field_choices()
+            if name in (self.instance.protected_fields or []) and self.source and name in self.source.output]
+        self.initial['source_extraction_id'] = self.source.pk if self.source else None
+        if self.source:
+            self.fields['slug'].disabled = True
+            self.fields['slug'].help_text = 'Source identity; cannot be changed for an imported scheme.'
+
+    def clean(self):
+        data = super().clean()
+        from .editorial import FUNDING, protect
+        from .pipeline import to_model
+        protected = set(data.get('protected_fields', []))
+        if protected & FUNDING and not FUNDING <= protected:
+            self.add_error('protected_fields', 'Manage amount, currency, period and application fee together; select or clear all five.')
+        if data.get('accept_source') or data.get('reviewed_sources'):
+            if not self.source or data.get('source_extraction_id') != self.source.pk:
+                raise ValidationError('New source proposals are available. Reload this page before reviewing them.')
+        accepted = set(data.get('accept_source', []))
+        if accepted & FUNDING:
+            accepted |= FUNDING & self.source.output.keys()
+        for name in accepted:
+            data[name] = self.source.output[name] if name == 'tags' else to_model(name, self.source.output[name])
+            protected.add(name)
+        if data.get('reviewed_sources'):
+            self.instance.source_review_required = False
+        data['protected_fields'] = protect(protected)
+        return data
+
+
 class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     """One announcement of a funding opportunity. A scheme that recurs gets a new row per round, linked by `previous`."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='schemes')
@@ -160,6 +206,14 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     requires_endorsement = models.BooleanField(null=True, blank=True,
                                                help_text='Eg: forwarded by the head of institution.')
     last_verified_at = models.DateTimeField(null=True, blank=True)
+    protected_fields = ChoiceArrayField(models.CharField(max_length=64, choices=editorial_field_choices),
+        blank=True, default=list, verbose_name='Editor-managed fields',
+        help_text='Published edits are protected automatically. Clear a field to resume automatic updates on the next scrape. '
+                  'Amount, currency, period and application fee are managed together.')
+    source_review_required = models.BooleanField(default=False, editable=False,
+        help_text='Source text changed since the previous extraction. Editor-managed fields may need review.')
+
+    base_form_class = SchemeAdminForm
 
     edit_handler = TabbedInterface([
         ObjectList([
@@ -188,6 +242,11 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             FieldPanel('last_verified_at'),
             InlinePanel('documents', heading='Official documents', label='Document'),
         ], heading='Funding & application'),
+        ObjectList([
+            FieldPanel('protected_fields'), FieldPanel('source_review_required', read_only=True),
+            HelpPanel(template='catalog/source_proposals.html', heading='Latest source proposals'), FieldPanel('accept_source'),
+            FieldPanel('reviewed_sources'), FieldPanel('source_extraction_id'),
+        ], heading='Automation'),
     ])
     search_fields = [
         index.SearchField('name'), index.AutocompleteField('name'), index.SearchField('excerpt'),
@@ -209,6 +268,49 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
 
     def __str__(self):
         return self.name
+
+    @property
+    def latest_extraction(self):
+        return self.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if self.pk else None
+
+    @property
+    def source_proposals(self):
+        source = self.latest_extraction
+        if not source:
+            return 'No source extraction yet.'
+        from django.urls import reverse
+        rows = format_html_join('', '<dt>{}</dt><dd><pre>{}</pre></dd>',
+            ((label, source.output[name]) for name, label in editorial_field_choices()
+             if name in self.protected_fields and name in source.output))
+        return format_html('<p><a href="{}">Inspect source extraction #{}</a></p><dl>{}</dl>',
+                           reverse('wagtailsnippets_catalog_extraction:inspect', args=[source.pk]), source.pk, rows)
+
+    def save_revision(self, *args, automated=False, **kwargs):
+        from .editorial import FIELDS_MANAGED, protect, value
+        if not automated:
+            current = type(self).objects.filter(pk=self.pk).select_related('live_revision').first() if self.pk else None
+            previous = current.live_revision.as_object() if current and current.live_revision_id else None
+            old_protected = set(previous.protected_fields) if previous else set()
+            # Restoring old content must not silently drop existing protection.
+            if kwargs.get('previous_revision'):
+                self.protected_fields = sorted(old_protected | set(self.protected_fields))
+            resumed = old_protected - set(self.protected_fields)
+            edited = {name for name in FIELDS_MANAGED
+                      if previous is None or value(self, name) != value(previous, name)}
+            self.protected_fields = protect(set(self.protected_fields) | (edited - resumed))
+        if not self.protected_fields:
+            self.source_review_required = False
+        return super().save_revision(*args, **kwargs)
+
+    def with_content_json(self, content):
+        obj = super().with_content_json(content)
+        # Revisions saved before field ownership existed (including pending drafts).
+        if 'protected_fields' not in content:
+            obj.source_review_required = self.source_review_required
+            from .editorial import FIELDS_MANAGED, protect, value
+            obj.protected_fields = protect(set(self.protected_fields) | {
+                name for name in FIELDS_MANAGED if value(obj, name) != value(self, name)})
+        return obj
 
     @property
     def availability(self):
@@ -240,6 +342,8 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
                 errors[countries] = 'Leave empty when the rule is "Any country".'
             elif getattr(self, rule) != c.CountryRule.ANY and not getattr(self, countries):
                 errors[countries] = 'Choose the countries this rule applies to.'
+        if self.pk and self.latest_extraction and self.slug != type(self).objects.get(pk=self.pk).slug:
+            errors['slug'] = 'The source identity of an imported scheme cannot be changed.'
         if self.pk and self.previous_id == self.pk:
             errors['previous'] = 'A scheme cannot be its own previous round.'
         if errors:

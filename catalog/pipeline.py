@@ -8,6 +8,7 @@ from django.utils import timezone
 from . import choices as c, evidence as evidence_check
 from .adapters import ADAPTERS
 from .countries import COUNTRIES
+from .editorial import value as current_value, proposed_value
 from .models import Category, Extraction, Job, Organization, Scheme
 
 CODES = {code for code, _ in COUNTRIES}
@@ -74,7 +75,6 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None)
         for name in retained & last.output.keys() - call.facts.keys():
             output[name] = last.output[name]
             evidence.setdefault(name, {})['retained_previous'] = last.output[name]
-    changed = [name for name, value in output.items() if not last or last.output.get(name) != value]
     created = scheme is None
     if created:
         previous = None
@@ -83,6 +83,15 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None)
                 organization=org, slug__startswith=call.series + '-',
                 starts_at__lt=call.starts_at).order_by('-starts_at').first()
         scheme = Scheme(organization=org, previous=previous, live=False)
+    protected = set(scheme.protected_fields)
+    changed = [name for name, value in output.items() if name not in protected and
+               (created or current_value(scheme, name) != proposed_value(scheme, name, value))]
+    source_changed = bool(last and (
+        sorted(d.text for d in docs) != sorted(last.documents.values_list('text', flat=True)) or
+        any(last.output.get(name) != value for name, value in call.facts.items())))
+    needs_review = bool(protected and source_changed) or scheme.source_review_required
+    review_changed = needs_review != scheme.source_review_required
+    scheme.source_review_required = needs_review
     for name in changed:
         if name == 'tags':
             scheme.tags.set(output[name])
@@ -90,22 +99,22 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None)
             setattr(scheme, name, to_model(name, output[name]))
     scheme.last_verified_at = timezone.now()
     revision = None
-    if changed:
+    if changed or review_changed:
         # Validate before the initial save too: invalid calls must never become live records.
         if created:
             scheme.full_clean()
             scheme.save()
-        revision = scheme.save_revision()
+        revision = scheme.save_revision(automated=True)
         revision.publish()
     else:
         Scheme.objects.filter(pk=scheme.pk).update(last_verified_at=scheme.last_verified_at)
     # Record new inputs even if the model returned identical fields, so subsequent runs can reuse them.
-    if changed or not last or last.prompt_version != version or set(last.documents.all()) != set(docs):
+    if not last or output != last.output or last.prompt_version != version or set(last.documents.all()) != set(docs):
         Extraction.objects.create(
             scheme=scheme, doc_kind=c.DocKind.NEW_CALL, model=settings.model, prompt_version=version,
             output=output, evidence=evidence, raw_output=raw_output or {}, status=c.ExtractionStatus.APPLIED,
             applied_revision=revision or scheme.live_revision).documents.set(docs)
-    return 'created' if created else 'updated' if changed else 'unchanged'
+    return 'created' if created else 'updated' if changed or review_changed else 'unchanged'
 
 
 def prepare(adapter, call, version):
