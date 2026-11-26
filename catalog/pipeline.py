@@ -10,6 +10,7 @@ from .adapters import ADAPTERS
 from .countries import COUNTRIES
 from .editorial import value as current_value, proposed_value
 from .models import Category, Extraction, Job, Organization, Scheme
+from .text import within_budget
 
 CODES = {code for code, _ in COUNTRIES}
 
@@ -128,6 +129,9 @@ def prepare(adapter, call, version):
     scheme = Scheme.objects.filter(slug=call.slug).first()
     last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
+    docs, dropped = within_budget(docs)
+    for doc in dropped:
+        adapter.job.write(f'{call.slug}: left out {doc.url} ({len(doc.text):,} chars) to stay within the LLM input budget')
     if any(re.search(r'\bthis scheme is discontinued\b', doc.text, re.I) for doc in docs):
         raise WithdrawnCall('The source explicitly says this scheme is discontinued.')
     if not docs or not any(doc.text.strip() for doc in docs):

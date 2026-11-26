@@ -45,19 +45,34 @@ class TextCleanupTests(SimpleTestCase):
         for doc in docs:
             self.assertIn(doc.url, text)
 
-    def test_pdf_layout_and_reading_order(self):
+    def test_pdf_columns_use_reading_order(self):
         from types import SimpleNamespace
         from .text import document_text
         layout = '\n'.join(f'Item {i}    Amount {i}' for i in range(6)) + '\n\n\n'
-        for raw, duplicated in ((' '.join(layout.split()), False), ('Different reading order', True)):
-            with patch('catalog.text.subprocess.run', side_effect=[
-                    SimpleNamespace(stdout=b'Pages: 1'), SimpleNamespace(stdout=layout.encode()),
-                    SimpleNamespace(stdout=raw.encode())]):
-                text = document_text(b'%PDF-mocked', '.pdf')
-            self.assertIn('Item 0    Amount 0', text)
-            self.assertIn('--- Page 1 ---', text)
-            self.assertEqual('--- Reading order ---' in text, duplicated)
-            self.assertNotIn('\n\n\n', text)
+        raw = '\n'.join(f'Item {i} Amount {i}' for i in range(6)) + '\n\n\n'
+        with patch('catalog.text.subprocess.run', side_effect=[
+                SimpleNamespace(stdout=b'Pages: 1'), SimpleNamespace(stdout=layout.encode()),
+                SimpleNamespace(stdout=raw.encode())]):
+            text = document_text(b'%PDF-mocked', '.pdf')
+        self.assertEqual(text, '--- Page 1 ---\n' + raw.strip())
+
+    def test_repeated_pdf_lines_and_padding(self):
+        from .text import clean_text, strip_repeated
+        pages = [f'Funder letterhead\nBody {i}\nPage {i} of 4' for i in range(4)]
+        self.assertEqual(strip_repeated(pages), [f'Body {i}' for i in range(4)])
+        self.assertEqual(strip_repeated(pages[:2]), pages[:2])
+        self.assertEqual(clean_text('  Item      Amount', layout=True), '  Item  Amount')
+
+    def test_context_budget(self):
+        from .text import within_budget
+        docs = [FetchedDocument(url=f'https://example.org/{n}', text='x' * n) for n in (100, 300, 200, 100)]
+        with patch('catalog.text.MAX_CONTEXT', 450):
+            kept, dropped = within_budget(docs)
+            self.assertEqual(([d.url for d in kept], [d.url for d in dropped]),
+                             (['https://example.org/100', 'https://example.org/200', 'https://example.org/100'],
+                              ['https://example.org/300']))
+        with patch('catalog.text.MAX_CONTEXT', 50), self.assertRaises(ValueError):
+            within_budget(docs)
 
     def test_parser_changes_invalidate_extractions(self):
         old = llm.prompt_version('prompt', {})

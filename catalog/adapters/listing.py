@@ -47,7 +47,10 @@ class ListingAdapter(Adapter):
     programmes = ()
     # Restrict attachment discovery and HTML extraction to the call body.
     content = 'main, article, #content, .region-content'
-    attachment_exclude = r'results?|selected|sanctioned|ongoing|members|approved.list|annual.report|utilization|completion.report'
+    # Outcomes and post-award paperwork say nothing about applying, and can dwarf the call itself.
+    attachment_exclude = (r'results?|selected|sanctioned|ongoing|members|approved.list|annual.report|utili[sz]ation|completion.report|'
+                          r'progress.report|audit|conditions.of.(?:award|grant)|standard.conditions|terms.(?:and|&).conditions|'
+                          r'(?:grant|award).agreement')
     attachment_hosts = ()
     rendered = False
 

@@ -1,4 +1,5 @@
 """Source documents to Markdown, retaining actionable links."""
+from collections import Counter
 from email.message import Message
 from pathlib import Path
 import re
@@ -9,7 +10,9 @@ from urllib.parse import quote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-VERSION = 'text-3'
+VERSION = 'text-4'
+# Characters sent to the LLM per call (~75K tokens): under Haiku's 100K-token price tier, with room for the prompt.
+MAX_CONTEXT = 240_000
 
 SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'title', 'meta', 'link', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
@@ -34,7 +37,9 @@ def clean_text(text, layout=False):
             blanks = 0
             continue
         line = line.rstrip()
-        if not layout:
+        if layout:
+            line = re.sub(r'(?<=\S)[ \t]{3,}(?=\S)', '  ', line)  # Column padding; two spaces still mark the gap.
+        else:
             indent = re.match(r'^[ \t]*', line)[0]
             line = indent + re.sub(r'[ \t\u00a0\u202f]{2,}', ' ', line[len(indent):])
         blanks = blanks + 1 if not line else 0
@@ -52,6 +57,36 @@ def document_context(documents):
             urls.append(doc.url)
     return '\n\n'.join('\n'.join(f'--- Document: {url} ---' for url in urls) + '\n' + text
                        for text, urls in groups.items())
+
+
+def within_budget(documents):
+    """(kept, dropped): the call page, then the smallest attachments that fit MAX_CONTEXT, in their original order."""
+    if not documents:
+        return documents, []
+    if len(documents[0].text) > MAX_CONTEXT:
+        raise ValueError(f'Call page has {len(documents[0].text):,} chars, over the {MAX_CONTEXT:,} LLM input budget.')
+    kept, size, seen = {0}, len(documents[0].text), {documents[0].text}
+    for i, doc in sorted(enumerate(documents[1:], 1), key=lambda item: len(item[1].text)):
+        if doc.text in seen or size + len(doc.text) <= MAX_CONTEXT:
+            size += 0 if doc.text in seen else len(doc.text)
+            seen.add(doc.text)
+            kept.add(i)
+    return ([doc for i, doc in enumerate(documents) if i in kept],
+            [doc for i, doc in enumerate(documents) if i not in kept])
+
+
+PAGE_NUMBER = re.compile(r'[-–\s]*(?:page\s*)?\d+(?:\s*(?:of|/)\s*\d+)?[-–\s]*', re.I)
+
+
+def strip_repeated(pages):
+    """Drop running headers, footers and page numbers: identical lines on at least half of 3+ pages."""
+    if len(pages) < 3:
+        return pages
+    key = lambda line: ' '.join(line.split())
+    counts = Counter(k for page in pages for k in {key(line) for line in page.splitlines() if line.strip()})
+    repeated = {k for k, n in counts.items() if n >= len(pages) / 2}
+    return ['\n'.join(line for line in page.splitlines() if key(line) not in repeated and not PAGE_NUMBER.fullmatch(line))
+            for page in pages]
 
 
 def html_to_text(html, url='', content=''):
@@ -121,19 +156,18 @@ def document_text(body, suffix):
         texts = []
         for page in range(1, pages + 1):
             text = run(['pdftotext', '-f', str(page), '-l', str(page), '-layout', str(source), '-']).decode(errors='replace')
-            if sum(char.isalnum() for char in text) < 40:
+            ocr = sum(char.isalnum() for char in text) < 40
+            if ocr:
                 prefix = root / f'page-{page}'
                 run(['pdftoppm', '-f', str(page), '-l', str(page), '-r', '150', '-singlefile', '-png',
                      str(source), str(prefix)])
                 text = run(['tesseract', str(prefix) + '.png', 'stdout', '-l', 'eng+hin']).decode(errors='replace')
                 prefix.with_suffix('.png').unlink(missing_ok=True)
-            if len(re.findall(r'\S {4,}\S', text)) >= 6:
-                # PDF columns can split a single amount/name across unrelated cells.
-                # Retain both layouts from the same page, with explicit provenance.
-                raw = run(['pdftotext', '-f', str(page), '-l', str(page), '-raw', str(source), '-']).decode(errors='replace')
-                if raw.split() != text.split():
-                    text += '\n\n--- Reading order ---\n' + clean_text(raw).strip()
-            texts.append(f'--- Page {page} ---\n{clean_text(text, layout=True).strip()}')
-        if not any(sum(char.isalnum() for char in text.split('---', 2)[-1]) >= 40 for text in texts):
+            if not ocr and len(re.findall(r'\S {4,}\S', text)) >= 6:
+                # Layout columns can split one amount or name across unrelated cells; content-stream order keeps them whole.
+                text = run(['pdftotext', '-f', str(page), '-l', str(page), '-raw', str(source), '-']).decode(errors='replace')
+            texts.append(text)
+        texts = [clean_text(text, layout=True).strip() for text in strip_repeated(texts)]
+        if not any(sum(char.isalnum() for char in text) >= 40 for text in texts):
             raise ValueError('Document contains no usable text after OCR')
-        return '\n\n'.join(texts)
+        return '\n\n'.join(f'--- Page {page} ---\n{text}' for page, text in enumerate(texts, 1))
