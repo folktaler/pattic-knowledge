@@ -49,6 +49,20 @@ Use the management command/worker entry points for execution, not direct `Adapte
 calls, so this locking and recovery applies. PostgreSQL session locks require a direct
 connection or session pooling, not transaction pooling.
 
+After evidence-check upgrades, replay held outputs against their saved source text:
+
+```sh
+python manage.py recheck_evidence                  # preview latest evidence-only failed jobs
+python manage.py recheck_evidence --apply --enable # publish recovered calls and enable recovered adapters
+```
+
+This makes no source or LLM requests. It creates linked jobs for the held calls only,
+preserves historical failures and original model provenance, and uses normal publication
+and editorial protections. Jobs with non-evidence errors need a normal retry. Newer
+applied extractions are never replaced by older held outputs. Countries are not
+quote-validated; missing country evidence does not block publication. Extracted
+country restrictions remain available for filtering, including explicit exclusions.
+
 Source requests share per-host pacing across adapters in a worker, including explicit
 browser navigations and the India Alliance API. Source and LLM retries honor
 `Retry-After` (seconds or HTTP date), use backoff with jitter, and share host cooldowns
@@ -152,8 +166,8 @@ Application instructions retain named requirements, limits and direct source lin
 Evidence checks normalize formatting and amount units (including lakh/lac/crore/cr), check numeric
 bounds, dates, currencies and selected eligibility/funding signals, and recover supporting passages
 conservatively. Original extraction output and per-field decisions retain source/page provenance.
-Approved inferences are labelled, including the first day of a stated week. Unsupported deadline or
-country evidence is saved as `needs_source` and withholds publication; rejected replacement values
+Approved inferences are labelled, including the first day of a stated week. Unsupported deadline
+evidence is saved as `needs_source` and withholds publication; rejected replacement values
 do not erase previously published fields. Other supported list items can survive a partial rejection.
 These checks detect contradictions, not every semantic error. Bump `catalog/evidence.py:VERSION`
 when checks change and `catalog/text.py:VERSION` when document parsing changes.

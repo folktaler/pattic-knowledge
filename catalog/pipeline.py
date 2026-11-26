@@ -28,6 +28,12 @@ def ensure_organization(key):
 
 
 def verify(data, documents):
+    # Before c557530 countries used the quoted-field shape. Rechecking those
+    # immutable outputs must preserve their lists, not iterate the wrapper keys.
+    data = dict(data)
+    for name in ('applicant_countries', 'work_countries'):
+        if isinstance(data.get(name), dict):
+            data[name] = data[name].get('value') or []
     fields, evidence, notes = evidence_check.check(data, documents)
     for rule, countries in [('applicant_rule', 'applicant_countries'), ('work_rule', 'work_countries')]:
         fields[countries] = list(dict.fromkeys(code.strip().upper() for code in fields[countries] if code.strip().upper() in CODES))
