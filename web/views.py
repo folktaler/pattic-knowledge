@@ -2,12 +2,13 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator
-from django.db.models import Case, Count, IntegerField, Q, When
+from django.db.models import Case, CharField, Count, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from wagtail.search.backends import get_search_backend
 
 from catalog import choices as c
+from catalog.countries import COUNTRIES
 from catalog.models import Category, Organization, Scheme
 
 PER_PAGE = 30
@@ -244,7 +245,13 @@ def grant(request, slug):
     })
 
 
-ORG_SORTS = [('open', 'Most current grants'), ('name', 'Name')]
+ORG_SORTS = [('open', 'Most current grants'), ('name', 'Name'), ('country', 'Country'), ('type', 'Type')]
+
+
+def by_label(field, choices):
+    """Order a coded field by its display label, not its stored code."""
+    return Case(*[When(**{field: code}, then=Value(label)) for code, label in choices],
+                default=Value(''), output_field=CharField())
 
 
 def institutions(request):
@@ -271,7 +278,17 @@ def institutions(request):
         total=Count('schemes', filter=live, distinct=True),
         active=Count('schemes', filter=active, distinct=True),
     ).select_related('parent', 'icon')
-    results = results.order_by('name') if sort == 'name' else results.order_by('-active', '-total', 'name')
+    by_open = ('-active', '-total', 'name')
+    if sort == 'name':
+        results = results.order_by('name')
+    elif sort == 'country':
+        # Bodies without a country (international) go last.
+        results = results.order_by(Case(When(Q(country='') | Q(country__isnull=True), then=1), default=0),
+                                   by_label('country', COUNTRIES), *by_open)
+    elif sort == 'type':
+        results = results.order_by(by_label('type', c.OrganizationType.choices), *by_open)
+    else:
+        results = results.order_by(*by_open)
 
     return render(request, 'web/institutions.html', {
         'results': Paginator(results, 60).get_page(request.GET.get('page')),
