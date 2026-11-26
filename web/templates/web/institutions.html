@@ -3,6 +3,7 @@
 
 {% block title %}Institutions · India Science Grants{% endblock %}
 {% block meta %}{% include 'web/includes/meta.html' with title='Institutions' description='Government departments, councils, foundations, academies and international bodies that fund research in India.' %}{% endblock %}
+{% block head %}<link rel="alternate" type="application/rss+xml" title="RSS" href="{{ feed_url }}">{% endblock %}
 
 {% block content %}
 <div class="container">
@@ -67,6 +68,7 @@
           {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
             <input type="hidden" name="{{ key }}" value="{{ value }}">
           {% endfor %}{% endif %}{% endfor %}
+          {% include 'web/includes/feed-link.html' %}
           <label class="hstack gap-2">
             Sort by
             <select name="sort" data-sort>

@@ -5,6 +5,7 @@
       {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
         <input type="hidden" name="{{ key }}" value="{{ value }}">
       {% endfor %}{% endif %}{% endfor %}
+      {% include 'web/includes/feed-link.html' %}
       <label class="hstack gap-2">
         Sort by
         <select name="sort" data-sort>

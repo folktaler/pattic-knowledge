@@ -233,6 +233,12 @@ dt {
   }
 }
 
+.feed-link {
+  display: flex;
+
+  svg { display: block; }
+}
+
 .filter-toggle { display: none; }
 
 .empty-state {

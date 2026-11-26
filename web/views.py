@@ -11,7 +11,7 @@ from catalog import choices as c
 from catalog.countries import COUNTRIES
 from catalog.models import Category, Organization, Scheme
 
-from . import seo
+from . import feeds, seo
 
 PER_PAGE = 30
 
@@ -179,8 +179,11 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
                 qs = facet.filter(qs)
         return qs
 
-    status_counts = {key: apply(base).filter(status_q(key)).count() for key, _ in STATUSES}
     base_status = base.filter(status_q(status))
+    if feeds.wants_feed(request):
+        return feeds.schemes_feed(request, organization.name if organization else query or 'Grants', apply(base_status))
+
+    status_counts = {key: apply(base).filter(status_q(key)).count() for key, _ in STATUSES}
     for facet in facets:
         facet.resolve(apply(base_status, skip=facet))
 
@@ -210,6 +213,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
         'status': status, 'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
         'filtered': any(f.selected for f in facets) or query or status != 'active' or min_amount or max_amount,
+        'feed_url': feeds.feed_url(request),
         **(extra or {}),
     })
 
@@ -280,6 +284,10 @@ def institutions(request):
 
     live, active = Q(schemes__live=True), Q(schemes__live=True) & Q(
         Q(schemes__ends_at__isnull=True) | Q(schemes__ends_at__gte=timezone.now()))
+    if feeds.wants_feed(request):
+        return feeds.institutions_feed(request, query or 'Institutions',
+                                       regioned.filter(type__in=selected_types) if selected_types else regioned)
+
     results = (regioned.filter(type__in=selected_types) if selected_types else regioned).annotate(
         total=Count('schemes', filter=live, distinct=True),
         active=Count('schemes', filter=active, distinct=True),
@@ -305,6 +313,7 @@ def institutions(request):
                   for v, label in c.OrganizationType.choices if type_counts.get(v) or v in selected_types],
         'selected_types': selected_types,
         'filtered': query or selected_types or region or country,
+        'feed_url': feeds.feed_url(request),
     })
 
 
