@@ -181,7 +181,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     for facet in facets:
         facet.resolve(apply(base_status, skip=facet))
 
-    results = apply(base_status).select_related('organization')
+    results = apply(base_status).select_related('organization__icon')
     now = timezone.now()
     if sort == 'relevance' and ranked:
         results = results.order_by(Case(*[When(pk=pk, then=i) for i, pk in enumerate(ranked)],
@@ -219,12 +219,12 @@ def home(request):
     live = Scheme.objects.filter(live=True, organization__live=True)
     now = timezone.now()
     open_q = status_q('open')
-    closing = live.filter(open_q, ends_at__isnull=False).select_related('organization').order_by('ends_at')[:8]
+    closing = live.filter(open_q, ends_at__isnull=False).select_related('organization__icon').order_by('ends_at')[:8]
     types = (live.filter(status_q('active')).values('grant_type').annotate(n=Count('id')).order_by('-n'))
     type_labels = dict(c.GrantType.choices)
     return render(request, 'web/home.html', {
         'closing': closing,
-        'upcoming': live.filter(starts_at__gt=now).select_related('organization').order_by('starts_at')[:5],
+        'upcoming': live.filter(starts_at__gt=now).select_related('organization__icon').order_by('starts_at')[:5],
         'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
                    'funders': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
@@ -234,7 +234,7 @@ def home(request):
 
 def grant(request, slug):
     scheme = get_object_or_404(
-        Scheme.objects.filter(live=True, organization__live=True).select_related('organization', 'previous'), slug=slug)
+        Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'previous'), slug=slug)
     return render(request, 'web/grant.html', {
         'scheme': scheme,
         'categories': scheme.categories.select_related('parent'),
@@ -267,7 +267,7 @@ def funders(request):
     results = (regioned.filter(type__in=selected_types) if selected_types else regioned).annotate(
         total=Count('schemes', filter=live, distinct=True),
         active=Count('schemes', filter=active, distinct=True),
-    ).select_related('parent')
+    ).select_related('parent', 'icon')
     results = results.order_by('name') if sort == 'name' else results.order_by('-active', '-total', 'name')
 
     return render(request, 'web/funders.html', {
@@ -283,10 +283,10 @@ def funders(request):
 
 
 def funder(request, slug):
-    organization = get_object_or_404(Organization.objects.filter(live=True).select_related('parent'), slug=slug)
+    organization = get_object_or_404(Organization.objects.filter(live=True).select_related('parent__icon', 'logo'), slug=slug)
     return scheme_list(request, organization, template='web/funder.html', extra={
         'organization': organization,
-        'children': organization.children.filter(live=True),
+        'children': organization.children.filter(live=True).select_related('icon'),
     })
 
 

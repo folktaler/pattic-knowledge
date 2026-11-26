@@ -84,7 +84,7 @@
             <tbody>
               {% for org in results %}
                 <tr>
-                  <td><a href="{% url 'funder' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
+                  <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'funder' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
                   <td>{{ org.get_type_display }}</td>
                   <td>{{ org.country|country|default:"International" }}</td>
                   <td class="num">{{ org.active|intcomma }}</td>

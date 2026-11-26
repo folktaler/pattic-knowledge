@@ -64,6 +64,7 @@ WAGTAIL_SITE_NAME = 'India Science Grants'
 # Editorial changes must be explicitly saved as drafts or published.
 WAGTAIL_AUTOSAVE_INTERVAL = 0
 WAGTAILADMIN_BASE_URL = os.getenv('WAGTAILADMIN_BASE_URL', 'http://localhost:8000')
+WAGTAILIMAGES_EXTENSIONS = ['avif', 'gif', 'jpg', 'jpeg', 'png', 'webp', 'svg']
 WAGTAILSEARCH_BACKENDS = {'default': {'BACKEND': 'wagtail.search.backends.database'}}
 # Official call documents are public; serve them through Wagtail's view.
 WAGTAILDOCS_SERVE_METHOD = 'serve_view'

@@ -21,7 +21,7 @@
       </div>
       {% if scheme|amount %}<div><dt>Funding</dt><dd>{{ scheme|amount }}</dd></div>{% endif %}
       {% if scheme.duration_months %}<div><dt>Duration</dt><dd>{{ scheme.duration_months|duration }}</dd></div>{% endif %}
-      <div><dt>Funder</dt><dd><a href="{{ funder_url }}">{{ org.name }}</a></dd></div>
+      <div><dt>Funder</dt><dd>{% include 'web/includes/org-icon.html' with org=org %}<a href="{{ funder_url }}">{{ org.name }}</a></dd></div>
     </dl>
 
     <p class="hstack gap-2">

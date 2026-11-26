@@ -50,15 +50,17 @@ class Organization(EditorialRecord, index.Indexed):
                                help_text='Parent body, eg: DST for ANRF.')
     url = models.URLField(max_length=500, blank=True)
     description = models.TextField(blank=True, help_text='Markdown.')
-    cover_image = models.ForeignKey('wagtailimages.Image', null=True, blank=True, on_delete=models.SET_NULL,
-                                    related_name='+')
+    logo = models.ForeignKey('wagtailimages.Image', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    icon = models.ForeignKey('wagtailimages.Image', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                             help_text='Small square mark shown next to the name.')
 
     panels = [
         MultiFieldPanel([
             FieldPanel('name'), FieldPanel('aliases'), FieldPanel('slug'),
             FieldRowPanel([FieldPanel('type'), FieldPanel('country')]), FieldPanel('parent'),
         ], heading='Organization'),
-        MultiFieldPanel([FieldPanel('url'), FieldPanel('description'), FieldPanel('cover_image')], heading='Profile'),
+        MultiFieldPanel([FieldPanel('url'), FieldPanel('description'),
+                         FieldRowPanel([FieldPanel('logo'), FieldPanel('icon')])], heading='Profile'),
     ]
     search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name')]
 
