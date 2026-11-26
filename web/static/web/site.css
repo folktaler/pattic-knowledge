@@ -138,9 +138,9 @@ dt {
 
 .institution-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-10);
 }
 
 .institution-logo { max-height: 4.5rem; max-width: 40%; }
@@ -358,6 +358,9 @@ td.num, th.num {
     grid-template-columns: 1fr;
     gap: var(--space-3);
   }
+
+  .institution-head { flex-direction: column; gap: var(--space-4); }
+  .institution-logo { order: -1; max-width: 60%; }
 
   .grant-when {
     flex-direction: row;
