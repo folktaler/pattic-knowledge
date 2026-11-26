@@ -31,7 +31,7 @@ class DashboardTests(TestCase):
         tiles = {tile['label']: tile.get('value') for group in context['groups'] for tile in group['tiles']}
         blocks = context['groups'][0]['tiles'][0]['blocks']
         self.assertEqual(tiles['Adapters enabled'], f'2 / {len(ADAPTERS)}')
-        self.assertEqual({block['label']: block['value'] for block in blocks}, {'Live': 1, 'Closed': 1, 'Total': 2})
+        self.assertEqual({block['label']: block['value'] for block in blocks}, {'Open': 1, 'Closed': 1, 'Total': 2})
         self.assertEqual(len(context['adapters']), 2)
         self.assertEqual(tiles['Closing in 7 days'], 1)
         cards = {tile['label']: tile for group in context['groups'] for tile in group['tiles']}

@@ -15,6 +15,7 @@ from wagtail import hooks
 
 from wagtail.admin import messages
 from wagtail.admin.filters import WagtailFilterSet
+from wagtail.admin.menu import Menu, MenuItem, SubmenuMenuItem
 from wagtail.admin.ui.tables import Column
 from wagtail.admin.widgets import AdminDateInput
 from wagtail.snippets.models import register_snippet
@@ -126,9 +127,6 @@ class SchemeViewSet(SnippetViewSet):
     index_view_class = SchemeIndexView
     edit_view_class = SchemeEditView
     icon = 'doc-full'
-    menu_label = 'Schemes'
-    add_to_admin_menu = True
-    menu_order = 100
     list_display = [FilterColumn('availability', badge=True), 'name', FilterColumn('organization'), FilterColumn('grant_type', label='Type'),
                     FilterColumn('ends_at', label='Deadline', parameter='ends_at__date', sort_key='ends_at'),
                     FilterColumn('source_review_required', badge=True),
@@ -144,6 +142,20 @@ class SchemeViewSet(SnippetViewSet):
 
 
 register_snippet(SchemeViewSet)
+
+
+class SchemeMenuItem(MenuItem):
+    def is_shown(self, request):
+        return request.user.has_perm('catalog.view_scheme')
+
+
+@hooks.register('register_admin_menu_item')
+def scheme_menu():
+    url = reverse('wagtailsnippets_catalog_scheme:list')
+    return SubmenuMenuItem('Schemes', Menu(items=[
+        SchemeMenuItem('Open', f'{url}?availability=current', icon_name='doc-full', order=1),
+        SchemeMenuItem('Closed', f'{url}?availability=closed', icon_name='doc-empty', order=2),
+    ]), icon_name='doc-full', order=100)
 
 
 class OrganizationViewSet(SnippetViewSet):

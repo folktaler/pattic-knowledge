@@ -39,25 +39,28 @@ class CatalogDashboardPanel(Component):
             groups[group].append({'label': label, 'value': value, 'note': note, 'url': url, 'note_url': note_url})
 
         if user.has_perm('catalog.view_scheme'):
+            not_closed = Scheme.availability_q('current', now)
             counts = Scheme.objects.aggregate(
-                total=Count('pk'), current=Count('pk', filter=Q(live=True) & Scheme.availability_q('current', now)),
+                total=Count('pk'), current=Count('pk', filter=not_closed),
                 closed=Count('pk', filter=Scheme.availability_q('closed', now)),
-                closing=Count('pk', filter=Q(live=True, ends_at__date__lte=week) & Scheme.availability_q('open', now)),
-                review=Count('pk', filter=Q(source_review_required=True)),
-                drafts=Count('pk', filter=Q(has_unpublished_changes=True)),
-                stale=Count('pk', filter=Q(live=True) & (Q(last_verified_at__lt=now - timedelta(days=30)) | Q(last_verified_at__isnull=True))))
+                closing=Count('pk', filter=Q(ends_at__date__lte=week) & Scheme.availability_q('open', now)),
+                review=Count('pk', filter=not_closed & Q(source_review_required=True)),
+                drafts=Count('pk', filter=not_closed & Q(has_unpublished_changes=True)),
+                stale=Count('pk', filter=not_closed & (Q(last_verified_at__lt=now - timedelta(days=30)) | Q(last_verified_at__isnull=True))))
             groups['Schemes'].append({'label': 'Schemes', 'blocks': [
-                {'label': 'Live', 'value': counts['current'], 'url': listing('scheme', live='True', availability='current')},
+                {'label': 'Open', 'value': counts['current'], 'url': listing('scheme', availability='current')},
                 {'label': 'Closed', 'value': counts['closed'], 'url': listing('scheme', availability='closed')},
                 {'label': 'Total', 'value': counts['total'], 'url': listing('scheme')},
-            ], 'note': 'Live: published and not closed. Closed and total counts include unpublished listings.'})
-            tile('Schemes', 'Closing in 7 days', counts['closing'], 'Published schemes with upcoming deadlines',
-                 listing('scheme', live='True', availability='open', ends_at__date__lte=week.isoformat()))
+            ], 'note': 'Open includes upcoming schemes. Counts include unpublished schemes.'})
+            tile('Schemes', 'Closing in 7 days', counts['closing'], 'Open schemes with upcoming deadlines',
+                 listing('scheme', availability='open', ends_at__date__lte=week.isoformat()))
             review += [
-                {'label': 'Source changes', 'value': counts['review'], 'url': listing('scheme', source_review_required='True')},
-                {'label': 'Drafts', 'value': counts['drafts'], 'url': listing('scheme', has_unpublished_changes='True')},
+                {'label': 'Source changes', 'value': counts['review'],
+                 'url': listing('scheme', availability='current', source_review_required='True')},
+                {'label': 'Drafts', 'value': counts['drafts'],
+                 'url': listing('scheme', availability='current', has_unpublished_changes='True')},
                 {'label': 'Verification overdue', 'value': counts['stale'],
-                 'url': listing('scheme', live='True', verification_overdue='True')},
+                 'url': listing('scheme', availability='current', verification_overdue='True')},
             ]
 
         if user.has_perm('catalog.view_job'):
@@ -125,8 +128,8 @@ class CatalogDashboardPanel(Component):
                            'url': listing('suggestion', status='new')})
         if review:
             groups['Editorial review'].append({'label': 'Awaiting editors', 'blocks': review, 'wide': True,
-                                               'note': 'Source changes to review, unpublished drafts, live schemes unverified for 30 days, '
-                                                       'extractions held for evidence and new reader suggestions.'})
+                                               'note': 'For open and upcoming schemes: source changes to review, unpublished edits and no verification in 30 days. '
+                                                       'Plus extractions held for evidence and new reader suggestions.'})
         cache = []
         for model, label, field in [(SourceResource, 'Cached source responses', 'checked_at'),
                                     (FetchedDocument, 'Parsed documents', 'fetched_at'),
