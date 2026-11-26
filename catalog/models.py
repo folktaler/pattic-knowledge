@@ -340,6 +340,19 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             return 'closed'
         return 'open'
 
+    @staticmethod
+    def availability_q(value, now=None):
+        """Queryset equivalent of `availability`."""
+        now = now or timezone.now()
+        if value == 'upcoming':
+            return models.Q(starts_at__gt=now)
+        started = models.Q(starts_at__isnull=True) | models.Q(starts_at__lte=now)
+        if value == 'closed':
+            return started & models.Q(ends_at__lt=now)
+        if value == 'current':
+            return models.Q(starts_at__gt=now) | models.Q(ends_at__isnull=True) | models.Q(ends_at__gte=now)
+        return started & (models.Q(ends_at__isnull=True) | models.Q(ends_at__gte=now))
+
     def clean(self):
         super().clean()
         self.amount_max_base = self.amount_max if self.currency == c.Currency.INR else None

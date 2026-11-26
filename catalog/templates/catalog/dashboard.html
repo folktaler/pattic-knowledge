@@ -11,9 +11,9 @@
             {% if tile.progress is not None %}
               {% for row in tile.progress %}
                 <div class="catalog-dashboard__progress">
-                  <label for="job-progress-{{ forloop.counter }}">{{ row.label }}{% if row.running %} · {{ row.running }}{% endif %}{% if row.calls %} ({{ row.calls }}){% endif %}</label>
+                  <label for="job-progress-{{ forloop.counter }}"><a href="{{ row.url }}">{{ row.label }}</a>{% if row.running %} · <a href="{{ row.running_url }}">{{ row.running }}{% if row.calls %} ({{ row.calls }}){% endif %}</a>{% endif %}</label>
                   <progress id="job-progress-{{ forloop.counter }}" value="{{ row.done }}" max="{{ row.total }}">{{ row.done }} / {{ row.total }}</progress>
-                  <span>{{ row.done }} / {{ row.total }}</span>
+                  <span><a href="{{ row.done_url }}">{{ row.done }}</a> / <a href="{{ row.total_url }}">{{ row.total }}</a></span>
                 </div>
               {% endfor %}
             {% elif tile.blocks %}
@@ -25,7 +25,7 @@
             {% else %}
               <div class="catalog-dashboard__value">{% if tile.url %}<a href="{{ tile.url }}" aria-label="{{ tile.label }}: {{ tile.value }}">{{ tile.value }}</a>{% else %}{{ tile.value }}{% endif %}</div>
             {% endif %}
-            <p class="catalog-dashboard__note">{{ tile.note }}</p>
+            <p class="catalog-dashboard__note">{% if tile.note_url %}<a href="{{ tile.note_url }}">{{ tile.note }}</a>{% else %}{{ tile.note }}{% endif %}</p>
           </div>
         {% endfor %}
       </div>
@@ -41,10 +41,10 @@
             {% for row in adapters %}
               <tr>
                 <td><a href="{{ row.url }}">{{ row.name }}</a></td>
-                <td><a href="{{ row.url }}">{{ row.total }}</a></td><td><a href="{{ row.url }}&amp;status=failed">{{ row.failed }}</a> / <a href="{{ row.url }}&amp;status=partial">{{ row.partial }}</a></td>
-                <td class="catalog-dashboard__rate">{% if row.rate != None %}<a href="{{ row.url }}">{% with rate=row.rate|stringformat:'.1f' %}{% include 'catalog/status_badge.html' with status=row.rate_status label=rate|add:'%' %}{% endwith %}</a>{% else %}No runs{% endif %}</td>
-                <td>{% include 'catalog/status_badge.html' with status=row.status label=row.status_label %}</td>
-                <td>{% if row.last_success %}<time datetime="{{ row.last_success|date:'c' }}">{{ row.last_success|date:'d M Y, H:i' }}</time>{% else %}Never{% endif %}</td>
+                <td><a href="{{ row.total_url }}">{{ row.total }}</a></td><td><a href="{{ row.failed_url }}">{{ row.failed }}</a> / <a href="{{ row.partial_url }}">{{ row.partial }}</a></td>
+                <td class="catalog-dashboard__rate">{% if row.rate != None %}<a href="{{ row.rate_url }}">{% with rate=row.rate|stringformat:'.1f' %}{% include 'catalog/status_badge.html' with status=row.rate_status label=rate|add:'%' %}{% endwith %}</a>{% else %}No runs{% endif %}</td>
+                <td>{% if row.latest_url %}<a href="{{ row.latest_url }}">{% include 'catalog/status_badge.html' with status=row.status label=row.status_label %}</a>{% else %}{% include 'catalog/status_badge.html' with status=row.status label=row.status_label %}{% endif %}</td>
+                <td>{% if row.last_success %}<a href="{{ row.last_success_url }}"><time datetime="{{ row.last_success|date:'c' }}">{{ row.last_success|date:'d M Y, H:i' }}</time></a>{% else %}Never{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -56,7 +56,7 @@
     {% panel id='pipeline-storage' heading='Pipeline data' classname='w-panel--dashboard' %}
       <table class="listing">
         <thead><tr><th>Records</th><th>Total</th><th>Older than 30 days</th></tr></thead>
-        <tbody>{% for row in cache %}<tr><td><a href="{{ row.url }}">{{ row.label }}</a></td><td><a href="{{ row.url }}">{{ row.total }}</a></td><td><a href="{{ row.url }}">{{ row.old }}</a></td></tr>{% endfor %}</tbody>
+        <tbody>{% for row in cache %}<tr><td><a href="{{ row.url }}">{{ row.label }}</a></td><td><a href="{{ row.url }}">{{ row.total }}</a></td><td><a href="{{ row.old_url }}">{{ row.old }}</a></td></tr>{% endfor %}</tbody>
       </table>
       <p>Age is based on the last source check, document fetch, or extraction creation. Cleanup retains current publication evidence.</p>
     {% endpanel %}

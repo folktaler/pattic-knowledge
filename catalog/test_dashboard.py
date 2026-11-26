@@ -31,7 +31,7 @@ class DashboardTests(TestCase):
         tiles = {tile['label']: tile.get('value') for group in context['groups'] for tile in group['tiles']}
         blocks = context['groups'][0]['tiles'][0]['blocks']
         self.assertEqual(tiles['Adapters enabled'], f'2 / {len(ADAPTERS)}')
-        self.assertEqual({block['label']: block['value'] for block in blocks}, {'Live (published)': 2, 'Expired': 1, 'Total': 2})
+        self.assertEqual({block['label']: block['value'] for block in blocks}, {'Live': 1, 'Closed': 1, 'Total': 2})
         self.assertEqual(len(context['adapters']), 2)
         self.assertEqual(tiles['Closing in 7 days'], 1)
         cards = {tile['label']: tile for group in context['groups'] for tile in group['tiles']}
@@ -46,6 +46,41 @@ class DashboardTests(TestCase):
         self.assertIsNone(never['rate'])
         self.assertEqual(never['status_label'], 'Never run')
 
+    def test_every_number_links_to_a_listing_with_that_count(self):
+        now = timezone.now()
+        org = Organization.objects.get(slug=ADAPTERS['anrf'].organization['slug'])
+        Scheme.objects.create(name='Expired', slug='expired', organization=org, live=True, ends_at=now - timedelta(days=1))
+        Scheme.objects.create(name='Soon', slug='soon', organization=org, live=True, ends_at=now + timedelta(days=2),
+                              last_verified_at=now)
+        Scheme.objects.create(name='Later', slug='later', organization=org, live=True, ends_at=now + timedelta(days=20),
+                              source_review_required=True, last_verified_at=now - timedelta(days=40))
+        Scheme.objects.create(name='Draft', slug='draft', organization=org, live=False, has_unpublished_changes=True)
+        for status in ['success', 'failed', 'partial', 'partial', 'cancelled', 'queued', 'running']:
+            Job.objects.create(adapter='anrf', status=status, finished_at=now if status not in ['queued', 'running'] else None)
+        Job.objects.create(adapter='dst', status='failed', finished_at=now - timedelta(days=31))
+        Job.objects.create(adapter='dst', status='queued', llm_only=True)
+        context = CatalogDashboardPanel().get_context_data({'request': self.request})
+        checks = []
+        for group in context['groups']:
+            for tile in group['tiles']:
+                if isinstance(tile.get('value'), int):
+                    checks.append((tile['value'], tile['url']))
+                checks += [(block['value'], block['url']) for block in tile.get('blocks', [])]
+                for row in tile.get('progress') or []:
+                    checks += [(row['done'], row['done_url']), (row['total'], row['total_url']),
+                               (row['total'] - row['done'], row['url'])]
+        for row in context['adapters']:
+            checks += [(row['total'], row['total_url']), (row['failed'], row['failed_url']),
+                       (row['partial'], row['partial_url']), (row['failed'] + row['partial'], row['rate_url'])]
+        checks += [(row['total'], row['url']) for row in context['cache']] + [(row['old'], row['old_url']) for row in context['cache']]
+        self.assertGreater(len(checks), 20)
+        self.client.force_login(self.user)
+        for value, url in checks:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context['page_obj'].paginator.count, value)
+
     def test_home_renders_and_sections_respect_permissions(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('wagtailadmin_home'))
@@ -55,7 +90,7 @@ class DashboardTests(TestCase):
         limited.user_permissions.add(*Permission.objects.filter(codename__in=['access_admin', 'view_scheme']))
         self.client.force_login(limited)
         response = self.client.get(reverse('wagtailadmin_home'))
-        self.assertContains(response, 'Live (published)')
+        self.assertContains(response, 'Closing in 7 days')
         self.assertContains(response, 'Verification overdue')
         self.assertNotContains(response, 'Held evidence')
         self.assertNotContains(response, 'Adapter failure rates')

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import django_filters
 from django import forms
@@ -19,6 +19,7 @@ from wagtail.admin.widgets import AdminDateInput
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import IndexView, SnippetViewSet, SnippetViewSetGroup
 
+from . import choices as c
 from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, SourceResource, Suggestion
 
 
@@ -71,22 +72,23 @@ class EditorialFilterSet(WagtailFilterSet):
 
 class SchemeFilterSet(EditorialFilterSet):
     availability = django_filters.ChoiceFilter(
-        choices=[('upcoming', 'Upcoming'), ('open', 'Open'), ('closed', 'Closed')],
+        choices=[('upcoming', 'Upcoming'), ('open', 'Open'), ('closed', 'Closed'), ('current', 'Upcoming or open')],
         method='filter_availability', widget=forms.RadioSelect, empty_label='All')
+    verification_overdue = django_filters.BooleanFilter(method='filter_verification_overdue',
+                                                        label='Unverified for 30 days')
 
     class Meta:
         model = Scheme
         fields = {'grant_type': ['exact'], 'organization': ['exact'], 'categories': ['exact'],
-                  'live': ['exact'], 'source_review_required': ['exact'], 'ends_at': ['date', 'isnull']}
+                  'live': ['exact'], 'has_unpublished_changes': ['exact'], 'source_review_required': ['exact'],
+                  'ends_at': ['date', 'date__lte', 'isnull']}
 
     def filter_availability(self, queryset, name, value):
-        now = timezone.now()
-        started = Q(starts_at__isnull=True) | Q(starts_at__lte=now)
-        if value == 'upcoming':
-            return queryset.filter(starts_at__gt=now)
-        if value == 'closed':
-            return queryset.filter(started, ends_at__lt=now)
-        return queryset.filter(started, Q(ends_at__isnull=True) | Q(ends_at__gte=now))
+        return queryset.filter(Scheme.availability_q(value))
+
+    def filter_verification_overdue(self, queryset, name, value):
+        overdue = Q(last_verified_at__lt=timezone.now() - timedelta(days=30)) | Q(last_verified_at__isnull=True)
+        return queryset.filter(overdue) if value else queryset.exclude(overdue)
 
 
 class OrganizationFilterSet(EditorialFilterSet):
@@ -188,6 +190,19 @@ def job_urls():
             path('pipeline/jobs/<int:pk>/cancel/', job_views.cancel, name='catalog_job_cancel')]
 
 
+class JobFilterSet(WagtailFilterSet):
+    batch_since = django_filters.IsoDateTimeFilter(method='filter_batch_since', label='Queued, running or finished since')
+
+    class Meta:
+        model = Job
+        fields = {**dict.fromkeys(['adapter', 'organization', 'llm_only', 'retry_of',
+                                   'found', 'created', 'updated', 'failed'], ['exact']),
+                  'status': ['exact', 'in'], 'started_at': ['date'], 'finished_at': ['date', 'gte', 'isnull']}
+
+    def filter_batch_since(self, queryset, name, value):
+        return queryset.filter(Q(status__in=[c.JobStatus.QUEUED, c.JobStatus.RUNNING]) | Q(finished_at__gte=value))
+
+
 class JobViewSet(SnippetViewSet):
     """Written by `manage.py scrape`; read-only in practice (no group gets add/change permissions)."""
     model = Job
@@ -199,9 +214,7 @@ class JobViewSet(SnippetViewSet):
                     count_column('documents', 'fetcheddocument', 'job'),
                     FilterColumn('finished_at', parameter='finished_at__date', sort_key='finished_at'),
                     FilterColumn('retry_of'), JobActionsColumn('actions', label='Actions', accessor=lambda job: '')]
-    list_filter = {**dict.fromkeys(['adapter', 'organization', 'status', 'llm_only', 'retry_of',
-                                  'found', 'created', 'updated', 'failed'], ['exact']),
-                   'started_at': ['date'], 'finished_at': ['date', 'isnull']}
+    filterset_class = JobFilterSet
     list_select_related = ['organization', 'retry_of']
 
     def get_queryset(self, request):
@@ -216,7 +229,7 @@ class SourceResourceViewSet(SnippetViewSet):
 
     list_display = ['url', FilterColumn('rendered'),
                     FilterColumn('checked_at', parameter='checked_at__date', sort_key='checked_at')]
-    list_filter = {'rendered': ['exact'], 'checked_at': ['date']}
+    list_filter = {'rendered': ['exact'], 'checked_at': ['date', 'lt']}
     search_fields = ['url']
 
     def get_queryset(self, request):
@@ -232,7 +245,7 @@ class FetchedDocumentViewSet(SnippetViewSet):
                     count_column('extractions', 'extraction', 'documents'),
                     FilterColumn('fetched_at', parameter='fetched_at__date', sort_key='fetched_at')]
     list_filter = {'job': ['exact'], 'extractions': ['exact'], 'content_type': ['exact'],
-                   'ocr_used': ['exact'], 'fetched_at': ['date']}
+                   'ocr_used': ['exact'], 'fetched_at': ['date', 'lt']}
     list_select_related = ['job']
     search_fields = ['url']
 
@@ -250,7 +263,7 @@ class ExtractionViewSet(SnippetViewSet):
                     count_column('documents', 'fetcheddocument', 'extractions'),
                     FilterColumn('created_at', parameter='created_at__date', sort_key='created_at')]
     list_filter = {'scheme': ['exact'], 'documents': ['exact'], 'status': ['exact'], 'doc_kind': ['exact'],
-                   'confidence': ['exact', 'gte', 'lte'], 'created_at': ['date']}
+                   'confidence': ['exact', 'gte', 'lte'], 'created_at': ['date', 'lt']}
     list_select_related = ['scheme']
 
     def get_queryset(self, request):
