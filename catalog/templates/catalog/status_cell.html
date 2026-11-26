@@ -1,1 +1,1 @@
-<td><span class="w-status" style="border-color: currentColor; color: var(--w-color-{% if value == 'success' %}positive-100{% elif value == 'partial' %}warning-100{% elif value == 'failed' %}critical-200{% else %}info-100{% endif %})">{{ instance.get_status_display }}</span></td>
+<td>{% include 'catalog/status_badge.html' with status=value label=instance.get_status_display %}</td>

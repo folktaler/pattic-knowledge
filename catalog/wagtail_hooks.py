@@ -148,3 +148,10 @@ class SuggestionViewSet(SnippetViewSet):
 
 
 register_snippet(SuggestionViewSet)
+
+
+@hooks.register('construct_homepage_panels')
+def catalog_dashboard(request, panels):
+    from .dashboard import CatalogDashboardPanel
+    if any(request.user.has_perm(f'catalog.view_{model}') for model in ('scheme', 'job', 'extraction', 'suggestion', 'sourceresource', 'fetcheddocument')):
+        panels.append(CatalogDashboardPanel())
