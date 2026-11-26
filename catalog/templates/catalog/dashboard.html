@@ -6,9 +6,17 @@
       <h2>{{ group.heading }}</h2>
       <div class="catalog-dashboard__tiles">
         {% for tile in group.tiles %}
-          <div class="catalog-dashboard__tile">
+          <div class="catalog-dashboard__tile{% if tile.wide %} catalog-dashboard__tile--wide{% endif %}">
             <div class="catalog-dashboard__label">{% if tile.url %}<a href="{{ tile.url }}">{{ tile.label }}</a>{% else %}{{ tile.label }}{% endif %}</div>
-            {% if tile.blocks %}
+            {% if tile.progress is not None %}
+              {% for row in tile.progress %}
+                <div class="catalog-dashboard__progress">
+                  <label for="job-progress-{{ forloop.counter }}">{{ row.label }}{% if row.running %} · {{ row.running }}{% endif %}{% if row.calls %} ({{ row.calls }}){% endif %}</label>
+                  <progress id="job-progress-{{ forloop.counter }}" value="{{ row.done }}" max="{{ row.total }}">{{ row.done }} / {{ row.total }}</progress>
+                  <span>{{ row.done }} / {{ row.total }}</span>
+                </div>
+              {% endfor %}
+            {% elif tile.blocks %}
               <div class="catalog-dashboard__blocks">
                 {% for block in tile.blocks %}
                   <div><div class="catalog-dashboard__value"><a href="{{ block.url }}" aria-label="{{ block.label }}: {{ block.value }}">{{ block.value }}</a></div><a href="{{ block.url }}">{{ block.label }}</a></div>

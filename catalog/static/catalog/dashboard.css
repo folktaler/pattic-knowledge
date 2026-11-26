@@ -8,7 +8,11 @@
 .catalog-dashboard__scroll th { position: sticky; top: 0; background: var(--w-color-surface-page); z-index: 1; }
 .catalog-dashboard .listing { width: 100%; }
 .catalog-dashboard__rate { min-width: 7rem; }
-.catalog-dashboard__blocks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.catalog-dashboard__blocks { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.catalog-dashboard__tile--wide { grid-column: 1 / -1; }
+.catalog-dashboard__progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1rem; margin-block: .75rem; }
+.catalog-dashboard__progress progress { grid-column: 1 / -1; grid-row: 2; width: 100%; height: .75rem; accent-color: var(--w-color-primary); }
+.catalog-dashboard__progress span { font-variant-numeric: tabular-nums; }
 .catalog-dashboard__blocks > div + div { border-inline-start: 1px solid var(--w-color-border-furniture); padding-inline-start: 1rem; }
 @media (max-width: 800px) {
   .catalog-dashboard__tiles { grid-template-columns: 1fr; }

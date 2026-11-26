@@ -2,7 +2,7 @@
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Min, Q
 from django.urls import reverse
 from django.utils import timezone
 from wagtail.admin.ui.components import Component
@@ -27,7 +27,7 @@ class CatalogDashboardPanel(Component):
         now = timezone.now()
         since = now - timedelta(days=30)
         groups = {name: [] for name in ('Schemes', 'Editorial review', 'Pipeline')}
-        rows = []
+        rows, review = [], []
 
         def tile(group, label, value, note, url=''):
             groups[group].append({'label': label, 'value': value, 'note': note, 'url': url})
@@ -46,9 +46,11 @@ class CatalogDashboardPanel(Component):
                 {'label': 'Total', 'value': counts['total'], 'url': listing('scheme')},
             ], 'note': 'Published includes expired listings. Expired and total counts include unpublished listings.'})
             tile('Schemes', 'Closing in 7 days', counts['closing'], 'Published schemes with upcoming deadlines', listing('scheme'))
-            tile('Editorial review', 'Source review required', counts['review'], 'Source changes need editorial review', listing('scheme', source_review_required='True'))
-            tile('Editorial review', 'Unpublished changes', counts['drafts'], 'Schemes with pending draft changes', listing('scheme'))
-            tile('Editorial review', 'Verification overdue', counts['stale'], 'Published; not verified in 30 days or never verified', listing('scheme'))
+            review += [
+                {'label': 'Source changes', 'value': counts['review'], 'url': listing('scheme', source_review_required='True')},
+                {'label': 'Drafts', 'value': counts['drafts'], 'url': listing('scheme')},
+                {'label': 'Verification overdue', 'value': counts['stale'], 'url': listing('scheme')},
+            ]
 
         if user.has_perm('catalog.view_job'):
             enabled = set(PipelineSettings.load().adapters) & ADAPTERS.keys()
@@ -56,10 +58,20 @@ class CatalogDashboardPanel(Component):
                              'note': 'Enabled sources / registered adapters',
                              'url': reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings'])
                              if user.has_perm('catalog.change_pipelinesettings') else ''})
-            active = Job.objects.aggregate(queued=Count('pk', filter=Q(status=c.JobStatus.QUEUED)),
-                                           running=Count('pk', filter=Q(status=c.JobStatus.RUNNING)))
-            tile('Pipeline', 'Queued jobs', active['queued'], 'Waiting for the background worker', listing('job', status='queued'))
-            tile('Pipeline', 'Running jobs', active['running'], 'Currently executing', listing('job', status='running'))
+            # A batch is a kind's pending jobs plus those finished since the oldest was queued
+            # (a queued job's started_at is its queue time until it runs).
+            pending = [c.JobStatus.QUEUED, c.JobStatus.RUNNING]
+            progress = []
+            for label, kind in (('Full pipeline', Q(llm_only=False)), ('LLM only', Q(llm_only=True))):
+                queued_at = Job.objects.filter(kind, status__in=pending).aggregate(at=Min('started_at'))['at']
+                if queued_at:
+                    batch = Job.objects.filter(kind).filter(Q(status__in=pending) | Q(finished_at__gte=queued_at))
+                    job = batch.filter(status=c.JobStatus.RUNNING).first()
+                    progress.append({'label': label, 'total': batch.count(), 'done': batch.exclude(status__in=pending).count(),
+                                     'running': ADAPTERS[job.adapter].organization['name'] if job and job.adapter in ADAPTERS else '',
+                                     'calls': f'{job.created + job.updated + job.failed} / {job.found} calls' if job and job.found else ''})
+            groups['Pipeline'].append({'label': 'Job queue', 'progress': progress, 'url': listing('job'),
+                                       'note': 'Finished / queued jobs per run.' if progress else 'No jobs queued or running.'})
             completed = [c.JobStatus.SUCCESS, c.JobStatus.PARTIAL, c.JobStatus.FAILED]
             stats = {row['adapter']: row for row in Job.objects.filter(finished_at__gte=since, status__in=completed)
                      .values('adapter').annotate(total=Count('pk'), failed=Count('pk', filter=Q(status=c.JobStatus.FAILED)),
@@ -85,11 +97,15 @@ class CatalogDashboardPanel(Component):
             tile('Pipeline', 'Unsuccessful jobs · 30 days', failures, f'Failed or partial, out of {total} completed jobs', listing('job'))
 
         if user.has_perm('catalog.view_extraction'):
-            tile('Editorial review', 'Evidence needs review', Extraction.objects.filter(status=c.ExtractionStatus.NEEDS_SOURCE).count(),
-                 'Extractions awaiting official source evidence', listing('extraction', status='needs_source'))
+            review.append({'label': 'Held evidence', 'value': Extraction.objects.filter(status=c.ExtractionStatus.NEEDS_SOURCE).count(),
+                           'url': listing('extraction', status='needs_source')})
         if user.has_perm('catalog.view_suggestion'):
-            tile('Editorial review', 'New suggestions', Suggestion.objects.filter(status=c.SuggestionStatus.NEW).count(),
-                 'Reader submissions awaiting review', listing('suggestion', status='new'))
+            review.append({'label': 'Suggestions', 'value': Suggestion.objects.filter(status=c.SuggestionStatus.NEW).count(),
+                           'url': listing('suggestion', status='new')})
+        if review:
+            groups['Editorial review'].append({'label': 'Awaiting editors', 'blocks': review, 'wide': True,
+                                               'note': 'Source changes to review, unpublished drafts, live schemes unverified for 30 days, '
+                                                       'extractions held for evidence and new reader suggestions.'})
         cache = []
         for model, label, field in [(SourceResource, 'Cached source responses', 'checked_at'),
                                     (FetchedDocument, 'Parsed documents', 'fetched_at'),

@@ -34,6 +34,11 @@ class DashboardTests(TestCase):
         self.assertEqual({block['label']: block['value'] for block in blocks}, {'Live (published)': 2, 'Expired': 1, 'Total': 2})
         self.assertEqual(len(context['adapters']), 2)
         self.assertEqual(tiles['Closing in 7 days'], 1)
+        cards = {tile['label']: tile for group in context['groups'] for tile in group['tiles']}
+        self.assertEqual([block['label'] for block in cards['Awaiting editors']['blocks']],
+                         ['Source changes', 'Drafts', 'Verification overdue', 'Held evidence', 'Suggestions'])
+        # Jobs finished before the batch was queued are not part of it.
+        self.assertEqual([(row['label'], row['done'], row['total']) for row in cards['Job queue']['progress']], [('Full pipeline', 0, 2)])
         anrf = next(row for row in context['adapters'] if row['name'] == ADAPTERS['anrf'].organization['name'])
         self.assertEqual((anrf['total'], anrf['failed'], anrf['partial'], anrf['rate']), (3, 1, 1, 66.7))
         self.assertIsNotNone(anrf['last_success'])
@@ -51,5 +56,7 @@ class DashboardTests(TestCase):
         self.client.force_login(limited)
         response = self.client.get(reverse('wagtailadmin_home'))
         self.assertContains(response, 'Live (published)')
+        self.assertContains(response, 'Verification overdue')
+        self.assertNotContains(response, 'Held evidence')
         self.assertNotContains(response, 'Adapter failure rates')
         self.assertNotContains(response, 'Pipeline data')
