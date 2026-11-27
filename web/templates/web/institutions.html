@@ -12,7 +12,7 @@
     <p class="text-light">Government departments, councils, foundations, academies and international bodies that fund research in India.</p>
   </header>
 
-  <div class="row mb-8">
+  <div class="row listing mb-8">
     <button type="button" class="outline filter-toggle" data-filter-toggle aria-controls="institution-filters" aria-expanded="false" hidden>Search &amp; filters</button>
     <aside id="institution-filters" class="col-3 filters" aria-label="Institution filters">
       <form method="get" id="filters">
@@ -89,8 +89,8 @@
               {% for org in results %}
                 <tr>
                   <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'institution' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
-                  <td><a href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
-                  <td>{% if org.country %}<a href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
+                  <td><a class="unstyled" href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
+                  <td>{% if org.country %}<a class="unstyled" href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
                   <td class="num"><a href="{% url 'institution' org.slug %}">{{ org.active|intcomma }}</a></td>
                   <td class="num text-light">{{ org.total|intcomma }}</td>
                 </tr>
