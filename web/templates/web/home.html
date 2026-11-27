@@ -39,32 +39,36 @@
 
 <div class="container">
   <div class="row home-sections">
-    <section class="col-8" aria-labelledby="closing-heading">
-      <header class="hstack justify-between results-heading">
-        <h2 id="closing-heading">Closing soon</h2>
-        <a href="{% url 'grants' %}?status=open">All open grants →</a>
-      </header>
-      {% if closing %}
-        <ol class="unstyled grant-list">
-          {% for scheme in closing %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
-        </ol>
-      {% else %}
-        <p class="text-light">No calls with a fixed deadline are open right now.</p>
-      {% endif %}
+    <div class="col-7">
+      <section aria-labelledby="closing-heading">
+        <header class="hstack justify-between results-heading">
+          <h2 id="closing-heading">Closing soon</h2>
+          <a href="{% url 'grants' %}?status=open">All open grants →</a>
+        </header>
+        {% if closing %}
+          <ol class="unstyled grant-list">
+            {% for scheme in closing %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
+          </ol>
+        {% else %}
+          <p class="text-light">No calls with a fixed deadline are open right now.</p>
+        {% endif %}
+      </section>
 
       {% if upcoming %}
-        <header class="hstack justify-between results-heading mt-8">
-          <h2>Opening soon</h2>
-          <a href="{% url 'grants' %}?status=upcoming">All upcoming →</a>
-        </header>
-        <ol class="unstyled grant-list">
-          {% for scheme in upcoming %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
-        </ol>
+        <section aria-labelledby="upcoming-heading">
+          <header class="hstack justify-between results-heading">
+            <h2 id="upcoming-heading">Opening soon</h2>
+            <a href="{% url 'grants' %}?status=upcoming">All upcoming →</a>
+          </header>
+          <ol class="unstyled grant-list">
+            {% for scheme in upcoming %}{% include 'web/includes/grant-row.html' with compact=True %}{% endfor %}
+          </ol>
+        </section>
       {% endif %}
-    </section>
+    </div>
 
-    <aside class="col-4">
-      <section class="mb-8" aria-labelledby="type-heading">
+    <aside class="col-4 offset-1">
+      <section aria-labelledby="type-heading">
         <header class="results-heading"><h2 id="type-heading">By type</h2></header>
         <ul class="unstyled index-list">
           {% for t in types %}

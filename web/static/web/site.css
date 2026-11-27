@@ -207,7 +207,7 @@ dt {
   border-bottom: 1px solid var(--border);
 
   p, h2 { margin: 0; }
-  h2 { font-size: var(--text-5); }
+  h2 { font-size: var(--text-3); }
 
   select {
     width: auto;
@@ -225,6 +225,7 @@ dt {
 /* Grant rows */
 .grant-list {
   > li { border-bottom: 1px solid var(--border); padding-block: var(--space-5); }
+  > li:last-child { border-bottom: 0; }
   h3 { font-size: var(--text-6); margin-bottom: var(--space-2); }
 }
 
@@ -262,10 +263,14 @@ dt {
     margin-bottom: var(--space-8);
   }
 
-  h2 { font-size: var(--text-5); }
+  h2 { font-size: var(--text-3); }
 }
 
-.home-sections { padding-block: var(--space-10) var(--space-16); }
+.home-sections {
+  padding-block: var(--space-10) var(--space-16);
+
+  section + section { margin-top: var(--space-14); }
+}
 
 td.num, th.num {
   text-align: right;
