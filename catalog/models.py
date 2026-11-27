@@ -14,7 +14,7 @@ from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePan
 from wagtail import blocks
 from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
 from wagtail.fields import StreamField
-from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
+from wagtail.models import DraftStateMixin, LockableMixin, Orderable, Page, RevisionMixin, WorkflowMixin
 from wagtail.search import index
 
 from . import choices as c
@@ -32,6 +32,13 @@ COUNTRY_WIDGET = forms.SelectMultiple(attrs={'size': 8})
 def country_array(**kwargs):
     return ChoiceArrayField(models.CharField(max_length=2, choices=COUNTRIES), widget=COUNTRY_WIDGET,
                             blank=True, default=list, **kwargs)
+
+
+class InformationPage(Page):
+    body = models.TextField(blank=True, help_text='Markdown.')
+    content_panels = Page.content_panels + [FieldPanel('body')]
+    template = 'web/information_page.html'
+    subpage_types = []
 
 
 class EditorialRecord(WorkflowMixin, DraftStateMixin, LockableMixin, RevisionMixin, models.Model):

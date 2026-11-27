@@ -1,8 +1,15 @@
 from django.urls import path
 
-from . import corrections, search, views
+from . import api, corrections, mcp, search, views
 
 urlpatterns = [
+    path('api/', api.index, name='api-index'),
+    path('api/grants/', api.grants, name='api-grants'),
+    path('api/grants/<slug:slug>/', api.grant, name='api-grant'),
+    path('api/institutions/', api.institutions, name='api-institutions'),
+    path('api/institutions/<slug:slug>/', api.institution, name='api-institution'),
+    path('api/filters/', api.filters, name='api-filters'),
+    path('mcp/', mcp.mcp, name='mcp'),
     path('', views.home, name='home'),
     path('grants/', views.grants, name='grants'),
     path('grants/<slug:slug>/', views.grant, name='grant'),

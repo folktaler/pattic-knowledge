@@ -174,6 +174,17 @@ when checks change and `catalog/text.py:VERSION` when document parsing changes.
 
 Run the regression suite with `docker compose exec web python manage.py test catalog`.
 
+## Public API and MCP
+
+`/api/` links to read-only grant and institution search/detail endpoints and `/api/filters/`.
+Only published records are exposed. `/mcp/` provides five read-only tools over stateless Streamable HTTP.
+Public usage, query parameters and examples are documented in the editable Wagtail page at `/api-mcp/`.
+
+The Markdown documentation is edited in Wagtail Pages. Its `InformationPage` table was provisioned
+in the existing database directly; no schema or content migration is included for this page type.
+On a fresh database, create its table with Django's schema editor before adding information pages.
+Run `docker compose exec web python manage.py test web` to verify the public site, API and MCP.
+
 ## Production
 
 Build the `production` stage of `docker/Dockerfile`. Run `docker/init.sh` once per release (waits for the

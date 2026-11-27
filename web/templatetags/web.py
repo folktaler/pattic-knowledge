@@ -390,3 +390,9 @@ def requirements(scheme):
     else:
         open_.append('work location')
     return {'must': must, 'open': _or(open_, 'and')}
+
+
+@register.filter
+def documentation_markdown(text):
+    """Public documentation supports fenced examples alongside the usual safe Markdown."""
+    return mark_safe(md.markdown(text or '', extensions=[SafeExtension(), 'sane_lists', 'fenced_code', 'tables']))
