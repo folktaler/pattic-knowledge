@@ -111,6 +111,10 @@ dt {
 :root[data-theme=light] .theme-switch .icon-light,
 :root[data-theme=dark] .theme-switch .icon-dark { display: block; }
 
+.user-menu > button { max-width: 14rem; }
+.user-menu .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu figure[data-variant=avatar] { flex: none; }
+
 /* Page headings and banded headers */
 .page-heading { padding-block: var(--space-10) var(--space-6); }
 
@@ -308,6 +312,9 @@ td.num, th.num {
   }
 
   .theme-switch { margin-left: auto; }
+  .user-menu { margin-left: calc(-1 * var(--space-3)); }
+  .user-menu > button { padding-inline: 0; }
+  .user-menu .user-name { display: none; }
 }
 
 @media (max-width: 768px) {
