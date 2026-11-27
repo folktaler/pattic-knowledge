@@ -28,6 +28,9 @@
         <dt>Funding</dt>
         {% with value=scheme|amount %}{% if value %}
           <dd class="stat mb-2">{{ value }}</dd>
+          {% with converted=scheme|inr_amount:exchange_rates %}{% if converted %}
+          <dd class="text-light">Approx. {{ converted }}</dd>
+          {% endif %}{% endwith %}
           {% if scheme.duration_months %}<dd class="text-light">For {{ scheme.duration_months|duration }}</dd>{% endif %}
         {% else %}
           <dd class="stat text-light mb-2">N/A</dd>

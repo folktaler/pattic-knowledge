@@ -2,14 +2,16 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator
-from django.db.models import Case, CharField, Count, Q, Value, When
+from django.http import HttpResponseBadRequest
+from django.db.models import Case, CharField, Count, F, Q, Value, When
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 
 from catalog import choices as c
 from catalog.countries import COUNTRIES
-from catalog.models import Category, Organization, PipelineSettings, Scheme
+from catalog.currency import current_rates, input_rate, with_inr_amount
+from catalog.models import Category, ExchangeRates, Organization, PipelineSettings, Scheme
 
 from . import feeds, search, seo
 
@@ -164,16 +166,24 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     statuses = parse_statuses(request)
     min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
+    rates = current_rates()
+    currency = request.GET.get('currency', 'INR').upper()
+    try:
+        rate = input_rate(currency, rates)
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
 
     base = Scheme.objects.filter(live=True, organization__live=True)
+    if min_amount is not None or max_amount is not None or sort == 'amount':
+        base = with_inr_amount(base, rates)
     if organization:
         base = base.filter(organization=organization)
     if query:
         base = search.search(base, query)
     if min_amount is not None:
-        base = base.filter(amount_max_base__gte=min_amount)
+        base = base.filter(amount_inr__gte=min_amount * rate)
     if max_amount is not None:
-        base = base.filter(amount_max_base__lte=max_amount)
+        base = base.filter(amount_inr__lte=max_amount * rate)
 
     facets = build_facets(request, organization)
 
@@ -198,7 +208,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     if sort == 'relevance' and query:
         results = search.ranked(results, query)
     elif sort == 'amount':
-        results = results.order_by('-amount_max_base', 'ends_at')
+        results = results.order_by(F('amount_inr').desc(nulls_last=True), 'ends_at')
     elif sort == 'recent':
         results = results.order_by('-pk')
     elif sort == 'name':
@@ -218,6 +228,8 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
         'status': statuses[0] if len(statuses) == 1 else '',
         'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
+        'currency': currency,
+        'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
         'filtered': any(f.selected for f in facets) or query or statuses != ['open'] or min_amount or max_amount,
         'feed_url': feeds.feed_url(request),
         **(extra or {}),
@@ -266,6 +278,7 @@ def grant(request, slug):
     org = scheme.organization
     return render(request, 'web/grant.html', {
         'scheme': scheme,
+        'exchange_rates': ExchangeRates.load() if scheme.currency != c.Currency.INR else None,
         'ld': seo.grant(request, scheme),
         'breadcrumbs': seo.breadcrumbs(request, (org.name, 'institution', org.slug), (scheme.name, 'grant', scheme.slug)),
         'categories': scheme.categories.select_related('parent'),

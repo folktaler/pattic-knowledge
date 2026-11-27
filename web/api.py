@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
 from catalog import choices as c
+from catalog.currency import current_rates, input_rate, with_inr_amount
 from catalog.models import Category, Organization, Scheme
 from . import search, views
 
@@ -117,6 +118,10 @@ def index(request):
 @endpoint
 def grants(request):
     rows = public_grants()
+    rates = current_rates()
+    rate = input_rate(request.GET.get('currency', 'INR').upper(), rates)
+    if 'min' in request.GET or 'max' in request.GET or request.GET.get('sort') == 'amount':
+        rows = with_inr_amount(rows, rates)
     query = request.GET.get('q', '').strip()
     if query:
         rows = search.search(rows, query[:300])
@@ -126,7 +131,7 @@ def grants(request):
     rows = rows.filter(views.status_q(*statuses))
     for facet in views.build_facets(request):
         rows = facet.filter(rows)
-    for key, lookup in [('min', 'amount_max_base__gte'), ('max', 'amount_max_base__lte')]:
+    for key, lookup in [('min', 'amount_inr__gte'), ('max', 'amount_inr__lte')]:
         if key in request.GET:
             try:
                 amount = Decimal(request.GET[key])
@@ -134,7 +139,7 @@ def grants(request):
                     raise InvalidOperation
             except InvalidOperation:
                 raise ValueError(f'{key} must be a finite non-negative amount below 1e16')
-            rows = rows.filter(**{lookup: amount})
+            rows = rows.filter(**{lookup: amount * rate})
     sort = request.GET.get('sort', 'relevance' if query else 'deadline')
     if sort == 'relevance' and query:
         rows = search.ranked(rows, query[:300])
@@ -143,7 +148,7 @@ def grants(request):
         rows = rows.order_by(F('ends_at').desc(nulls_last=True) if statuses == ['closed']
                              else F('ends_at').asc(nulls_last=True), 'pk')
     elif sort in ('amount', 'recent', 'name'):
-        ordering = {'amount': F('amount_max_base').desc(nulls_last=True), 'recent': '-pk', 'name': 'name'}
+        ordering = {'amount': F('amount_inr').desc(nulls_last=True), 'recent': '-pk', 'name': 'name'}
         rows = rows.order_by(ordering[sort], 'pk')
     else:
         raise ValueError('Unknown sort (relevance requires q)')

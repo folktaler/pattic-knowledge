@@ -34,8 +34,9 @@ GRANT_FILTERS = {
         'institution_type': 'Institution types from get_filters.', 'applicant': 'Applicant types from get_filters.',
         'for': 'Exclusive eligibility groups from get_filters.',
         'india': 'applicant and/or work; both must match when both are selected.'}.items()},
-    'min': string('Minimum upper award amount in INR; excludes unknown or non-INR amounts.'),
-    'max': string('Maximum upper award amount in INR; excludes unknown or non-INR amounts.'),
+    'min': string('Minimum upper award amount in the selected currency; matches equivalent awards in any currency with a known rate.'),
+    'max': string('Maximum upper award amount in the selected currency; matches equivalent awards in any currency with a known rate.'),
+    'currency': string('Currency of min/max, default INR. For example USD or EUR.'),
     'sort': string('Result order. Relevance requires q.', enum=['deadline', 'amount', 'recent', 'name', 'relevance']),
     **PAGING,
 }

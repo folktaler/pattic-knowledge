@@ -34,6 +34,18 @@ def country_array(**kwargs):
                             blank=True, default=list, **kwargs)
 
 
+@register_setting
+class ExchangeRates(BaseGenericSetting):
+    rates = models.JSONField(default=dict, blank=True, help_text='INR per currency unit.')
+    rate_date = models.DateField(null=True, blank=True)
+    fetched_at = models.DateTimeField(null=True, blank=True)
+
+    panels = [FieldPanel('fetched_at', read_only=True), FieldPanel('rates', read_only=True)]
+
+    class Meta:
+        verbose_name = 'Exchange rates'
+
+
 class InformationPage(Page):
     body = models.TextField(blank=True, help_text='Markdown.')
     content_panels = Page.content_panels + [FieldPanel('body')]
@@ -204,8 +216,6 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     currency = models.CharField(max_length=3, choices=c.Currency.choices, blank=True)
     amount_period = models.CharField(max_length=16, choices=c.AmountPeriod.choices, blank=True,
                                      help_text='What the amounts cover, as stated. Eg: a fellowship stipend per month.')
-    amount_max_base = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True, editable=False,
-                                          help_text='amount_max in the site base currency, for sorting and filtering.')
     covered_costs = ChoiceArrayField(models.CharField(max_length=16, choices=c.CoveredCost.choices),
                                      blank=True, default=list, help_text='What the award pays for.')
     application_fee = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
@@ -385,7 +395,6 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
 
     def clean(self):
         super().clean()
-        self.amount_max_base = self.amount_max if self.currency == c.Currency.INR else None
         errors = {}
         if self.starts_at and self.ends_at and self.starts_at > self.ends_at:
             errors['ends_at'] = 'The deadline is before the opening date.'

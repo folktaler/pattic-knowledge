@@ -209,6 +209,20 @@ def fee(scheme):
 
 
 @register.filter
+def inr_amount(scheme, exchange_rates):
+    from types import SimpleNamespace
+
+    rate = exchange_rates.rates.get(scheme.currency) if exchange_rates else None
+    if not rate or scheme.currency == c.Currency.INR:
+        return ''
+    rate = Decimal(rate)
+    return amount(SimpleNamespace(
+        amount_min=scheme.amount_min * rate if scheme.amount_min is not None else None,
+        amount_max=scheme.amount_max * rate if scheme.amount_max is not None else None,
+        currency=c.Currency.INR, amount_period=scheme.amount_period))
+
+
+@register.filter
 def days_until(dt):
     if not dt:
         return None

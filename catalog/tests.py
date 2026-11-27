@@ -169,9 +169,9 @@ class PublicationTests(TestCase):
                 Scheme.objects.update(**{field: field == 'live'})
         self.assertEqual(Scheme.objects.get().excerpt, 'Original')
 
-    def test_decimal_conversion_and_base_amount(self):
+    def test_decimal_conversion(self):
         self.apply({**self.fields, 'amount_max': 1000.10, 'currency': 'INR', 'amount_period': 'total'})
-        self.assertEqual(str(Scheme.objects.get().amount_max_base), '1000.10')
+        self.assertEqual(str(Scheme.objects.get().amount_max), '1000.10')
 
     def test_runner_overlaps_llm_calls_and_isolates_failures(self):
         adapter = ANRF(Job.objects.create(adapter='anrf'))

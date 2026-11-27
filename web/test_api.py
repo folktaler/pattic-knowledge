@@ -13,7 +13,7 @@ class PublicAPITests(TestCase):
         self.org = Organization.objects.create(name='Research Council', slug='council', country='IN')
         self.hidden = Organization.objects.create(name='Private', slug='private', live=False)
         self.grant = Scheme.objects.create(name='Research fellowship', slug='fellowship', organization=self.org,
-            grant_type='fellowship', currency='INR', amount_max=Decimal('5000'), amount_max_base=Decimal('5000'), description='Public description')
+            grant_type='fellowship', currency='INR', amount_max=Decimal('5000'), description='Public description')
         Scheme.objects.create(name='Draft', slug='draft', organization=self.org, live=False)
         Scheme.objects.create(name='Hidden org', slug='hidden-org', organization=self.hidden)
 

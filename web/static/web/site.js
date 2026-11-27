@@ -20,6 +20,22 @@ themeSwitches.forEach((el) => el.addEventListener('click', () => {
 
 // Filters apply as soon as a box is ticked. Empty fields stay out of the URL.
 const filterForm = document.querySelector('#filters');
+const fundingCurrency = filterForm?.querySelector('[data-funding-currency]');
+if (fundingCurrency) {
+  const params = new URLSearchParams(location.search);
+  const rememberCurrency = () => {
+    try { localStorage.setItem('funding-currency', fundingCurrency.value); } catch (e) {}
+  };
+  // Shared URLs win. Older amount-filter URLs without a currency mean INR.
+  if (!params.has('currency') && !params.has('min') && !params.has('max')) {
+    try {
+      const saved = localStorage.getItem('funding-currency');
+      if ([...fundingCurrency.options].some((option) => option.value === saved)) fundingCurrency.value = saved;
+    } catch (e) {}
+  }
+  if (params.has('currency')) rememberCurrency();
+  fundingCurrency.addEventListener('change', rememberCurrency);
+}
 filterForm?.addEventListener('change', (event) => {
   if (event.target.matches('input[type="checkbox"], input[type="radio"]')) filterForm.requestSubmit();
 });

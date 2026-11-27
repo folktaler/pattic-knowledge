@@ -243,6 +243,14 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   &.child { padding-inline-start: var(--space-5); }
 }
 
+.funding-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .5rem;
+  select { width: auto; margin: 0; padding-block: .25rem; font-size: .875rem; }
+}
+
 .range {
   display: grid;
   grid-template-columns: 1fr 1fr;

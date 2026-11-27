@@ -12,6 +12,30 @@ docker compose exec web python manage.py createsuperuser
 
 Admin: http://localhost:8000/admin/
 
+## Exchange rates
+
+Settings → Exchange rates shows the latest ECB reference rates, stored as INR per
+currency unit. Compose runs `update_exchange_rates` on startup and every 12 hours.
+Fetch failures retain the previous rates and are logged by the worker. Holidays
+retain the ECB's last published date. No API key or additional dependency is needed.
+
+For production, run `python manage.py migrate`, then schedule this command twice
+daily (with the application's environment and working directory):
+
+```cron
+0 10,22 * * * /venv/bin/python /app/manage.py update_exchange_rates
+```
+
+Run `python manage.py update_exchange_rates` for an immediate refresh. Web and API
+amount filters/sorting convert maximum awards to INR at query time; unknown currencies
+are excluded from amount filters and sorted last. Scheme pages keep the original
+amount and show an approximate INR equivalent.
+Periods are preserved: monthly, annual and total awards are not annualised.
+The funding selector sets the currency of the entered bounds (default INR), remembered
+in local storage. Explicit URL parameters take precedence; existing amount URLs without
+a currency remain INR. Web and API accept `currency=USD` (or another supported code)
+alongside `min` and `max`, and match awards in any currency using equivalent values.
+
 ## Scraping
 
 Enable adapters (`catalog/adapters/`) and set the LLM provider (OpenAI or Anthropic), API key and model in Settings → System, then run from cron:
