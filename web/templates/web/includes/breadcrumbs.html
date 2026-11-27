@@ -1,7 +1,7 @@
-{# Home / <label>. Takes url and label for the parent page. #}<nav aria-label="Breadcrumb" class="breadcrumbs">
+{# Home / <label>. Takes url and label for the parent page, and an optional icon (an organization). #}<nav aria-label="Breadcrumb" class="breadcrumbs">
   <ol class="unstyled hstack gap-2">
     <li><a href="{% url 'home' %}">Home</a></li>
     <li aria-hidden="true">/</li>
-    <li><a href="{{ url }}">{{ label }}</a></li>
+    <li>{% if icon %}{% include 'web/includes/org-icon.html' with org=icon %}{% endif %}<a href="{{ url }}">{{ label }}</a></li>
   </ol>
 </nav>

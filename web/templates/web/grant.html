@@ -10,10 +10,9 @@
 <header class="stage">
   <div class="container">
     {% url 'institution' org.slug as institution_url %}
-    {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name %}
+    {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name icon=org %}
     <div class="grant-meta hstack gap-2 mb-2">
-      <span>{% include 'web/includes/org-icon.html' with org=org %}<a href="{{ institution_url }}">{{ org.name }}</a></span>
-      <span><span aria-hidden="true">· </span>{{ scheme.get_grant_type_display }}</span>
+      <span>{{ scheme.get_grant_type_display }}</span>
     </div>
     <h1>{{ scheme.name }}</h1>
     {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
