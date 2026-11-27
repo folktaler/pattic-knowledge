@@ -8,6 +8,7 @@
 {% block content %}
 {% with org=scheme.organization status=scheme.availability %}
 <header class="stage">
+  {% include 'web/includes/stage-backdrop.html' with org=org %}
   <div class="container">
     {% url 'institution' org.slug as institution_url %}
     {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name icon=org %}

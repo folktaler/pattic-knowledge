@@ -7,6 +7,7 @@
 
 {% block content %}
 <header class="stage">
+  {% include 'web/includes/stage-backdrop.html' with org=organization %}
   <div class="container">
     {% url 'institutions' as institutions_url %}
     {% include 'web/includes/breadcrumbs.html' with url=institutions_url label='Institutions' %}
