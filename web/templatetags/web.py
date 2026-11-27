@@ -172,17 +172,21 @@ def _indian_digits(n):
     return ','.join([head, *groups, tail]) if head else ','.join([*groups, tail])
 
 
-def format_amount(value, currency):
+CURRENCY_SYMBOLS = {c.Currency.INR: '₹', c.Currency.EUR: '€', c.Currency.USD: '$', c.Currency.GBP: '£'}
+
+
+def format_amount(value, currency, *, show_currency=True):
     if value is None:
         return ''
     value = Decimal(value)
+    prefix = CURRENCY_SYMBOLS.get(currency, f'{currency} ' if show_currency else '')
     if currency == c.Currency.INR:
         if value >= 10_000_000:
-            return f'₹{_trim(value / 10_000_000)} crore'
+            return f'{prefix}{_trim(value / 10_000_000)} crore'
         if value >= 100_000:
-            return f'₹{_trim(value / 100_000)} lakh'
-        return f'₹{_indian_digits(int(value))}'
-    return f'{currency} {int(value):,}' if value == int(value) else f'{currency} {value:,.2f}'
+            return f'{prefix}{_trim(value / 100_000)} lakh'
+        return f'{prefix}{_indian_digits(int(value))}'
+    return f'{prefix}{int(value):,}' if value == int(value) else f'{prefix}{value:,.2f}'
 
 
 PERIODS = {c.AmountPeriod.PER_MONTH: ' / month', c.AmountPeriod.PER_YEAR: ' / year'}
@@ -190,12 +194,12 @@ PERIODS = {c.AmountPeriod.PER_MONTH: ' / month', c.AmountPeriod.PER_YEAR: ' / ye
 
 @register.filter
 def amount(scheme):
-    """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to USD 50,000"."""
+    """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to $50,000"."""
     lo, hi, cur = scheme.amount_min, scheme.amount_max, scheme.currency
     if lo is None and hi is None:
         return ''
     if lo is not None and hi is not None and lo != hi:
-        text = f'{format_amount(lo, cur)} – {format_amount(hi, cur)}'
+        text = f'{format_amount(lo, cur)} – {format_amount(hi, cur, show_currency=False)}'
     elif hi is not None:
         text = format_amount(hi, cur) if lo == hi else f'Up to {format_amount(hi, cur)}'
     else:

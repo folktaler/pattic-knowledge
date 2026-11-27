@@ -70,7 +70,7 @@ class ExchangeRateTests(TestCase):
         data = self.client.get('/api/grants/?sort=amount').json()
         self.assertEqual([r['slug'] for r in data['results']][:2], ['dollar', 'rupee'])
         detail = self.client.get('/grants/dollar/')
-        self.assertContains(detail, 'USD 50 – USD 100 / year')
+        self.assertContains(detail, '$50 – $100 / year')
         self.assertContains(detail, 'Approx. ₹2,500 – ₹5,000 / year')
         self.assertNotContains(detail, '5 Jan 2026')
         self.assertNotContains(detail, 'ECB reference rates')
