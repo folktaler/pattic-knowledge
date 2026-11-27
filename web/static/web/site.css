@@ -3,10 +3,10 @@
   color-scheme: light dark;
   --container-max: 1360px;
   --container-pad: clamp(16px, 4vw, 48px);
-  --primary: light-dark(#0055d4, #6fa3ff);
+  --primary: light-dark(#0046ae, #6fa3ff);
   --primary-foreground: light-dark(#fff, #0a1a33);
   --ring: var(--primary);
-  --link: light-dark(#0055d4, #8ab4ff);
+  --link: light-dark(#0046ae, #8ab4ff);
 }
 
 :root[data-theme=light] { color-scheme: light; }
