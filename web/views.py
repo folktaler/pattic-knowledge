@@ -2,17 +2,16 @@ from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator
-from django.db.models import Case, CharField, Count, IntegerField, Q, Value, When
+from django.db.models import Case, CharField, Count, Q, Value, When
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
-from wagtail.search.backends import get_search_backend
 
 from catalog import choices as c
 from catalog.countries import COUNTRIES
 from catalog.models import Category, Organization, PipelineSettings, Scheme
 
-from . import feeds, seo
+from . import feeds, search, seo
 
 PER_PAGE = 30
 
@@ -160,10 +159,6 @@ def build_facets(request, organization=None):
     return facets
 
 
-def search_pks(query, model):
-    return [obj.pk for obj in get_search_backend().search(query, model, operator='and')]
-
-
 def scheme_list(request, organization=None, template='web/grants.html', extra=None):
     query = request.GET.get('q', '').strip()
     statuses = parse_statuses(request)
@@ -173,10 +168,8 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     base = Scheme.objects.filter(live=True, organization__live=True)
     if organization:
         base = base.filter(organization=organization)
-    ranked = None
     if query:
-        ranked = search_pks(query, Scheme)
-        base = base.filter(pk__in=ranked)
+        base = search.search(base, query)
     if min_amount is not None:
         base = base.filter(amount_max_base__gte=min_amount)
     if max_amount is not None:
@@ -193,6 +186,8 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     base_status = base.filter(status_q(*statuses))
     if feeds.wants_feed(request):
         return feeds.schemes_feed(request, organization.name if organization else query or 'Grants', apply(base_status))
+    if search.wants_suggestions(request):
+        return search.respond(search.scheme_suggestions(apply(base_status), query) if query else [])
 
     status_counts = {key: apply(base).filter(status_q(key)).count() for key, _ in STATUSES}
     for facet in facets:
@@ -200,9 +195,8 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
 
     results = apply(base_status).select_related('organization__icon')
     now = timezone.now()
-    if sort == 'relevance' and ranked:
-        results = results.order_by(Case(*[When(pk=pk, then=i) for i, pk in enumerate(ranked)],
-                                        output_field=IntegerField()))
+    if sort == 'relevance' and query:
+        results = search.ranked(results, query)
     elif sort == 'amount':
         results = results.order_by('-amount_max_base', 'ends_at')
     elif sort == 'recent':
@@ -300,7 +294,7 @@ def institutions(request):
 
     orgs = Organization.objects.filter(live=True)
     if query:
-        orgs = orgs.filter(Q(name__icontains=query) | Q(pk__in=search_pks(query, Organization)))
+        orgs = search.search(orgs, query)
     if country:
         orgs = orgs.filter(country=country)
     regioned = {'india': orgs.filter(country='IN'), 'intl': orgs.exclude(country='IN')}.get(region, orgs)
@@ -311,11 +305,13 @@ def institutions(request):
 
     live = Q(schemes__live=True)
     open_now = live & status_q('open', prefix='schemes__')
+    filtered = regioned.filter(type__in=selected_types) if selected_types else regioned
     if feeds.wants_feed(request):
-        return feeds.institutions_feed(request, query or 'Institutions',
-                                       regioned.filter(type__in=selected_types) if selected_types else regioned)
+        return feeds.institutions_feed(request, query or 'Institutions', filtered)
+    if search.wants_suggestions(request):
+        return search.respond(search.organization_suggestions(filtered, query) if query else [])
 
-    results = (regioned.filter(type__in=selected_types) if selected_types else regioned).annotate(
+    results = filtered.annotate(
         total=Count('schemes', filter=live, distinct=True),
         open_count=Count('schemes', filter=open_now, distinct=True),
     ).select_related('parent', 'icon')

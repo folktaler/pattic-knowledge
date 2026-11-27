@@ -3,9 +3,9 @@
   <meta name="description" content="{{ desc }}">
   <link rel="canonical" href="{{ canonical }}">
   {% if request.GET.q %}<meta name="robots" content="noindex, follow">{% endif %}
-  <meta property="og:site_name" content="India Science Grants">
+  <meta property="og:site_name" content="{{ settings.catalog.PipelineSettings.site_name }}">
   <meta property="og:type" content="{{ type|default:'website' }}">
-  <meta property="og:title" content="{% firstof title 'India Science Grants' %}">
+  <meta property="og:title" content="{% firstof title settings.catalog.PipelineSettings.site_name %}">
   <meta property="og:description" content="{{ desc }}">
   <meta property="og:url" content="{{ canonical }}">
   <meta property="og:locale" content="en_IN">

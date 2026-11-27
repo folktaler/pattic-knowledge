@@ -1,7 +1,7 @@
 {% extends 'web/base.html' %}
 {% load web %}
 
-{% block title %}{{ scheme.name }} · {{ scheme.organization.name }} · India Science Grants{% endblock %}
+{% block title %}{{ scheme.name }} · {{ scheme.organization.name }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
 {% block meta %}{% include 'web/includes/meta.html' with title=scheme.name description=scheme.excerpt|default:scheme.name image=scheme.organization.logo %}{% endblock %}
 {% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}{% endblock %}
 

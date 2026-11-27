@@ -1,4 +1,3 @@
-/* Overrides on top of Oat. Keep this short: lean on Oat's defaults. */
 :root {
   --container-max: 1360px;
   --container-pad: clamp(16px, 4vw, 48px);
@@ -10,7 +9,6 @@
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 
-/* Unlayered rules below beat Oat's layered [hidden]. */
 [hidden] { display: none !important; }
 
 [id] { scroll-margin-top: 80px; }
@@ -27,7 +25,6 @@ dt {
 
 fieldset.group { margin: 0; }
 
-/* Inline lists are rows, not blocks. */
 :is(ul, ol).hstack { margin: 0; }
 
 .visually-hidden {
@@ -87,7 +84,6 @@ fieldset.group { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Header */
 .site-header {
   position: sticky;
   top: 0;
@@ -117,18 +113,52 @@ fieldset.group { margin: 0; }
 }
 
 .theme-switch { color: var(--muted-foreground); }
-.theme-switch svg { display: none; }
-:root:not([data-theme]) .theme-switch .icon-auto,
-:root[data-theme=light] .theme-switch .icon-light,
-:root[data-theme=dark] .theme-switch .icon-dark { display: block; }
+[data-theme-switch] svg { display: none; }
+:root:not([data-theme]) [data-theme-switch] .icon-auto,
+:root[data-theme=light] [data-theme-switch] .icon-light,
+:root[data-theme=dark] [data-theme-switch] .icon-dark { display: block; }
 
-.user-menu > button { max-width: 14rem; }
-.user-menu .user-name { overflow: hidden; text-overflow: ellipsis; }
-.user-menu figure { flex: none; }
+.site-menu {
+  > button { max-width: 14rem; }
+  .user-name { overflow: hidden; text-overflow: ellipsis; }
+  figure { flex: none; }
+  .theme-item svg { margin-inline-start: auto; }
+}
+
+/* Wide screens: the theme switch button stands alone; the menu is account-only. */
+@media (min-width: 901px) {
+  .site-menu[data-anon], .theme-item, .theme-item + hr { display: none; }
+}
 
 .record-tools { margin-inline-start: auto; }
 
-/* Page headings and banded headers */
+.autocomp {
+  z-index: var(--z-dropdown);
+  margin-top: var(--space-1) !important;
+  background: var(--card);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-medium);
+}
+
+.autocomp-item {
+  font-size: var(--text-7);
+
+  a {
+    display: grid;
+    grid-template-columns: 1.25rem 1fr;
+    gap: 0 var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .org-icon { margin: 0; }
+  small { grid-column: 2; color: var(--muted-foreground); }
+  &:hover, &.autocomp-sel { background: var(--accent); }
+}
+
+fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium) var(--radius-medium) 0; }
+
 .page-heading { padding-block: var(--space-10) var(--space-6); }
 
 .stage {
@@ -154,6 +184,8 @@ fieldset.group { margin: 0; }
   margin-inline-end: var(--space-2);
 
   > img { object-fit: contain; }
+
+  &:empty { background: var(--border); }
 }
 
 .breadcrumbs ol {
@@ -161,7 +193,6 @@ fieldset.group { margin: 0; }
   font-size: var(--text-7);
 }
 
-/* Listings: filter sidebar and results */
 .row.listing { column-gap: var(--space-10); }
 
 .filters {
@@ -213,7 +244,6 @@ fieldset.group { margin: 0; }
   h3 { font-size: var(--text-6); margin-bottom: var(--space-2); }
 }
 
-/* Bordered rows: index links, documents */
 .index-list li {
   flex-wrap: nowrap;
   margin: 0;
@@ -221,7 +251,6 @@ fieldset.group { margin: 0; }
   border-bottom: 1px solid var(--border);
 }
 
-/* Grant record */
 .record {
   align-items: start;
   padding-block: var(--space-10) var(--space-16);
@@ -267,10 +296,10 @@ fieldset.group { margin: 0; }
     }
   }
 
-  .theme-switch { margin-inline-start: auto; }
-  .user-menu { margin-inline-start: calc(-1 * var(--space-3)); }
-  .user-menu > button { padding-inline: 0; }
-  .user-menu .user-name { display: none; }
+  /* Row 1: brand and menu; row 2: nav; row 3: search. */
+  .theme-switch, .site-menu .user-name { display: none; }
+  .site-menu { order: 1; margin-inline: auto calc(-1 * var(--space-3)); }
+  nav { order: 2; flex-basis: 100%; }
   .record-tools { margin-inline-start: 0; }
 }
 

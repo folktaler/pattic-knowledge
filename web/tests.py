@@ -34,7 +34,7 @@ class RecordToolsTests(TestCase):
                           (reverse('institution', args=[self.org.slug]),
                            reverse('wagtailsnippets_catalog_organization:edit', args=[self.org.pk]))]:
             response = self.client.get(url)
-            self.assertContains(response, 'id="user-menu"')
+            self.assertContains(response, 'id="site-menu"')
             self.assertContains(response, f'href="{edit}"')
 
     def test_correction_is_filed_and_notified(self):
@@ -76,9 +76,54 @@ class RecordToolsTests(TestCase):
         self.assertNotIn('saved-ts-secret', str(form_class(instance=self.settings)['turnstile_secret_key']))
         form = form_class(instance=self.settings, data={
             'llm_provider': 'openai', 'model': 'test', 'extraction_prompt': 'Default', 'turnstile_site_key': 'site',
-            'notification_emails': 'a@example.com\nb@example.com'})
+            'notification_emails': 'a@example.com\nb@example.com', 'navigation-count': '0'})
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
         self.settings.refresh_from_db()
         self.assertEqual(self.settings.turnstile_secret_key, 'saved-ts-secret')
         self.assertEqual(self.settings.notification_emails, ['a@example.com', 'b@example.com'])
+
+
+class SearchTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        self.anrf = Organization.objects.create(name='Anusandhan National Research Foundation (ANRF)', slug='anrf',
+                                                type='national_govt', aliases=['SERB'])
+        self.dst = Organization.objects.create(name='Department of Science and Technology (DST)', slug='dst',
+                                               type='national_govt')
+        past = timezone.now() - timedelta(days=30)
+        for name, slug, org, extra in [
+            ('Ramanujan Fellowship', 'ramanujan', self.anrf, {}),
+            ('National Post-Doctoral Fellowship', 'npdf', self.anrf, {'ends_at': past}),
+            ('INSPIRE Faculty Fellowship', 'inspire', self.dst, {}),
+            ('Women Scientist Scheme', 'wos', self.dst, {}),
+        ]:
+            Scheme.objects.create(name=name, slug=slug, organization=org, **extra)
+
+    def titles(self, url, **params):
+        return [item['title'] for item in self.client.get(url, params).json()]
+
+    def test_global_suggestions_match_title_and_institution_prefixes(self):
+        self.assertEqual(self.titles('/suggest/', q='insp fell'), ['INSPIRE Faculty Fellowship'])
+        self.assertEqual(self.titles('/suggest/', q='nationa'),  # Unstemmed prefix, via the institution; no closed calls.
+                         ['Anusandhan National Research Foundation (ANRF)', 'Ramanujan Fellowship'])
+        self.assertIn('Ramanujan Fellowship', self.titles('/suggest/', q='serb'))  # Institution alias.
+        self.assertEqual(self.titles('/suggest/', q='fellowships dst'), ['INSPIRE Faculty Fellowship'])
+        self.assertEqual(self.titles('/suggest/', q='x'), [])
+        self.assertEqual(self.titles('/suggest/', q='!!'), [])
+
+    def test_listing_suggestions_follow_its_filters(self):
+        self.assertEqual(self.titles('/grants/', q='fellow', format='json'),
+                         ['INSPIRE Faculty Fellowship', 'Ramanujan Fellowship'])  # Open only, as the listing.
+        self.assertEqual(self.titles('/grants/', q='fellow', status='closed', format='json'),
+                         ['National Post-Doctoral Fellowship'])
+        self.assertEqual(self.titles('/institutions/dst/', q='fellow', format='json'), ['INSPIRE Faculty Fellowship'])
+        self.assertEqual(self.titles('/institutions/', q='serb', format='json'),
+                         ['Anusandhan National Research Foundation (ANRF)'])
+
+    def test_listing_results(self):
+        response = self.client.get('/grants/', {'q': 'women sci'})
+        self.assertContains(response, '1 grant for')
+        self.assertContains(response, 'Women Scientist Scheme')
+        self.assertContains(self.client.get('/institutions/', {'q': 'science'}), '1 institution for')

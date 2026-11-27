@@ -11,7 +11,9 @@ from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from modelcluster.models import ClusterableModel
 from wagtail.admin.forms import WagtailAdminModelForm
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail import blocks
 from wagtail.contrib.settings.models import BaseGenericSetting, register_setting
+from wagtail.fields import StreamField
 from wagtail.models import DraftStateMixin, LockableMixin, Orderable, RevisionMixin, WorkflowMixin
 from wagtail.search import index
 
@@ -484,11 +486,21 @@ class PipelineSettings(BaseGenericSetting):
                                           verbose_name='Admin notification addresses',
                                           help_text='One per line. Notified of every new reader suggestion.')
 
+    site_name = models.CharField(max_length=100, blank=True)
+    hero_title = models.CharField(max_length=200, blank=True)
+    hero_description = models.TextField(blank=True)
+    navigation = StreamField([('link', blocks.StructBlock([
+        ('label', blocks.CharBlock()),
+        ('url', blocks.CharBlock(label='URL', help_text='eg: /grants/')),
+    ], icon='link'))], blank=True)
+
     base_form_class = PipelineSettingsForm
     edit_handler = TabbedInterface([
         ObjectList([MultiFieldPanel([FieldPanel('turnstile_site_key'), FieldPanel('turnstile_secret_key')],
                                     heading='Spam protection'),
                     FieldPanel('notification_emails')], heading='General'),
+        ObjectList([FieldPanel('site_name'), FieldPanel('hero_title'), FieldPanel('hero_description'),
+                    FieldPanel('navigation')], heading='Website'),
         ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'),
                     FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
         ObjectList([

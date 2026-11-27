@@ -144,6 +144,11 @@ class SafeExtension(md.Extension):
 
 
 @register.filter
+def startswith(value, prefix):
+    return bool(prefix) and str(value).startswith(prefix)
+
+
+@register.filter
 def markdown(text):
     if not text:
         return ''

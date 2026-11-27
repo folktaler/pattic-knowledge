@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.utils.html import escape
 from django.utils.feedgenerator import Rss201rev2Feed
 
-from .seo import SITE_NAME
+from .seo import site_name
 from .templatetags.web import amount, markdown
 
 FEED_ITEMS = 50
@@ -30,7 +30,7 @@ def _feed(request, title):
     for key in IGNORED:
         params.pop(key, None)
     link = request.build_absolute_uri(request.path + ('?' + params.urlencode() if params else ''))
-    return Rss201rev2Feed(title=f'{title} · {SITE_NAME}', link=link, description='', language='en')
+    return Rss201rev2Feed(title=f'{title} · {site_name(request)}', link=link, description='', language='en')
 
 
 def _date(dt):

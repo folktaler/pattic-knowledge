@@ -1,19 +1,22 @@
+import { autocomp } from './vendor/autocomp.js';
+
 // Theme: auto → light → dark → auto. No stored value follows the system.
 const themes = ['auto', 'light', 'dark'];
-const themeSwitch = document.querySelector('[data-theme-switch]');
-const labelTheme = (theme) => {
-  themeSwitch.title = themeSwitch.ariaLabel = `Theme: ${theme}. Switch theme`;
+const root = document.documentElement;
+const themeSwitches = document.querySelectorAll('[data-theme-switch]');
+const setTheme = (theme, store) => {
+  if (store) {
+    try {
+      if (theme === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', theme);
+    } catch (e) {}
+  }
+  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  themeSwitches.forEach((el) => { el.title = el.ariaLabel = `Theme: ${theme}. Switch theme`; });
 };
-if (themeSwitch) labelTheme(document.documentElement.dataset.theme || 'auto');
-themeSwitch?.addEventListener('click', () => {
-  const current = document.documentElement.dataset.theme || 'auto';
-  const next = themes[(themes.indexOf(current) + 1) % themes.length];
-  try {
-    if (next === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', next);
-  } catch (e) {}
-  if (next === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
-  labelTheme(next);
-});
+setTheme(root.dataset.theme || 'auto');
+themeSwitches.forEach((el) => el.addEventListener('click', () => {
+  setTheme(themes[(themes.indexOf(root.dataset.theme || 'auto') + 1) % themes.length], true);
+}));
 
 // Filters apply as soon as a box is ticked. Empty fields stay out of the URL.
 const filterForm = document.querySelector('#filters');
@@ -54,6 +57,53 @@ document.addEventListener('input', (event) => {
     option.hidden = needle !== '' && !option.textContent.toLowerCase().includes(needle);
   }
 });
+
+// Type-ahead. Header and home page boxes search the whole site; a listing's sidebar box sends its
+// filters along to the listing itself (?format=json), so suggestions match what Enter would show.
+for (const input of document.querySelectorAll('[data-suggest]')) {
+  const cache = new Map();
+  let controller;
+  autocomp(input, {
+    autoSelect: false,
+    onQuery: async (val) => {
+      const q = val.trim();
+      if (q.length < 2) return [];
+      const url = new URL(input.dataset.suggest, location.href);
+      for (const [key, value] of new FormData(input.form)) {
+        if (value && key !== 'q') url.searchParams.append(key, value);
+      }
+      url.searchParams.set('q', q);
+      if (cache.has(url.href)) return cache.get(url.href);
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const response = await fetch(url, {signal: controller.signal});
+        const results = response.ok ? await response.json() : [];
+        cache.set(url.href, results);
+        return results;
+      } catch {
+        return [];
+      }
+    },
+    onRender: (item) => {
+      // Same markup as the org-icon include.
+      const el = (tag, props) => Object.assign(document.createElement(tag), props);
+      const row = el('a', {href: item.url, className: 'unstyled'});
+      const icon = row.appendChild(el('span'));
+      const figure = icon.appendChild(el('figure', {className: 'org-icon'}));
+      figure.dataset.variant = 'avatar';
+      if (item.icon) figure.appendChild(el('img', {src: item.icon, alt: '', loading: 'lazy'}));
+      const title = row.appendChild(el('span', {textContent: item.title}));
+      if (item.badge) title.append(' ', el('span', {className: 'badge outline', textContent: item.badge}));
+      if (item.subtitle) row.appendChild(el('small', {textContent: item.subtitle}));
+      return row;
+    },
+    onSelect: (item) => {
+      location.href = item.url;
+      return input.value;
+    },
+  });
+}
 
 // Corrections. Turnstile loads only when the dialog is first opened, so reading a page makes no third-party requests.
 const correctionForm = document.querySelector('[data-correction-form]');

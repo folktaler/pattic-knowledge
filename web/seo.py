@@ -2,8 +2,7 @@
 from django.urls import reverse
 
 from catalog import choices as c
-
-SITE_NAME = 'India Science Grants'
+from catalog.models import PipelineSettings
 
 ORG_TYPES = {
     c.OrganizationType.NATIONAL_GOVT: 'GovernmentOrganization',
@@ -12,6 +11,10 @@ ORG_TYPES = {
     c.OrganizationType.RESEARCH_INSTITUTE: 'ResearchOrganization',
     c.OrganizationType.CORPORATE: 'Corporation',
 }
+
+
+def site_name(request):
+    return PipelineSettings.load(request_or_site=request).site_name
 
 
 def _url(request, name, *args):
@@ -30,7 +33,7 @@ def breadcrumbs(request, *trail):
 
 def website(request):
     return {
-        '@context': 'https://schema.org', '@type': 'WebSite', 'name': SITE_NAME, 'url': _url(request, 'home'),
+        '@context': 'https://schema.org', '@type': 'WebSite', 'name': site_name(request), 'url': _url(request, 'home'),
         'potentialAction': {
             '@type': 'SearchAction',
             'target': {'@type': 'EntryPoint', 'urlTemplate': _url(request, 'grants') + '?q={search_term_string}'},

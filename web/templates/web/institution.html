@@ -1,7 +1,7 @@
 {% extends 'web/base.html' %}
 {% load web %}
 
-{% block title %}{{ organization.name }} · India Science Grants{% endblock %}
+{% block title %}{{ organization.name }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
 {% block meta %}{% if organization.description %}{% include 'web/includes/meta.html' with title=organization.name description=organization.description|markdown|striptags|truncatewords:40 image=organization.logo %}{% else %}{% include 'web/includes/meta.html' with title=organization.name description='Grants and fellowships from '|add:organization.name|add:'.' image=organization.logo %}{% endif %}{% endblock %}
 {% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}<link rel="alternate" type="application/rss+xml" title="RSS" href="{{ feed_url }}">{% endblock %}
 

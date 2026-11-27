@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import corrections, views
+from . import corrections, search, views
 
 urlpatterns = [
     path('', views.home, name='home'),
@@ -12,4 +12,5 @@ urlpatterns = [
     path('institutions/<slug:slug>/corrections/', corrections.submit, {'page': 'institution'},
          name='institution-correction'),
     path('fields/', views.fields, name='fields'),
+    path('suggest/', search.suggest, name='suggest'),
 ]

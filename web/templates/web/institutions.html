@@ -1,7 +1,7 @@
 {% extends 'web/base.html' %}
 {% load web %}
 
-{% block title %}Institutions · India Science Grants{% endblock %}
+{% block title %}Institutions · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
 {% block meta %}{% include 'web/includes/meta.html' with title='Institutions' description='Government departments, councils, foundations, academies and international bodies that fund research in India.' %}{% endblock %}
 {% block head %}<link rel="alternate" type="application/rss+xml" title="RSS" href="{{ feed_url }}">{% endblock %}
 
@@ -19,7 +19,7 @@
         <div data-field>
           <label for="filter-q">Search</label>
           <fieldset class="group">
-            <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Name or acronym…">
+            <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Name or acronym…" data-suggest="{{ request.path }}?format=json">
             <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
           </fieldset>
         </div>

@@ -6,13 +6,13 @@
 {% block content %}
 <section class="stage">
   <div class="container">
-    <h1>Find research funding in India</h1>
-    <p class="lede text-light">Grants, fellowships and awards from Indian and international institutions, with deadlines and eligibility in one place.</p>
+    <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
+    <p class="lede text-light">{{ settings.catalog.PipelineSettings.hero_description }}</p>
     <search class="row mt-8 mb-8">
       <form class="col-6" action="{% url 'grants' %}" method="get">
         <fieldset class="group">
           <label for="hero-search" class="visually-hidden">Search grants</label>
-          <input id="hero-search" type="search" name="q" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
+          <input id="hero-search" type="search" name="q" data-suggest="{% url 'suggest' %}" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
           <button type="submit">Search</button>
         </fieldset>
       </form>
