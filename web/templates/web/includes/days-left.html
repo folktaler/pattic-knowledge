@@ -1,0 +1,3 @@
+{% load web %}{# How long an open call with a deadline has left, as a badge. #}{% if scheme.ends_at and scheme.availability == 'open' %}{% with days=scheme.ends_at|days_until %}
+  <span>{% if days == 0 %}<span class="badge" data-variant="danger">Closes today</span>{% elif days <= 7 %}<span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span>{% else %}<span class="badge" data-variant="secondary">{{ days }} days left</span>{% endif %}</span>
+{% endwith %}{% endif %}

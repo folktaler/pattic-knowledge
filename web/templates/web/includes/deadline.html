@@ -1,10 +1,9 @@
-{% load web %}{# Self-describing deadline lines for a vertical stack: how long is left and "Closes 30 Nov 2026". #}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
+{% load web %}{# One self-describing deadline line: "Opens …", "Closes …", "Closed …" or "Rolling". #}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
   <span><span class="text-light">Opens</span> <time datetime="{{ s.starts_at|date:'c' }}">{{ s.starts_at|date:"j M Y" }}</time></span>
 {% elif status == 'closed' %}
   <span class="text-light">Closed <time datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time></span>
-{% elif s.ends_at %}{% with days=s.ends_at|days_until %}
-  {% if days == 0 %}<span><span class="badge" data-variant="danger">Closes today</span></span>{% elif days <= 7 %}<span><span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span></span>{% else %}<span><span class="badge" data-variant="secondary">{{ days }} days left</span></span>{% endif %}
+{% elif s.ends_at %}
   <span><span class="text-light">Closes</span> <time datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time></span>
-{% endwith %}{% else %}
+{% else %}
   <span>Rolling</span>
 {% endif %}{% endwith %}

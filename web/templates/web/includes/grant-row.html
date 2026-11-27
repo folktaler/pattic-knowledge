@@ -10,9 +10,12 @@
       </div>
       {% if scheme.excerpt and not compact %}<p class="text-light clamp"><small>{{ scheme.excerpt }}</small></p>{% endif %}
     </div>
-    <div class="col-3 vstack gap-1">
-      {% include 'web/includes/deadline.html' %}
-      {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
+    <div class="col-3 vstack justify-between">
+      <div class="vstack gap-1">
+        {% include 'web/includes/deadline.html' %}
+        {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
+      </div>
+      {% include 'web/includes/days-left.html' %}
     </div>
   </article>
 </li>
