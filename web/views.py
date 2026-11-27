@@ -200,7 +200,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
         results = results.order_by('name')
     else:
         sort = 'deadline'
-        # Closed calls read newest first; open ones soonest first, rolling (no deadline) last.
+        # Closed calls read newest first; open ones soonest first, those without a deadline last.
         if status == 'closed':
             results = results.order_by('-ends_at')
         else:

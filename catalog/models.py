@@ -163,7 +163,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     application_url = models.URLField(max_length=1000, blank=True)
 
     starts_at = models.DateTimeField(null=True, blank=True)
-    ends_at = models.DateTimeField(null=True, blank=True, help_text='Empty means no fixed deadline (rolling).')
+    ends_at = models.DateTimeField(null=True, blank=True, help_text='Empty when no deadline is stated.')
 
     grant_type = models.CharField(max_length=32, choices=c.GrantType.choices)
     applicant_type = models.CharField(max_length=16, choices=c.ApplicantType.choices, blank=True)

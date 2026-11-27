@@ -50,7 +50,7 @@ def schemes_feed(request, title, schemes):
         status = s.availability
         deadline = (f'Opens {_date(s.starts_at)}' if status == 'upcoming' else
                     f'Closed {_date(s.ends_at)}' if status == 'closed' else
-                    f'Closes {_date(s.ends_at)}' if s.ends_at else 'Rolling deadline')
+                    f'Closes {_date(s.ends_at)}' if s.ends_at else 'Deadline N/A')
         facts = ' · '.join(filter(None, [s.get_grant_type_display(), deadline, amount(s)]))
         feed.add_item(title=s.name, link=link, unique_id=link, pubdate=s.first_published_at,
                       description=f'<p>{escape(facts)}</p>' + (f'<p>{escape(s.excerpt)}</p>' if s.excerpt else ''),

@@ -39,7 +39,7 @@
         {% if status == 'upcoming' %}
           <small class="text-light">Opens</small>
           <p class="stat mb-2">{{ scheme.starts_at|date:"j M Y" }}</p>
-          <p class="text-light">{% if scheme.ends_at %}Closes {{ scheme.ends_at|date:"j M Y, g:i A" }} IST{% else %}No fixed deadline{% endif %}</p>
+          <p class="text-light">{% if scheme.ends_at %}Closes {{ scheme.ends_at|date:"j M Y, g:i A" }} IST{% else %}Deadline N/A{% endif %}</p>
         {% elif status == 'closed' %}
           <small class="text-light">Deadline</small>
           <p class="stat text-light mb-2">{{ scheme.ends_at|date:"j M Y" }}</p>
@@ -53,8 +53,8 @@
           </p>
         {% endwith %}{% else %}
           <small class="text-light">Deadline</small>
-          <p class="stat mb-2">Rolling</p>
-          <p class="text-light">Apply any time</p>
+          <p class="stat text-light mb-2">N/A</p>
+          <p class="text-light">See the official page.</p>
         {% endif %}
       </article>
 
