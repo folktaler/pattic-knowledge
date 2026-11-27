@@ -324,12 +324,12 @@ class SuggestionViewSet(SnippetViewSet):
     menu_order = 130
     inspect_view_enabled = True
     list_per_page = 50
-    list_display = ['__str__', FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('url'),
-                    FilterColumn('status', badge=True),
+    list_display = ['__str__', FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('organization'),
+                    FilterColumn('url'), FilterColumn('status', badge=True),
                     FilterColumn('created_at', parameter='created_at__date', sort_key='created_at')]
-    list_filter = {'kind': ['exact'], 'scheme': ['exact'], 'url': ['exact'], 'status': ['exact'],
-                   'created_at': ['date']}
-    list_select_related = ['scheme']
+    list_filter = {'kind': ['exact'], 'scheme': ['exact'], 'organization': ['exact'], 'url': ['exact'],
+                   'status': ['exact'], 'created_at': ['date']}
+    list_select_related = ['scheme', 'organization']
     search_fields = ['message', 'url']
 
 

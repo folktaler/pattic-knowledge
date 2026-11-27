@@ -24,7 +24,7 @@
             {% for child in children %}{% include 'web/includes/org-icon.html' with org=child %}<a href="{% url 'institution' child.slug %}">{{ child.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
           </p>
         {% endif %}
-        {% if organization.url or edit_url %}
+        {% if organization.url or edit_url or turnstile_site_key %}
           <p class="hstack gap-2 mt-6">
             {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
             {% include 'web/includes/record-tools.html' %}
@@ -42,4 +42,5 @@
     {% include 'web/includes/grant-results.html' with hide_institution=True %}
   </div>
 </div>
+{% if turnstile_site_key %}{% url 'institution-correction' organization.slug as action %}{% include 'web/includes/correction-dialog.html' with action=action site_key=turnstile_site_key %}{% endif %}
 {% endblock %}

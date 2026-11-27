@@ -48,3 +48,45 @@ document.addEventListener('input', (event) => {
     option.hidden = needle !== '' && !option.textContent.toLowerCase().includes(needle);
   }
 });
+
+// Corrections. Turnstile loads only when the dialog is first opened, so reading a page makes no third-party requests.
+const correctionForm = document.querySelector('[data-correction-form]');
+if (correctionForm) {
+  const dialog = correctionForm.closest('dialog');
+  const status = correctionForm.querySelector('[data-correction-status]');
+  const submit = correctionForm.querySelector('[type=submit]');
+
+  document.querySelector('[data-correction-open]').addEventListener('click', () => {
+    if (document.querySelector('script[data-turnstile]')) return;
+    const script = Object.assign(document.createElement('script'),
+      {src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true});
+    script.dataset.turnstile = '';
+    document.head.append(script);
+  });
+  dialog.addEventListener('close', () => { status.hidden = true; });
+
+  correctionForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    let message = 'Could not send the correction. Please try again.';
+    try {
+      const response = await fetch(correctionForm.action, {method: 'POST', body: new FormData(correctionForm), credentials: 'same-origin'});
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        message = '';
+        correctionForm.reset();
+        dialog.close();
+        ot.toast('Thank you. Your correction has been sent.', '', {variant: 'success', placement: 'top-center'});
+      } else if (data.error) {
+        message = data.error;
+      }
+    } catch { /* Network failure: keep the generic message. */ }
+    if (message) {
+      status.textContent = message;
+      status.dataset.variant = 'error';
+      status.hidden = false;
+    }
+    submit.disabled = false;
+    window.turnstile?.reset();  // Tokens are single-use.
+  });
+}

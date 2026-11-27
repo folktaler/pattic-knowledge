@@ -1,6 +1,12 @@
-{# Hero tools beside a record's links: "Edit item" for editors. #}
-{% if edit_url %}
+{# Hero tools beside a record's links: "Edit item" for editors and "Suggest correction" for readers. #}
+{% if edit_url or turnstile_site_key %}
   <span class="record-tools hstack gap-2">
-    <a class="button outline" href="{{ edit_url }}">Edit item</a>
+    {% if edit_url %}<a class="button outline" href="{{ edit_url }}">Edit item</a>{% endif %}
+    {% if turnstile_site_key %}
+      <button type="button" class="ghost" commandfor="correction-dialog" command="show-modal" data-correction-open>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4"/></svg>
+        Suggest correction
+      </button>
+    {% endif %}
   </span>
 {% endif %}

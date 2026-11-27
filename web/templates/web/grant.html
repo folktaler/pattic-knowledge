@@ -173,4 +173,5 @@
   </div>
 </div>
 {% endwith %}
+{% if turnstile_site_key %}{% url 'grant-correction' scheme.slug as action %}{% include 'web/includes/correction-dialog.html' with action=action site_key=turnstile_site_key %}{% endif %}
 {% endblock %}

@@ -10,7 +10,7 @@ from wagtail.search.backends import get_search_backend
 
 from catalog import choices as c
 from catalog.countries import COUNTRIES
-from catalog.models import Category, Organization, Scheme
+from catalog.models import Category, Organization, PipelineSettings, Scheme
 
 from . import feeds, seo
 
@@ -256,11 +256,13 @@ def home(request):
 
 
 def record_tools(request, obj):
-    """An edit link for editors."""
+    """An edit link for editors and the correction form's site key, when spam protection is set up."""
     model = obj._meta.model_name
+    config = PipelineSettings.load(request_or_site=request)
     return {
         'edit_url': reverse(f'wagtailsnippets_catalog_{model}:edit', args=[obj.pk])
                     if request.user.has_perm(f'catalog.change_{model}') else '',
+        'turnstile_site_key': config.turnstile_site_key if config.turnstile_enabled else '',
     }
 
 

@@ -431,6 +431,8 @@ class PipelineSettingsForm(WagtailAdminModelForm):
         locals()[f'{key}_override'] = forms.BooleanField(required=False, label='Override default prompt?')
     del key, name
 
+    SECRETS = ('llm_secret', 'turnstile_secret_key')
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for key, _ in adapter_choices():
@@ -438,12 +440,15 @@ class PipelineSettingsForm(WagtailAdminModelForm):
             self.initial[f'{key}_enabled'] = key in self.instance.adapters
             self.initial[f'{key}_prompt'] = config.get('prompt', '')
             self.initial[f'{key}_override'] = config.get('override', False)
-        if self.instance.llm_secret:
-            self.fields['llm_secret'].widget.attrs['placeholder'] = '•••••••• (saved)'
+        for secret in self.SECRETS:
+            if secret in self.fields and getattr(self.instance, secret):
+                self.fields[secret].widget.attrs['placeholder'] = '•••••••• (saved)'
 
     def clean(self):
         data = super().clean()
-        data['llm_secret'] = data.get('llm_secret') or self.instance.llm_secret
+        for secret in self.SECRETS:
+            if secret in self.fields:
+                data[secret] = data.get(secret) or getattr(self.instance, secret)
         return data
 
     def save(self, commit=True):
@@ -471,8 +476,19 @@ class PipelineSettings(BaseGenericSetting):
 
     adapter_prompts = models.JSONField(default=dict, blank=True)
 
+    turnstile_site_key = models.CharField(max_length=100, blank=True,
+                                          help_text='Cloudflare Turnstile site key. The "Suggest correction" form '
+                                                    'stays hidden until both keys are set.')
+    turnstile_secret_key = EncryptedField(blank=True, help_text='Cloudflare Turnstile secret key. Leave empty to keep the saved key.')
+    notification_emails = LinesArrayField(models.EmailField(), blank=True, default=list,
+                                          verbose_name='Admin notification addresses',
+                                          help_text='One per line. Notified of every new reader suggestion.')
+
     base_form_class = PipelineSettingsForm
     edit_handler = TabbedInterface([
+        ObjectList([MultiFieldPanel([FieldPanel('turnstile_site_key'), FieldPanel('turnstile_secret_key')],
+                                    heading='Spam protection'),
+                    FieldPanel('notification_emails')], heading='General'),
         ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'),
                     FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
         ObjectList([
@@ -486,6 +502,10 @@ class PipelineSettings(BaseGenericSetting):
 
     class Meta:
         verbose_name = 'system'
+
+    @property
+    def turnstile_enabled(self):
+        return bool(self.turnstile_site_key and self.turnstile_secret_key)
 
     def prompt_for(self, adapter):
         config = self.adapter_prompts.get(adapter, {})
@@ -609,6 +629,8 @@ class Suggestion(models.Model):
     """Public 'suggest a scheme' and 'report an error' submissions. Never auto-published."""
     kind = models.CharField(max_length=16, choices=c.SuggestionKind.choices)
     scheme = models.ForeignKey(Scheme, null=True, blank=True, on_delete=models.SET_NULL, related_name='suggestions')
+    organization = models.ForeignKey(Organization, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='suggestions')
     url = models.URLField(max_length=1000, blank=True)
     message = models.TextField()
     submitter_email = models.EmailField(blank=True, help_text='Optional; stored only with the submitter\'s consent.')

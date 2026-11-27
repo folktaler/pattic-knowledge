@@ -1,0 +1,84 @@
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core import mail
+from django.test import TestCase
+from django.urls import reverse
+
+from catalog.adapters.anrf import ANRF
+from catalog.models import Organization, PipelineSettings, Scheme, Suggestion
+
+
+class RecordToolsTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(**ANRF.organization)
+        self.scheme = Scheme.objects.create(name='Research grant', slug='anrf-test', organization=self.org)
+        self.settings = PipelineSettings.objects.create(notification_emails=['editors@example.com'])
+        self.grant_url = reverse('grant', args=[self.scheme.slug])
+        self.correction_url = reverse('grant-correction', args=[self.scheme.slug])
+
+    def enable_turnstile(self):
+        self.settings.turnstile_site_key, self.settings.turnstile_secret_key = 'site', 'saved-ts-secret'
+        self.settings.save()
+
+    def test_anonymous_page_has_no_admin_tools_or_unconfigured_form(self):
+        response = self.client.get(self.grant_url)
+        self.assertNotContains(response, 'user-menu')
+        self.assertNotContains(response, 'Edit item')
+        self.assertNotContains(response, 'correction-dialog')
+        self.assertEqual(self.client.post(self.correction_url, {'message': 'Fix'}).status_code, 404)
+
+    def test_editor_sees_menu_and_edit_link(self):
+        self.client.force_login(get_user_model().objects.create_superuser('admin', password='test'))
+        for url, edit in [(self.grant_url, reverse('wagtailsnippets_catalog_scheme:edit', args=[self.scheme.pk])),
+                          (reverse('institution', args=[self.org.slug]),
+                           reverse('wagtailsnippets_catalog_organization:edit', args=[self.org.pk]))]:
+            response = self.client.get(url)
+            self.assertContains(response, 'id="user-menu"')
+            self.assertContains(response, f'href="{edit}"')
+
+    def test_correction_is_filed_and_notified(self):
+        self.enable_turnstile()
+        self.assertContains(self.client.get(self.grant_url), 'data-sitekey="site"')
+        with patch('web.corrections.verify_turnstile', return_value=False):
+            self.assertEqual(self.client.post(self.correction_url, {'message': 'Fix'}).status_code, 400)
+        self.assertEqual(self.client.post(self.correction_url, {'message': ''}).status_code, 400)
+        self.assertFalse(Suggestion.objects.exists())
+
+        with patch('web.corrections.verify_turnstile', return_value=True):
+            response = self.client.post(self.correction_url, {'message': 'Deadline moved.', 'submitter_email': 'reader@example.com'})
+            self.assertEqual(response.status_code, 200)
+            self.client.post(reverse('institution-correction', args=[self.org.slug]), {'message': 'New URL.'})
+        grant, institution = Suggestion.objects.order_by('pk')
+        self.assertEqual((grant.kind, grant.scheme, grant.organization), ('correction', self.scheme, None))
+        self.assertEqual(grant.url, 'http://testserver' + self.grant_url)
+        self.assertEqual(grant.submitter_email, 'reader@example.com')
+        self.assertEqual((institution.scheme, institution.organization), (None, self.org))
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertEqual(mail.outbox[0].to, ['editors@example.com'])
+        self.assertIn('Deadline moved.', mail.outbox[0].body)
+        inspect_url = reverse('wagtailsnippets_catalog_suggestion:inspect', args=[grant.pk])
+        self.assertIn(inspect_url, mail.outbox[0].body)
+
+        self.client.force_login(get_user_model().objects.create_superuser('admin', password='test'))
+        self.assertContains(self.client.get(reverse('wagtailsnippets_catalog_suggestion:list')), self.org.name)
+        self.assertContains(self.client.get(inspect_url), 'Deadline moved.')
+
+    def test_hidden_records_take_no_corrections(self):
+        self.enable_turnstile()
+        Scheme.objects.filter(pk=self.scheme.pk).update(live=False)
+        with patch('web.corrections.verify_turnstile', return_value=True):
+            self.assertEqual(self.client.post(self.correction_url, {'message': 'Fix'}).status_code, 404)
+
+    def test_settings_form_keeps_saved_turnstile_secret(self):
+        self.enable_turnstile()
+        form_class = PipelineSettings.edit_handler.bind_to_model(PipelineSettings).get_form_class()
+        self.assertNotIn('saved-ts-secret', str(form_class(instance=self.settings)['turnstile_secret_key']))
+        form = form_class(instance=self.settings, data={
+            'llm_provider': 'openai', 'model': 'test', 'extraction_prompt': 'Default', 'turnstile_site_key': 'site',
+            'notification_emails': 'a@example.com\nb@example.com'})
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.settings.refresh_from_db()
+        self.assertEqual(self.settings.turnstile_secret_key, 'saved-ts-secret')
+        self.assertEqual(self.settings.notification_emails, ['a@example.com', 'b@example.com'])
