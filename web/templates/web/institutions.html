@@ -83,7 +83,7 @@
         <div class="table">
           <table>
             <thead>
-              <tr><th scope="col">Institution</th><th scope="col">Type</th><th scope="col">Country</th><th scope="col" class="num" title="Open or opening soon">Current</th><th scope="col" class="num">All</th></tr>
+              <tr><th scope="col">Institution</th><th scope="col">Type</th><th scope="col">Country</th><th scope="col" class="num" title="Accepting applications now">Open</th><th scope="col" class="num">All</th></tr>
             </thead>
             <tbody>
               {% for org in results %}
@@ -91,7 +91,7 @@
                   <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'institution' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
                   <td><a class="unstyled" href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
                   <td>{% if org.country %}<a class="unstyled" href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
-                  <td class="num"><a href="{% url 'institution' org.slug %}">{{ org.active|intcomma }}</a></td>
+                  <td class="num"><a href="{% url 'institution' org.slug %}">{{ org.open_count|intcomma }}</a></td>
                   <td class="num text-light">{{ org.total|intcomma }}</td>
                 </tr>
               {% endfor %}

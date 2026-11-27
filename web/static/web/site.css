@@ -164,7 +164,7 @@ dt {
 
 /* Filter sidebar (after gpura) */
 .filters {
-  details { margin-top: var(--space-2); }
+  details { margin-top: var(--space-6); }
 
   summary .badge { margin-inline-start: auto; }
 

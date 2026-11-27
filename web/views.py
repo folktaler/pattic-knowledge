@@ -16,11 +16,10 @@ from . import feeds, seo
 PER_PAGE = 30
 
 STATUSES = [
-    ('active', 'Open or opening soon'),
-    ('open', 'Accepting applications'),
+    ('open', 'Open'),
     ('upcoming', 'Opening soon'),
     ('closed', 'Closed'),
-    ('all', 'Any status'),
+    ('all', 'All'),
 ]
 SORTS = [
     ('deadline', 'Deadline'),
@@ -31,16 +30,28 @@ SORTS = [
 INDIA_OPTIONS = [('applicant', 'Indian applicants eligible'), ('work', 'Work can be done in India')]
 
 
-def status_q(status):
+def status_q(*statuses, prefix=''):
+    """Schemes in any of the given statuses (open, upcoming, closed); 'all' or none matches everything."""
     now = timezone.now()
-    started = Q(starts_at__isnull=True) | Q(starts_at__lte=now)
-    not_ended = Q(ends_at__isnull=True) | Q(ends_at__gte=now)
-    return {
+    p = prefix
+    started = Q(**{f'{p}starts_at__isnull': True}) | Q(**{f'{p}starts_at__lte': now})
+    not_ended = Q(**{f'{p}ends_at__isnull': True}) | Q(**{f'{p}ends_at__gte': now})
+    by_status = {
         'open': started & not_ended,
-        'upcoming': Q(starts_at__gt=now),
-        'closed': Q(ends_at__lt=now),
-        'active': not_ended,
-    }.get(status, Q())
+        'upcoming': Q(**{f'{p}starts_at__gt': now}),
+        'closed': Q(**{f'{p}ends_at__lt': now}),
+    }
+    if not statuses or 'all' in statuses:
+        return Q()
+    q = Q()
+    for status in statuses:
+        q |= by_status[status]
+    return q
+
+
+def parse_statuses(request):
+    """?status=open&status=upcoming…; the UI sends one, the API may send several. Defaults to open."""
+    return [s for s in request.GET.getlist('status') if s in dict(STATUSES)] or ['open']
 
 
 def country_rule_q(prefix, code='IN'):
@@ -154,8 +165,7 @@ def search_pks(query, model):
 
 def scheme_list(request, organization=None, template='web/grants.html', extra=None):
     query = request.GET.get('q', '').strip()
-    status = request.GET.get('status', 'active')
-    status = status if status in dict(STATUSES) else 'active'
+    statuses = parse_statuses(request)
     min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
 
@@ -179,7 +189,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
                 qs = facet.filter(qs)
         return qs
 
-    base_status = base.filter(status_q(status))
+    base_status = base.filter(status_q(*statuses))
     if feeds.wants_feed(request):
         return feeds.schemes_feed(request, organization.name if organization else query or 'Grants', apply(base_status))
 
@@ -201,7 +211,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     else:
         sort = 'deadline'
         # Closed calls read newest first; open ones soonest first, those without a deadline last.
-        if status == 'closed':
+        if statuses == ['closed']:
             results = results.order_by('-ends_at')
         else:
             results = results.order_by(Case(When(ends_at__lt=now, then=1), default=0), 'ends_at', 'name')
@@ -210,9 +220,10 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
     return render(request, template, {
         'results': page, 'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
-        'status': status, 'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
+        'status': statuses[0] if len(statuses) == 1 else '',
+        'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
-        'filtered': any(f.selected for f in facets) or query or status != 'active' or min_amount or max_amount,
+        'filtered': any(f.selected for f in facets) or query or statuses != ['open'] or min_amount or max_amount,
         'feed_url': feeds.feed_url(request),
         **(extra or {}),
     })
@@ -227,16 +238,16 @@ def home(request):
     now = timezone.now()
     open_q = status_q('open')
     closing = live.filter(open_q, ends_at__isnull=False).select_related('organization__icon').order_by('ends_at')[:8]
-    types = (live.filter(status_q('active')).values('grant_type').annotate(n=Count('id')).order_by('-n'))
+    types = (live.filter(open_q).values('grant_type').annotate(n=Count('id')).order_by('-n'))
     type_labels = dict(c.GrantType.choices)
-    stage_counts = array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)(live.filter(status_q('active')))
+    stage_counts = array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)(live.filter(open_q))
     return render(request, 'web/home.html', {
         'closing': closing,
         'upcoming': live.filter(starts_at__gt=now).select_related('organization__icon').order_by('starts_at')[:5],
         'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
                    'institutions': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
-        'fields': field_tree(live.filter(status_q('active'))),
+        'fields': field_tree(live.filter(open_q)),
         'stages': [{'key': k, 'label': label, 'count': stage_counts[k]}
                    for k, label in c.CareerStage.choices if k != c.CareerStage.ANY and stage_counts[k]],
         'ld': seo.website(request),
@@ -258,7 +269,7 @@ def grant(request, slug):
     })
 
 
-ORG_SORTS = [('open', 'Most current grants'), ('name', 'Name'), ('country', 'Country'), ('type', 'Type')]
+ORG_SORTS = [('open', 'Most open grants'), ('name', 'Name'), ('country', 'Country'), ('type', 'Type')]
 
 
 def by_label(field, choices):
@@ -285,17 +296,17 @@ def institutions(request):
     region_counts = {'india': typed.filter(country='IN').count(), 'intl': typed.exclude(country='IN').count(),
                      '': typed.count()}
 
-    live, active = Q(schemes__live=True), Q(schemes__live=True) & Q(
-        Q(schemes__ends_at__isnull=True) | Q(schemes__ends_at__gte=timezone.now()))
+    live = Q(schemes__live=True)
+    open_now = live & status_q('open', prefix='schemes__')
     if feeds.wants_feed(request):
         return feeds.institutions_feed(request, query or 'Institutions',
                                        regioned.filter(type__in=selected_types) if selected_types else regioned)
 
     results = (regioned.filter(type__in=selected_types) if selected_types else regioned).annotate(
         total=Count('schemes', filter=live, distinct=True),
-        active=Count('schemes', filter=active, distinct=True),
+        open_count=Count('schemes', filter=open_now, distinct=True),
     ).select_related('parent', 'icon')
-    by_open = ('-active', '-total', 'name')
+    by_open = ('-open_count', '-total', 'name')
     if sort == 'name':
         results = results.order_by('name')
     elif sort == 'country':
@@ -343,5 +354,5 @@ def field_tree(schemes):
 
 def fields(request):
     return render(request, 'web/fields.html', {
-        'fields': field_tree(Scheme.objects.filter(live=True, organization__live=True).filter(status_q('active'))),
+        'fields': field_tree(Scheme.objects.filter(live=True, organization__live=True).filter(status_q('open'))),
     })

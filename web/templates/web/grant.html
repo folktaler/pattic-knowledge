@@ -31,7 +31,7 @@
           {% if scheme.duration_months %}<p class="text-light">For {{ scheme.duration_months|duration }}</p>{% endif %}
         {% else %}
           <p class="stat text-light mb-2">N/A</p>
-          <p class="text-light">{% if scheme.duration_months %}For {{ scheme.duration_months|duration }}. {% endif %}See the official page.</p>
+          <p class="text-light">{% if scheme.duration_months %}For {{ scheme.duration_months|duration }}. {% endif %}See the official page</p>
         {% endif %}{% endwith %}
       </article>
 
@@ -54,7 +54,7 @@
         {% endwith %}{% else %}
           <small class="text-light">Deadline</small>
           <p class="stat text-light mb-2">N/A</p>
-          <p class="text-light">See the official page.</p>
+          <p class="text-light">See the official page</p>
         {% endif %}
       </article>
 
@@ -121,7 +121,7 @@
       {% endif %}
     </article>
 
-    <aside class="col-4 vstack gap-4" aria-label="Details">
+    <aside class="col-4 vstack gap-6" aria-label="Details">
       <article class="card">
         <h4>Eligibility</h4>
         <dl class="vstack gap-3">
