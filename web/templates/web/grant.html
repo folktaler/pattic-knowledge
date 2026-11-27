@@ -62,7 +62,6 @@
         <dd class="stat mb-2">{% firstof scheme.career_stages|stages 'Any career stage' %}</dd>
         <dd class="hstack gap-2 text-light">
           {% if scheme.applicant_type %}<span>{{ scheme.get_applicant_type_display }} applicants</span>{% endif %}
-          <span>{% if scheme.applicant_type %}<span aria-hidden="true">· </span>{% endif %}{% if scheme.applicant_rule == 'only' %}From {{ scheme.applicant_countries|countries }}{% elif scheme.applicant_rule == 'except' %}Not from {{ scheme.applicant_countries|countries }}{% else %}Any nationality{% endif %}</span>
           {% for label in scheme.restricted_to|label_list:"RestrictedTo" %}<span class="badge" data-variant="secondary">{{ label }}</span>{% endfor %}
         </dd>
       </div>
@@ -85,7 +84,7 @@
       {% endif %}
 
       {% if scheme.eligibility_description %}
-        <section>
+        <section id="eligibility">
           <h2>Eligibility</h2>
           <div class="prose">{{ scheme.eligibility_description|markdown }}</div>
         </section>
@@ -121,20 +120,15 @@
     </article>
 
     <aside class="col-4 vstack gap-6" aria-label="Details">
+      {% requirements scheme as req %}
       <section class="card" aria-labelledby="eligibility-card">
         <h2 id="eligibility-card">Eligibility</h2>
-        <dl class="vstack gap-3">
-          {% if scheme.applicant_type %}<div><dt>Applicant</dt><dd>{{ scheme.get_applicant_type_display }}</dd></div>{% endif %}
-          <div><dt>Career stage</dt><dd>{% if scheme.career_stages and 'any' not in scheme.career_stages %}{{ scheme.career_stages|labels:"CareerStage" }}{% else %}Any{% endif %}</dd></div>
-          {% if scheme.min_qualification is not None %}<div><dt>Minimum qualification</dt><dd>{{ scheme.get_min_qualification_display }}</dd></div>{% endif %}
-          {% if scheme.age_min or scheme.age_max %}<div><dt>Age</dt><dd>{% if scheme.age_min and scheme.age_max %}{{ scheme.age_min }}–{{ scheme.age_max }}{% elif scheme.age_max %}Up to {{ scheme.age_max }}{% else %}{{ scheme.age_min }} or older{% endif %}</dd></div>{% endif %}
-          {% if scheme.max_years_since_phd %}<div><dt>Years since PhD</dt><dd>At most {{ scheme.max_years_since_phd }}</dd></div>{% endif %}
-          {% if scheme.restricted_to %}<div><dt>Exclusively for</dt><dd>{{ scheme.restricted_to|labels:"RestrictedTo" }}</dd></div>{% endif %}
-          {% if scheme.employment_requirement and scheme.employment_requirement != 'none' %}<div><dt>Employment</dt><dd>{{ scheme.get_employment_requirement_display }}</dd></div>{% endif %}
-          {% if scheme.host_institution_types %}<div><dt>Host institution</dt><dd>{{ scheme.host_institution_types|labels:"HostInstitutionType" }}</dd></div>{% endif %}
-          <div><dt>Nationality or base</dt><dd>{% if scheme.applicant_rule == 'only' %}{{ scheme.applicant_countries|countries }}{% elif scheme.applicant_rule == 'except' %}Any except {{ scheme.applicant_countries|countries }}{% else %}Any country{% endif %}</dd></div>
-          <div><dt>Where the work happens</dt><dd>{% if scheme.work_rule == 'only' %}{{ scheme.work_countries|countries }}{% elif scheme.work_rule == 'except' %}Any except {{ scheme.work_countries|countries }}{% else %}Any country{% endif %}</dd></div>
-        </dl>
+        {% if req.must %}
+          <p class="mb-2"><strong>To apply, you must:</strong></p>
+          <ul>{% for item in req.must %}<li>{{ item }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if req.open %}<p class="text-light">Open to any {{ req.open }}.</p>{% endif %}
+        {% if scheme.eligibility_description %}<p><small><a href="#eligibility">Read the full eligibility</a>{% if req.must %} for exceptions and relaxations{% else %} for who can apply{% endif %}.</small></p>{% endif %}
       </section>
 
       {% if scheme.covered_costs or scheme.duration_months or scheme.application_fee or scheme.application_mode or scheme.requires_endorsement is not None or scheme.starts_at %}

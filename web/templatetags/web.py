@@ -258,11 +258,6 @@ def short_name(name):
 
 
 @register.filter
-def countries(codes):
-    return ', '.join(COUNTRY_NAMES.get(code, code) for code in codes or [])
-
-
-@register.filter
 def country(code):
     return COUNTRY_NAMES.get(code, code)
 
@@ -310,3 +305,88 @@ def canonical_url(context):
 @register.simple_tag(takes_context=True)
 def absolute_url(context, path):
     return context['request'].build_absolute_uri(path)
+
+
+def _or(items, conj='or'):
+    """['a', 'b', 'c'] → 'a, b or c'."""
+    items = list(items)
+    return f'{", ".join(items[:-1])} {conj} {items[-1]}' if len(items) > 1 else ''.join(items)
+
+
+THE_COUNTRIES = {'US', 'GB', 'NL', 'AE', 'PH'}
+
+
+def _places(codes):
+    return _or(('the ' if code in THE_COUNTRIES else '') + COUNTRY_NAMES.get(code, code) for code in codes or [])
+
+
+def _a(phrase):
+    return ('an ' if phrase[:1].lower() in 'aeiou' else 'a ') + phrase
+
+
+STAGE_NOUNS = {
+    c.CareerStage.SCHOOL: 'school student', c.CareerStage.UNDERGRADUATE: 'undergraduate student',
+    c.CareerStage.POSTGRADUATE: 'postgraduate student', c.CareerStage.DOCTORAL_CANDIDATE: 'doctoral candidate',
+    c.CareerStage.POSTDOC: 'postdoc', c.CareerStage.EARLY_CAREER_RESEARCHER: 'early-career researcher',
+    c.CareerStage.MID_CAREER: 'mid-career researcher', c.CareerStage.SENIOR: 'senior researcher',
+}
+QUALIFICATIONS = {
+    c.Qualification.SECONDARY: 'Have completed secondary school',
+    c.Qualification.BACHELORS: "Hold at least a bachelor's degree",
+    c.Qualification.MASTERS: "Hold at least a master's degree",
+    c.Qualification.DOCTORATE: 'Hold a doctorate',
+}
+GROUPS = {
+    c.RestrictedTo.WOMEN: 'be a woman', c.RestrictedTo.DISABILITY: 'be a person with a disability',
+    c.RestrictedTo.CAREER_BREAK: 'be returning from a career break',
+    c.RestrictedTo.UNDERREPRESENTED: 'belong to an underrepresented group', c.RestrictedTo.INDIGENOUS: 'be Indigenous',
+}
+
+
+@register.simple_tag
+def requirements(scheme):
+    """A scheme's structured eligibility as sentences that complete "To apply, you must …", plus the
+    dimensions left open: {'must': ['Be 45 or younger', …], 'open': ['career stage', …]}."""
+    must, open_ = [], []
+    if scheme.applicant_type:
+        must.append(f'Apply as {_a(scheme.get_applicant_type_display().lower())}')
+
+    stages = [STAGE_NOUNS[s] for s in STAGE_ORDER if s in (scheme.career_stages or [])]
+    if stages and 'any' not in scheme.career_stages and len(stages) < len(STAGE_ORDER):
+        must.append('Be ' + _a(_or(stages)))
+    else:
+        open_.append('career stage')
+
+    if scheme.min_qualification:
+        must.append(QUALIFICATIONS[scheme.min_qualification])
+    if scheme.max_years_since_phd:
+        n = scheme.max_years_since_phd
+        must.append(f'Have completed your PhD within the last {n} year{"s" if n > 1 else ""}')
+    if scheme.age_min and scheme.age_max:
+        must.append(f'Be aged {scheme.age_min}–{scheme.age_max}')
+    elif scheme.age_max:
+        must.append(f'Be {scheme.age_max} or younger')
+    elif scheme.age_min:
+        must.append(f'Be {scheme.age_min} or older')
+    if scheme.restricted_to:
+        text = ', or '.join(GROUPS[g] for g in scheme.restricted_to if g in GROUPS)
+        must.append(text[:1].upper() + text[1:])
+
+    hosts = [] if 'any' in (scheme.host_institution_types or []) else label_list(scheme.host_institution_types, 'HostInstitutionType')
+    host = _a(_or(h.lower() for h in hosts)) if hosts else ''
+    if scheme.employment_requirement == c.EmploymentRequirement.PERMANENT:
+        must.append('Hold a permanent position' + (f' at {host}' if host else ''))
+    elif scheme.employment_requirement == c.EmploymentRequirement.AFFILIATED:
+        must.append(f'Be affiliated with {host or "an eligible host institution"}')
+    elif host:
+        must.append(f'Be based at {host}')
+
+    # Nationality isn't shown: sources rarely state it, and "any nationality" misleads on schemes implicitly for Indians.
+    names = _places(scheme.work_countries)
+    if scheme.work_rule == c.CountryRule.ONLY:
+        must.append(f'Do the work in {names}')
+    elif scheme.work_rule == c.CountryRule.EXCEPT:
+        must.append(f'Do the work outside {names}')
+    else:
+        open_.append('work location')
+    return {'must': must, 'open': _or(open_, 'and')}

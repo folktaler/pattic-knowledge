@@ -127,3 +127,19 @@ class SearchTests(TestCase):
         self.assertContains(response, '1 grant for')
         self.assertContains(response, 'Women Scientist Scheme')
         self.assertContains(self.client.get('/institutions/', {'q': 'science'}), '1 institution for')
+
+
+class RequirementsTests(TestCase):
+    def test_restrictions_read_as_requirements_and_the_rest_as_open(self):
+        from web.templatetags.web import requirements
+        scheme = Scheme(career_stages=['postdoc', 'early_career_researcher'], employment_requirement='permanent_position',
+                        host_institution_types=['public_university', 'government_lab'], age_max=45,
+                        restricted_to=['women', 'indigenous'], work_rule='only', work_countries=['US'],
+                        applicant_rule='only', applicant_countries=['IN'])
+        self.assertEqual(requirements(scheme), {
+            'must': ['Be a postdoc or early-career researcher', 'Be 45 or younger', 'Be a woman, or be Indigenous',
+                     'Hold a permanent position at a public university or government lab',
+                     'Do the work in the United States'],
+            'open': ''})
+        self.assertEqual(requirements(Scheme(career_stages=['any'])),
+                         {'must': [], 'open': 'career stage and work location'})
