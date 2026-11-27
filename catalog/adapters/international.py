@@ -3,122 +3,122 @@ from .indian import Source
 from .listing import Listing, Programme
 
 SOURCES = {
-    'hfsp': Source('Human Frontier Science Program (HFSP)', 'https://www.hfsp.org/', kind='intergovernmental', country='', programmes=(
+    'hfsp': Source('Human Frontier Science Program (HFSP)', 'https://www.hfsp.org', kind='intergovernmental', country='', programmes=(
         Programme('HFSP Research Grants', '/funding/hfsp-funding/research-grants'),
         Programme('HFSP Postdoctoral Fellowships', '/funding/hfsp-funding/postdoctoral-fellowships'),
     ), content='.main-col'),
-    'wellcome': Source('Wellcome', 'https://wellcome.org/', kind='private_foundation', country='GB', rendered=True, listings=(
+    'wellcome': Source('Wellcome', 'https://wellcome.org', kind='private_foundation', country='GB', rendered=True, listings=(
         Listing('/research-funding/schemes', 'main a[href*="/research-funding/schemes/"]',
                 exclude=r'Accelerator|PhD Fellowships for Health|Springboard|Starter Grants'),
     ), content='#page-sections'),
-    'gcgh': Source('Gates Foundation — Grand Challenges', 'https://gcgh.grandchallenges.org/', kind='private_foundation', country='US', rendered=True, listings=(
+    'gcgh': Source('Gates Foundation — Grand Challenges', 'https://gcgh.grandchallenges.org', kind='private_foundation', country='US', rendered=True, listings=(
         Listing('/grant-opportunities', 'main a[href*="/challenge/"], main a[href*="/grants/"]', exclude=r'^grants awarded$'),
     ), empty_message='No open Grand Challenges grant opportunities.'),
-    'embo': Source('European Molecular Biology Organization (EMBO)', 'https://www.embo.org/', kind='intergovernmental', country='', programmes=(
+    'embo': Source('European Molecular Biology Organization (EMBO)', 'https://www.embo.org', kind='intergovernmental', country='', programmes=(
         Programme('EMBO Global Investigator Network', '/funding/fellowships-grants-and-career-support/global-investigator-network/'),
         Programme('EMBO Postdoctoral Fellowships', '/funding/fellowships-grants-and-career-support/postdoctoral-fellowships/'),
         Programme('EMBO Scientific Exchange Grants', '/funding/fellowships-grants-and-career-support/scientific-exchange-grants/'),
         Programme('EMBO Global Lecture Courses', '/funding/funding-for-conferences-and-training/global-lecture-courses/'),
     ), content='#content'),
-    'icgeb': Source('International Centre for Genetic Engineering and Biotechnology (ICGEB)', 'https://www.icgeb.org/', kind='intergovernmental', country='', listings=(
+    'icgeb': Source('International Centre for Genetic Engineering and Biotechnology (ICGEB)', 'https://www.icgeb.org', kind='intergovernmental', country='', listings=(
         Listing('/grants/', 'a[href*="/grants/icgeb-"]', include=r'^ICGEB Research Grants'),
         Listing('/fellowship/', 'a[href*="/fellowships/"]', include=r'^Arturo Falaschi|ICGEB-JNU'),
     )),
-    'humboldt': Source('Alexander von Humboldt Foundation', 'https://www.humboldt-foundation.de/', kind='private_foundation', country='DE', programmes=(
+    'humboldt': Source('Alexander von Humboldt Foundation', 'https://www.humboldt-foundation.de', kind='private_foundation', country='DE', programmes=(
         Programme('Humboldt Research Fellowship', '/en/apply/sponsorship-programmes/humboldt-research-fellowship'),
         Programme('German Chancellor Fellowship', '/en/apply/sponsorship-programmes/german-chancellor-fellowship'),
     ), content='main'),
-    'msca': Source('Marie Skłodowska-Curie Actions (MSCA)', 'https://marie-sklodowska-curie-actions.ec.europa.eu/', kind='intergovernmental', country='', programmes=(
+    'msca': Source('Marie Skłodowska-Curie Actions (MSCA)', 'https://marie-sklodowska-curie-actions.ec.europa.eu', kind='intergovernmental', country='', programmes=(
         Programme('MSCA Postdoctoral Fellowships', '/actions/postdoctoral-fellowships'),
         Programme('MSCA Staff Exchanges', '/actions/staff-exchanges'),
     ), content='main'),
-    'erc': Source('European Research Council (ERC)', 'https://erc.europa.eu/', kind='intergovernmental', country='', programmes=(
+    'erc': Source('European Research Council (ERC)', 'https://erc.europa.eu', kind='intergovernmental', country='', programmes=(
         Programme('ERC Starting Grant', '/apply-grant/starting-grant'),
         Programme('ERC Consolidator Grant', '/apply-grant/consolidator-grant'),
         Programme('ERC Advanced Grant', '/apply-grant/advanced-grant'),
         Programme('ERC Synergy Grant', '/apply-grant/synergy-grant'),
     ), content='article.basic-page'),
-    'jsps': Source('Japan Society for the Promotion of Science (JSPS)', 'https://www.jsps.go.jp/', country='JP', programmes=(
+    'jsps': Source('Japan Society for the Promotion of Science (JSPS)', 'https://www.jsps.go.jp', country='JP', programmes=(
         Programme('JSPS Postdoctoral Fellowships for Research in Japan (Standard)', '/english/e-fellow/e-ippan/index.html',
                   ('/english/e-fellow/e-ippan/appliguidelines.html',)),
         Programme('JSPS Invitational Fellowships for Research in Japan', '/english/e-inv/'),
     )),
-    'daad': Source('German Academic Exchange Service (DAAD)', 'https://www2.daad.de/', country='DE', rendered=True, listings=(
+    'daad': Source('German Academic Exchange Service (DAAD)', 'https://www2.daad.de', country='DE', rendered=True, listings=(
         # origin=4 is India; daad=1 limits results to DAAD's own programmes.
         Listing('/deutschland/stipendium/datenbank/en/21148-scholarship-database/?origin=4&status=&subjectGrps=&daad=1&intention=&q=&page=1&back=1',
                 'a[href*="detail="]', include=r'Research|Doctoral|Academics|Re-invitation|GROW|Fellowship', exclude=r'Artists'),
     ), content='.stipdb-detail'),
-    'cscuk': Source('Commonwealth Scholarship Commission in the UK (CSC)', 'https://cscuk.fcdo.gov.uk/', country='GB', programmes=(
+    'cscuk': Source('Commonwealth Scholarship Commission in the UK (CSC)', 'https://cscuk.fcdo.gov.uk', country='GB', programmes=(
         Programme('Commonwealth Startup Fellowships', '/scholarships/commonwealth-startup-fellowship-information-for-candidates/'),
     )),
-    'royalsociety': Source('The Royal Society', 'https://royalsociety.org/', kind='academy', country='GB', programmes=(
+    'royalsociety': Source('The Royal Society', 'https://royalsociety.org', kind='academy', country='GB', programmes=(
         Programme('Royal Society International Exchanges', '/grants/international-exchanges/'),
         Programme('Royal Society Newton International Fellowships', '/grants/newton-international/'),
         Programme('Royal Society Wolfson Fellowship', '/grants/royal-society-wolfson-fellowship/'),
     ), content='main'),
-    'templeton': Source('John Templeton Foundation', 'https://www.templeton.org/', kind='private_foundation', country='US', programmes=(
+    'templeton': Source('John Templeton Foundation', 'https://www.templeton.org', kind='private_foundation', country='US', programmes=(
         Programme('John Templeton Foundation Grants', '/grants/grant-calendar', ('/grants/apply-for-grant',)),
     )),
-    'snsf': Source('Swiss National Science Foundation (SNSF)', 'https://www.snf.ch/', kind='national_govt', country='CH', programmes=(
+    'snsf': Source('Swiss National Science Foundation (SNSF)', 'https://www.snf.ch', kind='national_govt', country='CH', programmes=(
         Programme('Indo-Swiss Joint Research Programme', '/en/UKQxILyeulyH9qfi/funding/programmes/bilateral-programmes-indo'),
     ), content='main'),
-    'ibro': Source('International Brain Research Organization (IBRO)', 'https://ibro.org/', kind='academy', country='', listings=(
+    'ibro': Source('International Brain Research Organization (IBRO)', 'https://ibro.org', kind='academy', country='', listings=(
         Listing('/grants/', 'main a[href*="/grant/"]', exclude=r'FENS|PERC|Brain Awareness|Undergraduate|supported Training'),
     ), content='main'),
-    'cifar': Source('CIFAR', 'https://cifar.ca/', kind='research_institute', country='CA', programmes=(
+    'cifar': Source('CIFAR', 'https://cifar.ca', kind='research_institute', country='CA', programmes=(
         Programme('CIFAR Azrieli Global Scholars', '/next-generation/global-scholars/'),
     ), content='.entry-content'),
-    'brancoweiss': Source('Branco Weiss Fellowship – Society in Science', 'https://brancoweissfellowship.org/', kind='private_foundation', country='CH', programmes=(
+    'brancoweiss': Source('Branco Weiss Fellowship – Society in Science', 'https://brancoweissfellowship.org', kind='private_foundation', country='CH', programmes=(
         Programme('Branco Weiss Fellowship', '/who-should-apply/eligibility-duration-and-funding/',
                   documents=('/who-should-apply/timelines/', '/who-should-apply/application/')),
     ), content='main'),
-    'wiko': Source('Wissenschaftskolleg zu Berlin (Wiko)', 'https://www.wiko-berlin.de/', kind='research_institute', country='DE', programmes=(
+    'wiko': Source('Wissenschaftskolleg zu Berlin (Wiko)', 'https://www.wiko-berlin.de', kind='research_institute', country='DE', programmes=(
         Programme('Wiko College for Life Sciences Fellowship', '/en/becoming-a-fellow/wiko-early-career-calls/early-career-call-life-and-natural-sciences',
                   documents=('/en/becoming-a-fellow/wiko-early-career-calls/early-career-call-life-and-natural-sciences/application',)),
     ), content='main'),
-    'biologists': Source('The Company of Biologists', 'https://www.biologists.com/', kind='private_foundation', country='GB', programmes=(
+    'biologists': Source('The Company of Biologists', 'https://www.biologists.com', kind='private_foundation', country='GB', programmes=(
         Programme('Company of Biologists Travelling Fellowships', '/grants/travelling-fellowships/'),
         Programme('DMM Conference Travel Grants', '/grants/dmm-conference-travel-grants/'),
     ), content='.entry-content'),
-    'wildlifeacoustics': Source('Wildlife Acoustics', 'https://www.wildlifeacoustics.com/', kind='corporate', country='US', programmes=(
+    'wildlifeacoustics': Source('Wildlife Acoustics', 'https://www.wildlifeacoustics.com', kind='corporate', country='US', programmes=(
         Programme('Wildlife Acoustics Grant Program', '/grant-program'),
     ), content='.grant-program-content', rendered=True),
-    'clp': Source('Conservation Leadership Programme (CLP)', 'https://www.conservationleadershipprogramme.org/', kind='private_foundation', country='GB', programmes=(
+    'clp': Source('Conservation Leadership Programme (CLP)', 'https://www.conservationleadershipprogramme.org', kind='private_foundation', country='GB', programmes=(
         Programme('CLP Future Conservationist Award', '/awards-opportunities/team-awards/future-conservationist-award/'),
         Programme('CLP Conservation Follow-Up Award', '/awards-opportunities/team-awards/conservation-follow-up-award/'),
         Programme('CLP Conservation Leadership Award', '/awards-opportunities/team-awards/conservation-leadership-award/'),
         Programme('Kate Stokes Memorial Award', '/awards-opportunities/kate-stokes-memorial-award/'),
     ), content='article > :not(h2, h2 ~ *)'),
-    'cfh': Source('Conservation, Food & Health Foundation', 'https://cfhfoundation.grantsmanagement08.com/', kind='private_foundation', country='US', programmes=(
+    'cfh': Source('Conservation, Food & Health Foundation', 'https://cfhfoundation.grantsmanagement08.com', kind='private_foundation', country='US', programmes=(
         Programme('CFH Foundation Grants', '/', documents=('/?page_id=6',)),
     ), content='#content'),
-    'leakey': Source('The Leakey Foundation', 'https://leakeyfoundation.org/', kind='private_foundation', country='US', programmes=(
+    'leakey': Source('The Leakey Foundation', 'https://leakeyfoundation.org', kind='private_foundation', country='US', programmes=(
         Programme('Leakey Foundation Research Grants', '/grant/research/'),
     ), content='.entry-content'),
-    'idiv': Source('German Centre for Integrative Biodiversity Research (iDiv)', 'https://www.idiv.de/', kind='research_institute', country='DE', programmes=(
+    'idiv': Source('German Centre for Integrative Biodiversity Research (iDiv)', 'https://www.idiv.de', kind='research_institute', country='DE', programmes=(
         Programme('sDiv Synthesis Centre Calls', '/research/synthesis-centre/calls/'),
     ), content='main'),
-    'nokia': Source('Nokia Foundation', 'https://www.nokiafoundation.com/', kind='private_foundation', country='FI', programmes=(
+    'nokia': Source('Nokia Foundation', 'https://www.nokiafoundation.com', kind='private_foundation', country='FI', programmes=(
         Programme('Nokia Visiting Professor Grant', '/visiting-professor'),
     ), content='main'),
-    'nyas': Source('New York Academy of Sciences (NYAS)', 'https://www.nyas.org/', kind='academy', country='US', programmes=(
+    'nyas': Source('New York Academy of Sciences (NYAS)', 'https://www.nyas.org', kind='academy', country='US', programmes=(
         Programme('Tata Transformation Prize', '/shaping-science/awards/tata-transformation-prize/'),
     ), content='main'),
-    'quad': Source('Quad Fellowship', 'https://www.quadfellowship.org/', kind='intergovernmental', country='', programmes=(
+    'quad': Source('Quad Fellowship', 'https://www.quadfellowship.org', kind='intergovernmental', country='', programmes=(
         Programme('Quad Fellowship', '/apply'),
     ), content='main'),
-    'hanse': Source('Hanse-Wissenschaftskolleg (HWK)', 'https://hanse-ias.de/', kind='research_institute', country='DE', programmes=(
+    'hanse': Source('Hanse-Wissenschaftskolleg (HWK)', 'https://hanse-ias.de', kind='research_institute', country='DE', programmes=(
         Programme('Hanse-Wissenschaftskolleg Fellowships', '/en/fellowships/application', documents=('/en/fellowships/fellowship-program',)),
     ), content='#content'),
-    'mif': Source('Matsumae International Foundation (MIF)', 'https://www.mif-japan.org/', kind='private_foundation', country='JP', programmes=(
+    'mif': Source('Matsumae International Foundation (MIF)', 'https://www.mif-japan.org', kind='private_foundation', country='JP', programmes=(
         Programme('MIF Research Fellowship', '/en/fellowship/announcement/'),
     ), content='.post_content'),
-    'asemduo': Source('ASEM-DUO Fellowship Programme', 'http://www.asemduo.org/', kind='intergovernmental', country='', programmes=(
+    'asemduo': Source('ASEM-DUO Fellowship Programme', 'http://www.asemduo.org', kind='intergovernmental', country='', programmes=(
         Programme('ASEM-DUO Sweden Fellowship', '/02_programs/programs_04.php'),
         Programme('ASEM-DUO Belgium/Wallonia-Brussels Fellowship', '/02_programs/programs_06.php'),
         Programme('ASEM-DUO CIMEA/Italy Fellowship', '/02_programs/programs_11.php'),
     ), content='.subcon_wrap'),
-    'tempus': Source('Tempus Public Foundation', 'https://en.tka.hu/', kind='national_govt', country='HU', programmes=(
+    'tempus': Source('Tempus Public Foundation', 'https://en.tka.hu', kind='national_govt', country='HU', programmes=(
         Programme('Hungarian Bilateral State Scholarships', '/bilateral_state_scholarships'),
     ), content='main'),
 }

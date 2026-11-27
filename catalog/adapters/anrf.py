@@ -44,7 +44,7 @@ class ANRF(Adapter):
         'aliases': ['ANRF', 'SERB', 'Science and Engineering Research Board'],
         'type': 'national_govt',
         'country': 'IN',
-        'url': 'https://anrfonline.in/',
+        'url': 'https://anrfonline.in',
         'description': 'Statutory body under the Department of Science and Technology that funds research in '
                        'science, engineering, mathematics and the social sciences in India. It replaced the Science '
                        'and Engineering Research Board (SERB) in 2024.',
