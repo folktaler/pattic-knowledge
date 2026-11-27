@@ -115,6 +115,8 @@ dt {
 .user-menu .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-menu figure[data-variant=avatar] { flex: none; }
 
+.record-tools { margin-left: auto; }
+
 /* Page headings and banded headers */
 .page-heading { padding-block: var(--space-10) var(--space-6); }
 
@@ -315,6 +317,7 @@ td.num, th.num {
   .user-menu { margin-left: calc(-1 * var(--space-3)); }
   .user-menu > button { padding-inline: 0; }
   .user-menu .user-name { display: none; }
+  .record-tools { margin-left: 0; }
 }
 
 @media (max-width: 768px) {

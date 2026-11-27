@@ -1,0 +1,6 @@
+{# Hero tools beside a record's links: "Edit item" for editors. #}
+{% if edit_url %}
+  <span class="record-tools hstack gap-2">
+    <a class="button outline" href="{{ edit_url }}">Edit item</a>
+  </span>
+{% endif %}

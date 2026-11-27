@@ -21,6 +21,7 @@
       {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Apply</a>{% endif %}
       {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
       {% if org.url %}<a class="button" data-variant="secondary" href="{{ org.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
+      {% include 'web/includes/record-tools.html' %}
     </p>
 
     <div class="row mt-8" aria-label="Key facts" role="group">

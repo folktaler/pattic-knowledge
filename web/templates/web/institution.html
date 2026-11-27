@@ -24,9 +24,10 @@
             {% for child in children %}{% include 'web/includes/org-icon.html' with org=child %}<a href="{% url 'institution' child.slug %}">{{ child.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
           </p>
         {% endif %}
-        {% if organization.url %}
+        {% if organization.url or edit_url %}
           <p class="hstack gap-2 mt-6">
-            <a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>
+            {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
+            {% include 'web/includes/record-tools.html' %}
           </p>
         {% endif %}
       </div>

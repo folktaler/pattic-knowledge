@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from django.core.paginator import Paginator
 from django.db.models import Case, CharField, Count, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils import timezone
 from wagtail.search.backends import get_search_backend
 
@@ -254,6 +255,15 @@ def home(request):
     })
 
 
+def record_tools(request, obj):
+    """An edit link for editors."""
+    model = obj._meta.model_name
+    return {
+        'edit_url': reverse(f'wagtailsnippets_catalog_{model}:edit', args=[obj.pk])
+                    if request.user.has_perm(f'catalog.change_{model}') else '',
+    }
+
+
 def grant(request, slug):
     scheme = get_object_or_404(
         Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'organization__logo', 'previous'), slug=slug)
@@ -266,6 +276,7 @@ def grant(request, slug):
         'documents': scheme.documents.select_related('document'),
         'next_rounds': scheme.next_rounds.filter(live=True),
         'previous': scheme.previous if scheme.previous and scheme.previous.live else None,
+        **record_tools(request, scheme),
     })
 
 
@@ -339,6 +350,7 @@ def institution(request, slug):
         'breadcrumbs': seo.breadcrumbs(request, ('Institutions', 'institutions'),
                                        (organization.name, 'institution', organization.slug)),
         'children': organization.children.filter(live=True).select_related('icon'),
+        **record_tools(request, organization),
     })
 
 
