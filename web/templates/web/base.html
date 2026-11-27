@@ -17,7 +17,7 @@
   <a class="skip-link button" href="#main">Skip to content</a>
 
   <header class="site-header">
-    <div class="container hstack header-inner">
+    <div class="container hstack">
       <a class="brand unstyled" href="{% url 'home' %}">India Science Grants</a>
 
       <nav aria-label="Main">
@@ -31,7 +31,7 @@
       </nav>
 
       <search>
-        <form action="{% url 'grants' %}" method="get" role="search">
+        <form action="{% url 'grants' %}" method="get">
           <fieldset class="group">
             <label for="site-search" class="visually-hidden">Search grants</label>
             <input id="site-search" type="search" name="q" value="{{ query|default:'' }}" placeholder="Search grants, institutions…">
@@ -48,11 +48,11 @@
 
       {% if request.user.is_authenticated %}{% load wagtailadmin_tags %}{% avatar_url request.user size=50 as user_avatar %}
         <ot-dropdown class="user-menu">
-          <button type="button" popovertarget="user-menu" class="ghost small">
+          <button type="button" popovertarget="user-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false">
             <figure data-variant="avatar" style="--sz: 1.75rem" aria-hidden="true"><img src="{{ user_avatar }}" alt=""></figure>
             <span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>
           </button>
-          <menu popover id="user-menu">
+          <menu popover id="user-menu" role="menu">
             <a href="{% url 'wagtailadmin_home' %}" role="menuitem" class="unstyled">Dashboard</a>
             <hr>
             <form action="{% url 'wagtailadmin_logout' %}" method="post">
@@ -75,7 +75,7 @@
         <p><strong>India Science Grants</strong></p>
         <p class="text-light"><small>An index of research funding open to researchers in India, from Indian and international institutions. Details are compiled from official sources. Always confirm with the institution before applying.</small></p>
       </div>
-      <nav class="col-8 row footer-nav" aria-label="Footer">
+      <nav class="col-8 row" aria-label="Footer">
         <div class="col-4">
           <h2>Grants</h2>
           <ul class="unstyled">

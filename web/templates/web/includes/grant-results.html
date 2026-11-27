@@ -1,6 +1,6 @@
-{% load web %}<section class="col-9" aria-label="Grants">
+{% load web %}<section class="col-9" aria-labelledby="results-count">
   <header class="hstack justify-between results-heading">
-    <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> grant{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}</p>
+    <h2 id="results-count">{{ results.paginator.count|intcomma }} grant{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}</h2>
     <form method="get" class="hstack gap-2">
       {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
         <input type="hidden" name="{{ key }}" value="{{ value }}">

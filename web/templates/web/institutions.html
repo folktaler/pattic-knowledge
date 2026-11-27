@@ -34,7 +34,7 @@
               <label class="facet-option">
                 <input type="radio" name="region" value="{{ key }}"{% if key == region %} checked{% endif %}>
                 <span>{{ label }}</span>
-                <small class="text-light">{{ count|intcomma }}</small>
+                <small class="text-light count">{{ count|intcomma }}</small>
               </label>
             {% endfor %}
           </fieldset>
@@ -48,7 +48,7 @@
               <label class="facet-option">
                 <input type="checkbox" name="type" value="{{ option.value }}"{% if option.value in selected_types %} checked{% endif %}>
                 <span>{{ option.label }}</span>
-                <small class="text-light">{{ option.count|intcomma }}</small>
+                <small class="text-light count">{{ option.count|intcomma }}</small>
               </label>
             {% endfor %}
           </fieldset>
@@ -61,9 +61,9 @@
       </form>
     </aside>
 
-    <section class="col-9" aria-label="Institutions">
+    <section class="col-9" aria-labelledby="results-count">
       <header class="hstack justify-between results-heading">
-        <p role="status"><strong>{{ results.paginator.count|intcomma }}</strong> institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% if country %} in {{ country|country }} <a href="{% querystring country=None page=None %}" aria-label="Remove country filter">×</a>{% endif %}</p>
+        <h2 id="results-count">{{ results.paginator.count|intcomma }} institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% if country %} in {{ country|country }} <a href="{% querystring country=None page=None %}" aria-label="Remove country filter">×</a>{% endif %}</h2>
         <form method="get" class="hstack gap-2">
           {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
             <input type="hidden" name="{{ key }}" value="{{ value }}">

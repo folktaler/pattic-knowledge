@@ -9,7 +9,7 @@
     <h1>Find research funding in India</h1>
     <p class="lede text-light">Grants, fellowships and awards from Indian and international institutions, with deadlines and eligibility in one place.</p>
     <search class="row mt-8 mb-8">
-      <form class="col-6" action="{% url 'grants' %}" method="get" role="search">
+      <form class="col-6" action="{% url 'grants' %}" method="get">
         <fieldset class="group">
           <label for="hero-search" class="visually-hidden">Search grants</label>
           <input id="hero-search" type="search" name="q" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
@@ -67,7 +67,7 @@
       {% endif %}
     </div>
 
-    <aside class="col-4 offset-1">
+    <aside class="col-4 offset-1" aria-label="Browse">
       <section aria-labelledby="type-heading">
         <header class="results-heading"><h2 id="type-heading">By type</h2></header>
         <ul class="unstyled index-list">

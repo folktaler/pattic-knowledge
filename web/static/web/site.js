@@ -1,12 +1,18 @@
 // Theme: auto → light → dark → auto. No stored value follows the system.
 const themes = ['auto', 'light', 'dark'];
-document.querySelector('[data-theme-switch]')?.addEventListener('click', () => {
+const themeSwitch = document.querySelector('[data-theme-switch]');
+const labelTheme = (theme) => {
+  themeSwitch.title = themeSwitch.ariaLabel = `Theme: ${theme}. Switch theme`;
+};
+if (themeSwitch) labelTheme(document.documentElement.dataset.theme || 'auto');
+themeSwitch?.addEventListener('click', () => {
   const current = document.documentElement.dataset.theme || 'auto';
   const next = themes[(themes.indexOf(current) + 1) % themes.length];
   try {
     if (next === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', next);
   } catch (e) {}
   if (next === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = next;
+  labelTheme(next);
 });
 
 // Filters apply as soon as a box is ticked. Empty fields stay out of the URL.

@@ -1,9 +1,9 @@
 {# Takes action (the correction URL) and site_key. Turnstile loads only when the dialog is first opened. #}
-<dialog id="correction-dialog" closedby="any">
+<dialog id="correction-dialog" closedby="any" aria-labelledby="correction-title">
   <form method="post" action="{{ action }}" data-correction-form>
     {% csrf_token %}
     <header>
-      <h3>Suggest a correction</h3>
+      <h3 id="correction-title">Suggest a correction</h3>
       <p>Spotted a mistake or something out of date? Describe what should be fixed, ideally with a link to the official source.</p>
     </header>
     <div class="vstack">
@@ -13,8 +13,8 @@
       </label>
       <label data-field>
         Your email (optional)
-        <input type="email" name="submitter_email" maxlength="254" autocomplete="email">
-        <small class="text-light">Only if you'd like us to follow up.</small>
+        <input type="email" name="submitter_email" maxlength="254" autocomplete="email" aria-describedby="correction-email-hint">
+        <small id="correction-email-hint" data-hint>Only if you'd like us to follow up.</small>
       </label>
       <div class="cf-turnstile" data-sitekey="{{ site_key }}"></div>
       <div role="alert" data-correction-status hidden></div>

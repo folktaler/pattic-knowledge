@@ -18,7 +18,7 @@
           <label class="facet-option">
             <input type="radio" name="status" value="{{ key }}"{% if key == status %} checked{% endif %}>
             <span>{{ label }}</span>
-            <small class="text-light">{{ count|intcomma }}</small>
+            <small class="text-light count">{{ count|intcomma }}</small>
           </label>
         {% endfor %}
       </fieldset>
@@ -56,13 +56,13 @@
               <label class="facet-option">
                 <input type="checkbox" name="{{ facet.key }}" value="{{ option.value }}"{% if option.value in facet.selected %} checked{% endif %}>
                 <span>{{ option.label }}</span>
-                <small class="text-light">{{ option.count|intcomma }}</small>
+                <small class="text-light count">{{ option.count|intcomma }}</small>
               </label>
               {% for child in option.children %}
                 <label class="facet-option child">
                   <input type="checkbox" name="{{ facet.key }}" value="{{ child.value }}"{% if child.value in facet.selected %} checked{% endif %}>
                   <span>{{ child.label }}</span>
-                  <small class="text-light">{{ child.count|intcomma }}</small>
+                  <small class="text-light count">{{ child.count|intcomma }}</small>
                 </label>
               {% endfor %}
             {% endfor %}

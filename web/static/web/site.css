@@ -1,34 +1,34 @@
 /* Overrides on top of Oat. Keep this short: lean on Oat's defaults. */
 :root {
-  color-scheme: light dark;
   --container-max: 1360px;
   --container-pad: clamp(16px, 4vw, 48px);
   --primary: light-dark(#0046ae, #6fa3ff);
   --primary-foreground: light-dark(#fff, #0a1a33);
   --ring: var(--primary);
-  --link: light-dark(#0046ae, #8ab4ff);
 }
 
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 
+/* Unlayered rules below beat Oat's layered [hidden]. */
 [hidden] { display: none !important; }
 
-body { background: var(--background); }
+[id] { scroll-margin-top: 80px; }
 
-a:not(.button, .unstyled, .badge) {
-  color: var(--link);
-  text-underline-offset: .2em;
+#main {
+  outline: none;
+  padding-block: 0;
 }
-
-a.badge { text-decoration: none; }
-
-a.unstyled:hover { text-decoration: underline; text-underline-offset: .2em; }
 
 dt {
   font-size: var(--text-8);
   color: var(--muted-foreground);
 }
+
+fieldset.group { margin: 0; }
+
+/* Inline lists are rows, not blocks. */
+:is(ul, ol).hstack { margin: 0; }
 
 .visually-hidden {
   position: absolute;
@@ -48,13 +48,6 @@ dt {
   &:focus { top: 12px; }
 }
 
-#main {
-  outline: none;
-  padding-block: 0;
-}
-
-[id] { scroll-margin-top: 80px; }
-
 .lede {
   font-size: var(--text-5);
   max-width: 48em;
@@ -64,10 +57,34 @@ dt {
   max-width: 48em;
   line-height: 1.75;
 
-  ul, ol { padding-left: 1.25em; }
-  li + li { margin-top: var(--space-1); }
-  p + p, p + ul, ul + p { margin-top: var(--space-3); }
   a { overflow-wrap: anywhere; }
+}
+
+.stat {
+  font-size: var(--text-3);
+  font-weight: var(--font-semibold);
+}
+
+.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.meta {
+  font-size: var(--text-7);
+  color: var(--muted-foreground);
+}
+
+.count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Header */
@@ -77,23 +94,20 @@ dt {
   z-index: 60;
   background: var(--background);
   border-bottom: 1px solid var(--border);
-}
 
-.header-inner {
-  gap: var(--space-8);
-  min-height: 64px;
-  align-content: center;
+  > .hstack {
+    gap: var(--space-8);
+    min-height: 64px;
+    align-content: center;
+  }
 
-  ul, li { margin: 0; }
   a[aria-current] { text-decoration: underline; text-underline-offset: .35em; }
 
   search {
     flex: 1;
     max-width: 380px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
-
-  fieldset.group { margin: 0; }
 }
 
 .brand {
@@ -102,20 +116,17 @@ dt {
   white-space: nowrap;
 }
 
-.theme-switch {
-  color: var(--muted-foreground);
-
-  svg { display: none; }
-}
+.theme-switch { color: var(--muted-foreground); }
+.theme-switch svg { display: none; }
 :root:not([data-theme]) .theme-switch .icon-auto,
 :root[data-theme=light] .theme-switch .icon-light,
 :root[data-theme=dark] .theme-switch .icon-dark { display: block; }
 
 .user-menu > button { max-width: 14rem; }
-.user-menu .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user-menu figure[data-variant=avatar] { flex: none; }
+.user-menu .user-name { overflow: hidden; text-overflow: ellipsis; }
+.user-menu figure { flex: none; }
 
-.record-tools { margin-left: auto; }
+.record-tools { margin-inline-start: auto; }
 
 /* Page headings and banded headers */
 .page-heading { padding-block: var(--space-10) var(--space-6); }
@@ -150,39 +161,14 @@ dt {
   font-size: var(--text-7);
 }
 
-.grant-meta {
-  font-size: var(--text-7);
-  color: var(--muted-foreground);
-}
+/* Listings: filter sidebar and results */
+.row.listing { column-gap: var(--space-10); }
 
-/* Big figures in the scheme page's key-fact cards */
-.stat {
-  font-size: var(--text-3);
-  font-weight: var(--font-semibold);
-}
-
-.clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* Filter sidebar (after gpura) */
 .filters {
   details { margin-top: var(--space-6); }
-
   summary .badge { margin-inline-start: auto; }
-
-  fieldset {
-    border: 0;
-    padding: 0;
-    min-width: 0;
-  }
+  fieldset { border: 0; padding: 0; min-width: 0; }
 }
-
-/* A little more room between the filter sidebar and the results. */
-.row.listing { column-gap: var(--space-10); }
 
 .facet-options {
   max-height: 260px;
@@ -191,37 +177,24 @@ dt {
 
 .facet-option {
   display: flex;
-  gap: var(--space-2);
   align-items: baseline;
   padding-block: var(--space-1);
-  font-size: var(--text-7);
 
-  small {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &.child { padding-left: var(--space-5); }
+  &.child { padding-inline-start: var(--space-5); }
 }
 
 .range {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
-  margin-block: var(--space-2);
 }
 
 .results-heading {
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--border);
 
-  p, h2 { margin: 0; }
-  h2 { font-size: var(--text-3); }
-
-  select {
-    width: auto;
-    margin: 0;
-  }
+  h2 { font-size: var(--text-3); margin: 0; }
+  select { width: auto; margin: 0; }
 }
 
 .filter-toggle { display: none; }
@@ -231,11 +204,21 @@ dt {
   color: var(--muted-foreground);
 }
 
-/* Grant rows */
-.grant-list {
-  > li { border-bottom: 1px solid var(--border); padding-block: var(--space-5); }
-  > li:last-child { border-bottom: 0; }
+.grant-list > li {
+  margin: 0;
+  padding-block: var(--space-5);
+  border-bottom: 1px solid var(--border);
+
+  &:last-child { border-bottom: 0; }
   h3 { font-size: var(--text-6); margin-bottom: var(--space-2); }
+}
+
+/* Bordered rows: index links, documents */
+.index-list li {
+  flex-wrap: nowrap;
+  margin: 0;
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
 }
 
 /* Grant record */
@@ -245,33 +228,14 @@ dt {
 
   h2 { font-size: var(--text-4); margin-bottom: var(--space-3); }
   article section + section { margin-top: var(--space-10); }
-
   dd { overflow-wrap: anywhere; }
-}
-
-.documents li { padding-block: var(--space-2); border-bottom: 1px solid var(--border); }
-
-/* Index lists */
-.index-list li,
-.field-index li {
-  padding-block: var(--space-2);
-  border-bottom: 1px solid var(--border);
-
-  .count {
-    margin-left: auto;
-    font-variant-numeric: tabular-nums;
-  }
 }
 
 .field-index {
   columns: 3 20em;
   column-gap: var(--space-10);
 
-  section {
-    break-inside: avoid;
-    margin-bottom: var(--space-8);
-  }
-
+  section { break-inside: avoid; margin-bottom: var(--space-8); }
   h2 { font-size: var(--text-3); }
 }
 
@@ -281,30 +245,20 @@ dt {
   section + section { margin-top: var(--space-14); }
 }
 
-td.num, th.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
 .site-footer {
   border-top: 1px solid var(--border);
   padding-block: var(--space-10);
-}
 
-.footer-nav {
-  h2 {
-    font-size: var(--text-7);
-    margin-bottom: var(--space-3);
-  }
-
-  li { font-size: var(--text-7); padding-block: 2px; }
+  nav { font-size: var(--text-7); }
+  h2 { font-size: inherit; margin-bottom: var(--space-3); }
 }
 
 @media (max-width: 900px) {
-  .header-inner {
-    flex-wrap: wrap;
-    gap: var(--space-3) var(--space-6);
-    padding-block: var(--space-3);
+  .site-header {
+    > .hstack {
+      gap: var(--space-3) var(--space-6);
+      padding-block: var(--space-3);
+    }
 
     search {
       order: 3;
@@ -313,11 +267,11 @@ td.num, th.num {
     }
   }
 
-  .theme-switch { margin-left: auto; }
-  .user-menu { margin-left: calc(-1 * var(--space-3)); }
+  .theme-switch { margin-inline-start: auto; }
+  .user-menu { margin-inline-start: calc(-1 * var(--space-3)); }
   .user-menu > button { padding-inline: 0; }
   .user-menu .user-name { display: none; }
-  .record-tools { margin-left: 0; }
+  .record-tools { margin-inline-start: 0; }
 }
 
 @media (max-width: 768px) {
@@ -330,12 +284,4 @@ td.num, th.num {
 
   .institution-head { flex-direction: column; gap: var(--space-4); }
   .institution-logo { order: -1; max-width: 60%; }
-
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    transition: none !important;
-  }
 }
