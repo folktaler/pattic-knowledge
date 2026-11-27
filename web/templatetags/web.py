@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element
@@ -38,12 +39,108 @@ class SafeTree(Treeprocessor):
                 el.tag = f'h{min(int(el.tag[1]) + 2, 6)}'
 
 
+MONTHS = {m.lower(): i for i, names in enumerate(zip(
+    ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'),
+    ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')), 1) for m in names} | {'sept': 9}
+_MONTH = '|'.join(sorted(MONTHS, key=len, reverse=True))
+_WEEKDAY = r'(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?'
+_ORD = r'(?:st|nd|rd|th)?'
+# All-numeric dates (03/04/2026) are left alone: day-month order is ambiguous. \x02/\x03 delimit Markdown placeholders.
+TOKEN = re.compile(
+    rf'(?P<url>\b(?:https?://|www\.)[^\s<>"\x02\x03]+)'
+    rf'|(?P<email>\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+)'
+    rf'|\b{_WEEKDAY}(?:(?P<d1>\d{{1,2}}){_ORD}\s+(?:of\s+)?(?P<m1>{_MONTH})\.?,?\s+(?P<y1>\d{{4}})'
+    rf'|(?P<m2>{_MONTH})\.?\s+(?P<d2>\d{{1,2}}){_ORD},?\s+(?P<y2>\d{{4}})'
+    rf'|(?P<y3>\d{{4}})-(?P<m3>\d{{2}})-(?P<d3>\d{{2}}))\b', re.I)
+# The second half of a range ("1–15 July 2026", "13 and 14 Nov") can't be reformatted alone.
+RANGE = re.compile(rf'(?<!\d)\d{{1,2}}{_ORD}\s*(?:[-–—]|to|and|&)\s*$', re.I)
+
+
+def _date(m):
+    for i in '123':
+        if m[f'y{i}']:
+            month = m[f'm{i}']
+            try:
+                d = date(int(m[f'y{i}']), int(month) if month.isdigit() else MONTHS[month.lower()], int(m[f'd{i}']))
+            except ValueError:
+                return None
+            return f'{d:%a}, {d.day} {d:%b %Y}'
+
+
+def _link(href, text):
+    a = Element('a', {'href': href, 'rel': 'nofollow noopener'})
+    a.text = text
+    return a
+
+
+def _segments(text):
+    """Text → [leading text, <a>, <a>, ...] with each link's tail holding the text after it."""
+    out, pos = [''], 0
+    for m in TOKEN.finditer(text):
+        before = text[pos:m.start()]
+        if m['url'] or m['email']:
+            value = m[0]
+            if m['url']:
+                value = value.rstrip('.,;:!?\'"')
+                while value.endswith(')') and value.count(')') > value.count('('):
+                    value = value[:-1]
+                href = value if '://' in value else 'https://' + value
+            else:
+                value = value.rstrip('.')
+                href = 'mailto:' + value
+            link = _link(href, value)
+            if len(out) == 1:
+                out[0] += before
+            else:
+                out[-1].tail = (out[-1].tail or '') + before
+            link.tail = text[m.start() + len(value):m.end()]
+            out.append(link)
+        else:
+            formatted = None if RANGE.search(text[:m.start()]) else _date(m)
+            chunk = before + (formatted or m[0])
+            if len(out) == 1:
+                out[0] += chunk
+            else:
+                out[-1].tail = (out[-1].tail or '') + chunk
+        pos = m.end()
+    if len(out) == 1:
+        out[0] += text[pos:]
+    else:
+        out[-1].tail = (out[-1].tail or '') + text[pos:]
+    return out
+
+
+class AutoTree(Treeprocessor):
+    """Link bare URLs and e-mails, and write unambiguous dates as `Mon, 13 Nov 2026`, outside links and code."""
+
+    def fill(self, parent, index, text):
+        head, *links = _segments(text)
+        for i, link in enumerate(links):
+            parent.insert(index + i, link)
+        return head
+
+    def walk(self, el, skip=False):
+        skip = skip or el.tag in ('a', 'code', 'pre')
+        children = list(el)
+        if not skip and el.text:
+            el.text = self.fill(el, 0, el.text)
+        for child in children:
+            self.walk(child, skip)
+            if not skip and child.tail:
+                child.tail = self.fill(el, list(el).index(child) + 1, child.tail)
+
+    def run(self, root):
+        self.walk(root)
+
+
 class SafeExtension(md.Extension):
     def extendMarkdown(self, m):
         # Raw HTML is escaped instead of passed through.
         m.preprocessors.deregister('html_block')
         m.inlinePatterns.deregister('html')
         m.treeprocessors.register(SafeTree(m), 'safe_tree', 0)
+        # After 'unescape' (0), so backslash-escape placeholders are already resolved.
+        m.treeprocessors.register(AutoTree(m), 'auto_tree', -1)
 
 
 @register.filter

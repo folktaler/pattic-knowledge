@@ -21,7 +21,7 @@ The text may be noisy (menus, FAQs, forms). Use only what it states about this c
 - Unknown is not "no": when the text does not state something, return null, an empty list or an empty string. Never guess or use outside knowledge.
 - Never derive values: no stipend × duration, no age from "years since PhD", no currency conversion.
 - For every fact you extract, add one {field, quote} to quotes: a short excerpt copied verbatim from the text that supports it.
-- Description, eligibility and application instructions are Markdown in your own words: paragraphs separated by a blank line, list items starting with "- ", descriptive links as [label](source URL), no HTML. The excerpt is plain text. Never comment on the source text or what it lacks.
+- Description, eligibility and application instructions are Markdown in your own words: paragraphs separated by a blank line, list items starting with "- ", descriptive links as [label](source URL), dates as YYYY-MM-DD where possible, no HTML. The excerpt is plain text. Never comment on the source text or what it lacks.
 - Application instructions are a brief, consolidated checklist an applicant can follow at a glance, not a transcript of the form. Use only supplied URLs and source-stated requirements; never invent steps or links.'''
 
 
