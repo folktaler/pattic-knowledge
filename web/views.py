@@ -277,7 +277,7 @@ def home(request):
         'closing': closing,
         'upcoming': live.filter(starts_at__gt=now).select_related('organization__icon').order_by('starts_at')[:5],
         'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
-                   'institutions': Organization.objects.filter(live=True, schemes__live=True).distinct().count()},
+                   'institutions': Organization.objects.filter(live=True).count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
         'fields': field_tree(live.filter(open_q)),
         'stages': [{'key': k, 'label': label, 'count': stage_counts[k]}

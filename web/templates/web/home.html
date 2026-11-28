@@ -21,11 +21,11 @@
 
     <div class="hstack justify-between mt-6">
       <p class="hero-stats hstack gap-2 text-light">
-        <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
+        <span><a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong></a> grant{{ counts.open|pluralize }} open now</span>
         <span aria-hidden="true">·</span>
-        <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
+        <span><a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong></a> grant{{ counts.upcoming|pluralize }} opening soon</span>
         <span aria-hidden="true">·</span>
-        <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
+        <span><a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong></a> institutions</span>
       </p>
       <a href="https://mosaichq.org"><img src="{% static 'web/mosaic.svg' %}" alt="Mosaic" width="105"></a>
     </div>
