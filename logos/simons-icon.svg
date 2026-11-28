@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="1000"><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:creator>RealFaviconGenerator</dc:creator><dc:source>https://realfavicongenerator.net</dc:source></rdf:Description></rdf:RDF></metadata><style>
+    #light-icon {
+      display: inline;
+    }
+    #dark-icon {
+      display: none;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      #light-icon {
+        display: none;
+      }
+      #dark-icon {
+        display: inline;
+      }
+    }
+  </style><g id="light-icon"><svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="1000"><g><g transform="matrix(2.96,0,0,2.96,0,175.07)"><svg xmlns="http://www.w3.org/2000/svg" width="337" height="219" viewBox="0 0 337 219" fill="none"><path d="M0 218.43H83.96C50.64 193.34 29.11 153.76 29.11 109.21C29.11 64.66 50.64 25.09 83.96 0.01H0" fill="#172249"></path><path d="M336.99 218.43H253.02C286.34 193.34 307.87 153.76 307.87 109.21C307.87 64.66 286.35 25.09 253.02 0H336.99" fill="#172249"></path><path d="M120.34 136.64C121.96 167.88 144.90 181.91 173.34 181.91C198.55 181.91 214.71 172.02 214.71 155.12C214.71 139.82 202.43 134.08 181.10 129.93L142.32 122.91C110.64 117.18 88.66 99.96 88.66 66.80C88.66 29.17 118.72 4.94 166.23 4.94C219.55 4.94 249.61 32.04 250.26 76.68L213.09 77.95C211.80 50.53 193.70 36.19 165.90 36.19C141.99 36.19 128.41 46.71 128.41 63.93C128.41 78.59 139.08 83.70 157.50 87.21L194.99 93.90C235.07 101.23 253.82 120.05 253.82 152.57C253.82 192.11 219.23 213.47 173.34 213.47C120.98 213.47 83.17 186.69 83.17 138.22L120.34 136.63V136.64Z" fill="#172249"></path></svg></g></g></svg></g><g id="dark-icon"><svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="1000"><g><g transform="matrix(2.96,0,0,2.96,0,175.07)"><svg xmlns="http://www.w3.org/2000/svg" width="337" height="219" viewBox="0 0 337 219" fill="none"><path d="M0 218.43H83.96C50.64 193.34 29.11 153.76 29.11 109.21C29.11 64.66 50.64 25.09 83.96 0.01H0" fill="#FFD53D"></path><path d="M336.99 218.43H253.02C286.34 193.34 307.87 153.76 307.87 109.21C307.87 64.66 286.35 25.09 253.02 0H336.99" fill="#FFD53D"></path><path d="M120.34 136.64C121.96 167.88 144.90 181.91 173.34 181.91C198.55 181.91 214.71 172.02 214.71 155.12C214.71 139.82 202.43 134.08 181.10 129.93L142.32 122.91C110.64 117.18 88.66 99.96 88.66 66.80C88.66 29.17 118.72 4.94 166.23 4.94C219.55 4.94 249.61 32.04 250.26 76.68L213.09 77.95C211.80 50.53 193.70 36.19 165.90 36.19C141.99 36.19 128.41 46.71 128.41 63.93C128.41 78.59 139.08 83.70 157.50 87.21L194.99 93.90C235.07 101.23 253.82 120.05 253.82 152.57C253.82 192.11 219.23 213.47 173.34 213.47C120.98 213.47 83.17 186.69 83.17 138.22L120.34 136.63V136.64Z" fill="#FFD53D"></path></svg></g></g></svg></g></svg>

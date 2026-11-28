@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 64 Indian sources in addition to ANRF; `international.py` registers 68
+`indian.py` registers 64 Indian sources in addition to ANRF; `international.py` registers 312
 foreign and multinational institutions open to researchers in India. Settings → System → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
@@ -69,19 +69,27 @@ access challenges remain errors. TLS verification is never disabled.
 ## Shared browser fallback
 
 Normal requests send Windows Chrome headers. HTTP 403 or a detected challenge
-(including HTTP 200 challenge pages) triggers Chromium, with at most two visits.
+(including HTTP 200 challenge pages) triggers a bounded Chromium attempt. Chromium is launched directly and Playwright
+attaches over a nonzero local debugging port. A detected Cloudflare challenge may
+receive one click on its visible checkbox; the final response and document are
+checked before any content is accepted.
 Cookies/storage persist in a private temporary profile for the adapter instance;
 they are not transferred from the user's browser or retained between weekly jobs.
 Browser fallback also handles explicit rendering for JavaScript sources. JSON and
 downloads retain their bytes; rendered HTML drops origin cache validators.
 
-Live verification: Wadhwani WIN succeeded through `Adapter.download` in 15.7s.
-Azim Premji Foundation remained challenged and raised `SourceBlocked` after 25.1s.
-A local windowed browser also looped on Azim Premji after initially loading it.
-Its foundation homepage is a diagnostic target; the research-grant adapter uses
-the separate university funding site.
+Live verification covered Cloudflare checkbox clearance (including Kluge), corrected
+404 URLs, JavaScript listings, and PDF downloads through verified browser TLS.
+GET transport failures fall back after the normal retries; POSTs are never replayed.
+Each browser process has a 120-second deadline, including CDP evaluation and cleanup.
+
+The source review added 52 disabled international adapters and resolved every row
+and exclusion in the former pending list. Discontinued programmes, duplicate sources,
+and programmes without a verified India eligibility route were omitted.
+Primate Conservation's expired TLS certificate and persistent access challenges
+on ARI and Bloomberg remain source-side fetch failures, not successful empty results.
 
 An unresolved challenge fails the call, leaves stored grants unchanged, and
 suppresses further browser attempts on that host for the current adapter run.
-A later run starts fresh. There is no automatic checkbox solving or unbounded
-retry loop. This is a useful fallback, not guaranteed access to every source.
+A later run starts fresh. Ordinary HTTP errors (including 404) do not suppress other URLs on the host.
+There is no unbounded retry loop. This is a useful fallback, not guaranteed access to every source.

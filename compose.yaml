@@ -12,6 +12,7 @@ services:
       retries: 20
     restart: unless-stopped
   web:
+    init: true
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -33,6 +34,7 @@ services:
       retries: 10
     restart: unless-stopped
   scraper:
+    init: true
     build:
       context: .
       dockerfile: docker/Dockerfile

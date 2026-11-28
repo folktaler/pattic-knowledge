@@ -1,7 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from threading import Barrier, get_ident
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase, TransactionTestCase
@@ -297,6 +297,25 @@ class SystemSettingsTests(TestCase):
 
 
 class ListingTests(TestCase):
+    def test_michael_j_fox_feed_decoding_filtering_and_deduplication(self):
+        import json
+        from .adapters.international import MichaelJFoxAdapter
+        from .adapters.listing import Programme
+        adapter = MichaelJFoxAdapter(None)
+        adapter.base_url = 'https://example.org'
+        adapter.organization = {'slug': 'mjff'}
+        adapter.programmes = (Programme('Safra Fellowship', '/safra'),)
+        markup = '<div class="list-lists">'
+        for name, path in [('Safra Fellowship', '/safra'), ('Other grant', '/grant'), ('Duplicate grant', '/grant'), ('Bridge Funding for Disrupted US Research', '/bridge')]:
+            markup += f'<div class="wideCards-item"><div class="wideCard-section_main"><b class="txt_bold">{name}</b></div><div class="wideCard-subsection_cta"><a href="{path}">Apply</a></div></div>'
+        markup += '</div>'
+        for encoded in (markup, json.dumps(markup)[1:-1].replace('<', r'\u003C')):
+            with patch.object(adapter, 'download', return_value=(json.dumps({'markup': encoded}).encode(), {}, adapter.base_url)):
+                calls = list(adapter.calls())
+                self.assertEqual([c.official_url for c in calls], ['https://example.org/safra', 'https://example.org/grant'])
+        with patch.object(adapter, 'download', return_value=(b'{"markup":"<p>Changed feed</p>"}', {}, adapter.base_url)), self.assertRaises(ValueError):
+            list(adapter.calls())
+
     def adapter(self):
         from .adapters.listing import ListingAdapter
         adapter = ListingAdapter(None)
@@ -430,6 +449,53 @@ class ListingTests(TestCase):
 
 
 class BrowserFallbackTests(TestCase):
+    def test_chromium_launch_has_a_deadline_and_cleans_up_after_attach_failure(self):
+        from .adapters import browser
+        process, playwright = Mock(), Mock()
+        process.pid = 12345
+        process.poll.return_value = None
+        playwright.chromium.connect_over_cdp.side_effect = RuntimeError('attach failed')
+        with patch.object(browser.subprocess, 'Popen', return_value=process) as launch, patch.object(browser, 'chromium_user_agent', return_value='Chromium'), patch.object(browser.os, 'pread', return_value=b'DevTools listening on ws://127.0.0.1:1234/devtools/browser/example\n'), patch.object(browser.os, 'killpg') as kill, patch.object(browser.threading, 'Timer') as timer:
+            with self.assertRaisesRegex(RuntimeError, 'attach failed'), browser.chromium_context(playwright, '/tmp/profile'):
+                self.fail('Attachment must succeed before yielding a context')
+            args = launch.call_args.args[0]
+            port = next(arg for arg in args if arg.startswith('--remote-debugging-port='))
+            self.assertNotEqual(port, '--remote-debugging-port=0')
+            self.assertNotIn('--enable-automation', args)
+            self.assertEqual(timer.call_args.args[0], 120)
+            timer.return_value.start.assert_called_once()
+            timer.return_value.cancel.assert_called_once()
+            process.wait.assert_called_once_with(timeout=10)
+            kill.assert_any_call(process.pid, browser.signal.SIGTERM)
+            kill.assert_any_call(process.pid, browser.signal.SIGKILL)
+
+    def test_gzip_response_is_decoded_before_challenge_detection(self):
+        import gzip
+        for body, expected in [(b'<main>Research funding</main>', 0), (b'<title>Just a moment...</title>', 1)]:
+            response = self.response(gzip.compress(body))
+            response.headers['Content-Encoding'] = 'gzip'
+            adapter = ANRF(None)
+            with patch('urllib.request.urlopen', return_value=response), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, response.url)) as render:
+                result = adapter.download(response.url)
+                self.assertEqual(render.call_count, expected)
+                self.assertEqual(result[0], b'Grant' if expected else body)
+                self.assertNotIn('Content-Encoding', result[1])
+
+    def test_transport_failure_retries_before_browser_and_preserves_post(self):
+        from urllib.error import URLError
+        result = (b'Grant', {'Content-Type': 'text/html'}, 'https://example.org/call')
+        for data in (None, b'query=grant'):
+            adapter = ANRF(None)
+            with patch('urllib.request.urlopen', side_effect=URLError('connection reset')) as request, patch('catalog.adapters.base.cooldown'), patch('catalog.adapters.base.pace'), patch.object(adapter, 'browser_download', return_value=result) as render:
+                if data is None:
+                    self.assertEqual(adapter.download(result[2]), result)
+                    render.assert_called_once_with(result[2])
+                else:
+                    with self.assertRaises(URLError):
+                        adapter.download(result[2], data=data)
+                    render.assert_not_called()
+                self.assertEqual(request.call_count, 3)
+
     def response(self, body=b'<main>Research funding</main>', content_type='text/html'):
         from io import BytesIO
         from email.message import Message
@@ -479,6 +545,88 @@ class BrowserFallbackTests(TestCase):
         self.assertFalse(challenged(b'<title>Research grant</title><p>Cloudflare supports this project.</p>', {'Content-Type': 'text/html'}))
         self.assertTrue(challenged(b'', {'cf-mitigated': 'challenge'}))
         self.assertTrue(challenged(b'<form id="challenge-form"></form>', {'Content-Type': 'text/html'}))
+        self.assertTrue(challenged(b'<title>Pardon Our Interruption</title>', {'Content-Type': 'text/html'}))
+        self.assertTrue(challenged(b'', {'x-amzn-waf-action': 'challenge'}))
+        self.assertTrue(challenged(b'<iframe src="/_Incapsula_Resource?abc"></iframe>', {'Content-Type': 'text/html'}))
+
+    def test_browser_404_does_not_suppress_the_host(self):
+        from urllib.error import HTTPError
+        adapter = ANRF(None)
+        result = (b'Grant', {'Content-Type': 'text/html'}, 'https://example.org/live')
+        with patch('catalog.adapters.browser.fetch', side_effect=[HTTPError('https://example.org/gone', 404, 'Not Found', {}, None), result]):
+            with self.assertRaises(HTTPError):
+                adapter.browser_download('https://example.org/gone')
+            self.assertEqual(adapter.browser_download(result[2]), result)
+        self.assertFalse(adapter._blocked_hosts)
+
+    def test_browser_http_errors_preserve_status_and_cooldown(self):
+        from urllib.error import HTTPError
+        from .adapters.browser import check_status
+        with patch('catalog.adapters.browser.cooldown') as cooldown, patch('catalog.adapters.browser.retry_delay', return_value=120) as delay:
+            for status in (404, 429, 503):
+                with self.subTest(status=status), self.assertRaises(HTTPError) as error:
+                    check_status('https://example.org', status, {'Retry-After': '120'})
+                self.assertEqual(error.exception.code, status)
+            self.assertEqual(cooldown.call_count, 2)
+            delay.assert_called_with(0, {'Retry-After': '120'})
+
+    def test_checkbox_uses_closed_shadow_dom_and_frame_offset(self):
+        from .adapters.browser import challenge_checkbox
+        page, frame, session = Mock(), Mock(), Mock()
+        page.frames = [frame]
+        frame.url = 'https://challenges.cloudflare.com/widget'
+        frame.frame_element.return_value.bounding_box.return_value = {'x': 400, 'y': 150, 'width': 300, 'height': 65}
+        page.context.new_cdp_session.return_value = session
+        session.send.side_effect = [
+            {'root': {'shadowRoots': [{'children': [{'nodeName': 'INPUT', 'attributes': ['type', 'checkbox'], 'backendNodeId': 7}]}]}},
+            {'model': {'border': [9, 20, 191, 20, 191, 44, 9, 44]}},
+        ]
+        self.assertTrue(challenge_checkbox(page))
+        page.mouse.click.assert_called_once_with(500, 182)
+        session.detach.assert_called_once()
+        page.mouse.click.reset_mock()
+        frame.url = 'https://challenges.cloudflare.com.example.org/widget'
+        self.assertFalse(challenge_checkbox(page))
+        page.mouse.click.assert_not_called()
+
+    def test_challenge_click_requires_a_successful_document(self):
+        from .adapters import browser
+        url = 'https://example.org/call'
+        context, page = Mock(), Mock()
+        context.pages = [page]
+        page.url = url
+        page.main_frame = object()
+        page.evaluate.return_value = {'ready': 'complete', 'uri': url}
+
+        def response(status, headers):
+            result = Mock(status=status, headers=headers, url=url)
+            result.request.is_navigation_request.return_value = True
+            result.frame = page.main_frame
+            return result
+
+        challenge = response(403, {'Content-Type': 'text/html', 'cf-mitigated': 'challenge'})
+        success = response(200, {'Content-Type': 'text/html'})
+        page.goto.side_effect = lambda *a, **kw: page.on.call_args.args[1](challenge)
+        for clears in (True, False):
+            with self.subTest(clears=clears), patch('playwright.sync_api.sync_playwright'), patch.object(browser, 'chromium_context') as launch, patch.object(browser, 'pace'), patch.object(browser, 'challenge_checkbox', return_value=True) as click:
+                launch.return_value.__enter__.return_value = context
+                responses = iter([challenge, challenge] + [success if clears else challenge] * 13)
+                page.wait_for_timeout.side_effect = lambda _: page.on.call_args.args[1](next(responses))
+                page.content.side_effect = ['<title>Just a moment...</title>'] * 2 + ['<main>Grant</main>' if clears else '<title>Just a moment...</title>'] * 13
+                if clears:
+                    self.assertEqual(browser.fetch(url, '/unused'), (b'<main>Grant</main>', {'Content-Type': 'text/html'}, url))
+                else:
+                    with self.assertRaises(browser.SourceBlocked):
+                        browser.fetch(url, '/unused')
+                click.assert_called_once_with(page)
+
+        # An HTTPS error after a redirect must not be saved as the earlier HTTP response.
+        page.evaluate.return_value = {'ready': 'complete', 'uri': 'chrome-error://chromewebdata/'}
+        page.wait_for_timeout.side_effect = lambda _: page.on.call_args.args[1](success)
+        with patch('playwright.sync_api.sync_playwright'), patch.object(browser, 'chromium_context') as launch, patch.object(browser, 'pace'):
+            launch.return_value.__enter__.return_value = context
+            with self.assertRaisesRegex(ValueError, 'Chromium could not load'):
+                browser.fetch(url, '/unused')
 
     def test_blocked_host_is_not_retried_in_same_adapter_run(self):
         from .adapters.browser import SourceBlocked

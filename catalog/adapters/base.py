@@ -1,5 +1,7 @@
 """Shared source contract and fetching. Adapters only implement discovery and source-specific parsing."""
 import hashlib
+import gzip
+import io
 import json
 import re
 import ssl
@@ -85,9 +87,9 @@ class Adapter(ABC):
         if not hasattr(self, '_browser_profile'):
             self._browser_profile = tempfile.TemporaryDirectory(prefix='grant-browser-')
         if self.job:
-            self.job.write(f'GET {url}: trying Chromium (at most two visits)')
+            self.job.write(f'GET {url}: trying Chromium')
         try:
-            return browser.fetch(url, self._browser_profile.name, self.user_agent)
+            return browser.fetch(url, self._browser_profile.name)
         except browser.SourceBlocked as error:
             self._blocked_hosts[host] = str(error)
             raise
@@ -121,7 +123,7 @@ class Adapter(ABC):
             for name, value in cached.headers.items():
                 saved_headers[name] = value
         # Browser DOMs and POST responses cannot be validated against an origin GET.
-        if cached and not cached.rendered and data is None:
+        if cached and not cached.rendered and data is None and not saved_headers.get('Content-Encoding'):
             if saved_headers.get('ETag'):
                 request_headers['If-None-Match'] = saved_headers['ETag']
             if saved_headers.get('Last-Modified'):
@@ -169,10 +171,16 @@ class Adapter(ABC):
                 request = urllib.request.Request(url, data=data, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **headers})
                 with urllib.request.urlopen(request, timeout=60) as response:
                     body = response.read(30 * 1024 * 1024 + 1)
+                    info = response.headers
+                    if info.get('Content-Encoding', '').lower() == 'gzip':
+                        with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                            body = stream.read(30 * 1024 * 1024 + 1)
+                        del info['Content-Encoding']
+                        del info['Content-Length']
                     if len(body) > 30 * 1024 * 1024:
                         raise ValueError(f'Document exceeds 30 MB: {url}')
-                    result = body, response.headers, response.url
-                if browser.challenged(body, response.headers) or (self.rendered and 'html' in response.headers.get('Content-Type', '')):
+                    result = body, info, response.url
+                if browser.challenged(body, info) or (self.rendered and 'html' in info.get('Content-Type', '')):
                     if data is not None:
                         raise browser.SourceBlocked(f'Challenge returned by POST endpoint: {url}')
                     return *self.browser_download(url), True
@@ -185,9 +193,9 @@ class Adapter(ABC):
                     return *self.browser_download(url), True
                 if error.code == 304 or (error.code != 429 and error.code < 500) or attempt == 2:
                     raise
-            except (urllib.error.URLError, TimeoutError) as error:
-                if data is None and isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError):
-                    # Chromium verifies TLS while building incomplete issuer chains.
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                if data is None and (attempt == 2 or isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError)):
+                    # Chromium verifies TLS itself and can recover from HTTP-stack failures.
                     result = self.browser_download(url)
                     self._browser_hosts.add(host)
                     return *result, True
