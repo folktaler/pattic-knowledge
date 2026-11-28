@@ -7,8 +7,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .adapters import ADAPTERS
-from .dashboard import CatalogDashboardPanel
-from .models import Job, Organization, PipelineSettings, Scheme
+from .dashboard import CatalogDashboardPanel, token_usage
+from .models import Extraction, Job, Organization, PipelineSettings, Scheme
 
 
 class DashboardTests(TestCase):
@@ -81,11 +81,27 @@ class DashboardTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.context['page_obj'].paginator.count, value)
 
+    def test_token_usage_sums_daily_requests_within_the_window(self):
+        self.assertIsNone(token_usage(timezone.localdate()))
+        usage = {'input_tokens': 900, 'cache_write_tokens': 100, 'cache_read_tokens': 3000, 'output_tokens': 500}
+        for days in (0, 0, 2, 90):
+            extraction = Extraction.objects.create(doc_kind='new_call', model='m', prompt_version='v', **usage)
+            Extraction.objects.filter(pk=extraction.pk).update(created_at=timezone.now() - timedelta(days=days))
+        Extraction.objects.create(doc_kind='new_call', model='m', prompt_version='v')  # Reused: no request.
+        chart = token_usage(timezone.localdate())
+        self.assertEqual([(col['calls'], col['tip']) for col in chart['columns']],
+                         [(1, '1:Input:1K|2:Cached input:3K|3:Output:500'), (2, '1:Input:2K|2:Cached input:6K|3:Output:1K')])
+        self.assertEqual([s['total'] for s in chart['series']], ['3K', '9K', '1.5K'])
+        self.assertEqual([t['text'] for t in chart['ticks']], ['0', '2.5K', '5K', '7.5K', '10K'])
+
     def test_home_renders_and_sections_respect_permissions(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('wagtailadmin_home'))
         self.assertContains(response, 'Adapters enabled')
         self.assertContains(response, 'Adapter failure rates')
+        self.assertNotContains(response, 'LLM token usage')
+        Extraction.objects.create(doc_kind='new_call', model='m', prompt_version='v', input_tokens=1, output_tokens=1)
+        self.assertContains(self.client.get(reverse('wagtailadmin_home')), 'LLM token usage')
         limited = get_user_model().objects.create_user('editor')
         limited.user_permissions.add(*Permission.objects.filter(codename__in=['access_admin', 'view_scheme']))
         self.client.force_login(limited)
@@ -95,3 +111,4 @@ class DashboardTests(TestCase):
         self.assertNotContains(response, 'Held evidence')
         self.assertNotContains(response, 'Adapter failure rates')
         self.assertNotContains(response, 'Pipeline data')
+        self.assertNotContains(response, 'LLM token usage')

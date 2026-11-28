@@ -18,3 +18,30 @@
   .catalog-dashboard__tiles { grid-template-columns: 1fr; }
   .catalog-dashboard__blocks .catalog-dashboard__value { font-size: 2rem; }
 }
+/* Token chart: reference categorical slots 1-3, validated against Wagtail's light (#fff) and dark (#262626) page surfaces. */
+.catalog-tokens { --tokens-1: #2a78d6; --tokens-2: #eb6834; --tokens-3: #1baf7a; }
+.w-theme-dark .catalog-tokens { --tokens-1: #3987e5; --tokens-2: #d95926; --tokens-3: #199e70; }
+@media (prefers-color-scheme: dark) {
+  .w-theme-system .catalog-tokens { --tokens-1: #3987e5; --tokens-2: #d95926; --tokens-3: #199e70; }
+}
+.catalog-tokens__s1 { fill: var(--tokens-1); }
+.catalog-tokens__s2 { fill: var(--tokens-2); }
+.catalog-tokens__s3 { fill: var(--tokens-3); }
+.catalog-tokens__legend { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; list-style: none; padding: 0; margin: 0 0 .75rem; }
+.catalog-tokens__legend strong { font-variant-numeric: tabular-nums; margin-inline-start: .25rem; }
+.catalog-tokens__plot { position: relative; }
+.catalog-tokens__plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.catalog-tokens__grid { stroke: var(--w-color-border-furniture); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.catalog-tokens__axis { fill: var(--w-color-text-context); font-size: 11px; font-variant-numeric: tabular-nums; }
+.catalog-tokens__hit { fill: transparent; }
+.catalog-tokens [data-tip]:is(:hover, :focus-visible) .catalog-tokens__hit { fill: var(--w-color-border-furniture); fill-opacity: .35; }
+.catalog-tokens [data-tip]:focus-visible { outline: none; }
+.catalog-tokens__tip { position: absolute; top: 0; z-index: 2; padding: .5rem .75rem; border: 1px solid var(--w-color-border-furniture); border-radius: .375rem;
+  background: var(--w-color-surface-page); box-shadow: 0 2px 8px rgb(0 0 0 / .12); font-size: .85rem; white-space: nowrap; pointer-events: none; }
+.catalog-tokens__tip strong { font-variant-numeric: tabular-nums; }
+.catalog-tokens__row::before { content: ''; display: inline-block; width: .75rem; height: 2px; margin-inline-end: .4rem; vertical-align: middle; }
+.catalog-tokens__row--1::before { background: var(--tokens-1); }
+.catalog-tokens__row--2::before { background: var(--tokens-2); }
+.catalog-tokens__row--3::before { background: var(--tokens-3); }
+.catalog-tokens details { margin-block: 1rem .5rem; }
+.catalog-tokens details .listing td, .catalog-tokens details .listing th { font-variant-numeric: tabular-nums; }

@@ -1,4 +1,4 @@
-{% load wagtailadmin_tags static %}
+{% load wagtailadmin_tags static web %}
 <link rel="stylesheet" href="{% static 'catalog/dashboard.css' %}">
 <section class="catalog-dashboard" aria-label="Catalog overview">
   {% for group in groups %}
@@ -31,6 +31,64 @@
       </div>
     </section>
   {% endfor %}
+  {% if tokens %}
+    {% panel id='llm-tokens' heading='LLM token usage' classname='w-panel--dashboard' %}
+      <div class="catalog-tokens">
+        <ul class="catalog-tokens__legend">
+          {% for s in tokens.series %}<li><svg width="10" height="10" aria-hidden="true"><rect class="catalog-tokens__s{{ s.n }}" width="10" height="10" rx="2"/></svg> {{ s.label }} <strong>{{ s.total }}</strong></li>{% endfor %}
+        </ul>
+        <div class="catalog-tokens__plot">
+          <svg viewBox="{{ tokens.viewbox }}" role="img" aria-label="Daily LLM tokens over the last {{ tokens.days }} days, stacked by input, cached input and output. The table below lists each day.">
+            {% for t in tokens.ticks %}<line class="catalog-tokens__grid" x1="{{ tokens.left }}" x2="{{ tokens.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="catalog-tokens__axis" x="{{ tokens.left|add:'-6' }}" y="{{ t.y }}" text-anchor="end" dominant-baseline="middle">{{ t.text }}</text>{% endfor %}
+            {% for l in tokens.labels %}<text class="catalog-tokens__axis" x="{{ l.x }}" y="{{ tokens.base|add:'16' }}" text-anchor="middle">{{ l.text }}</text>{% endfor %}
+            {% for col in tokens.columns %}
+              <g tabindex="0" data-tip="{{ col.date|date:'D j M Y' }} · {{ col.calls }} extraction{{ col.calls|pluralize }}|{{ col.tip }}">
+                <rect class="catalog-tokens__hit" x="{{ col.x }}" y="{{ tokens.top }}" width="{{ col.w }}" height="{{ tokens.plot }}"/>
+                {% for seg in col.segments %}<path class="catalog-tokens__s{{ seg.series }}" d="{{ seg.d }}"/>{% endfor %}
+              </g>
+            {% endfor %}
+          </svg>
+          <div class="catalog-tokens__tip" role="status" hidden></div>
+        </div>
+        <details>
+          <summary>Table view</summary>
+          <table class="listing">
+            <thead><tr><th>Day</th><th>Extractions</th><th>Uncached input</th><th>Cache writes</th><th>Cache reads</th><th>Output</th></tr></thead>
+            <tbody>{% for col in tokens.columns reversed %}<tr><td><time datetime="{{ col.date|date:'Y-m-d' }}">{{ col.date|date:'d M Y' }}</time></td><td>{{ col.calls|intcomma }}</td><td>{{ col.input|intcomma }}</td><td>{{ col.cache_write|intcomma }}</td><td>{{ col.cache_read|intcomma }}</td><td>{{ col.output|intcomma }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </details>
+        <p>Tokens from LLM extraction requests, by request day. Input includes cache writes; reused extractions and evidence rechecks make no request.</p>
+      </div>
+      <script>
+        (() => {
+          const plot = document.currentScript.previousElementSibling.querySelector('.catalog-tokens__plot');
+          const tip = plot.querySelector('.catalog-tokens__tip');
+          const show = (event) => {
+            const col = event.target.closest('[data-tip]');
+            if (!col) return;
+            const [title, ...rows] = col.dataset.tip.split('|');
+            tip.replaceChildren(Object.assign(document.createElement('div'), {textContent: title}));
+            for (const row of rows) {
+              const [n, label, value] = row.split(':');
+              const line = document.createElement('div');
+              line.className = `catalog-tokens__row catalog-tokens__row--${n}`;
+              line.append(Object.assign(document.createElement('strong'), {textContent: value}), ` ${label}`);
+              tip.append(line);
+            }
+            const box = col.getBoundingClientRect(), area = plot.getBoundingClientRect();
+            tip.hidden = false;
+            // Beside the column, flipping to its left near the edge, so it never covers the hovered column.
+            const right = box.right - area.left + 8;
+            tip.style.left = `${right + tip.offsetWidth <= area.width ? right : Math.max(0, box.left - area.left - 8 - tip.offsetWidth)}px`;
+          };
+          plot.addEventListener('pointerover', show);
+          plot.addEventListener('focusin', show);
+          plot.addEventListener('pointerleave', () => { tip.hidden = true; });
+          plot.addEventListener('focusout', () => { tip.hidden = true; });
+        })();
+      </script>
+    {% endpanel %}
+  {% endif %}
   {% if adapters %}
     {% panel id='adapter-health' heading='Adapter health' classname='w-panel--dashboard' %}
       <p>Enabled adapters only. Failure rate = failed + partially failed jobs / completed jobs in the last 30 days. Queued and cancelled jobs are excluded. Last success uses retained history.</p>

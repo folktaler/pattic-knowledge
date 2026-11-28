@@ -1,8 +1,10 @@
 """Operational overview on the native Wagtail home page."""
+import math
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from django.db.models import Count, Min, Q
+from django.db.models import Count, Min, Q, Sum
+from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils import timezone
 from wagtail.admin.ui.components import Component
@@ -21,6 +23,64 @@ def inspect(job_pk):
     return reverse('wagtailsnippets_catalog_job:inspect', args=[job_pk]) if job_pk else ''
 
 
+def compact(n):
+    for size, suffix in ((1e9, 'B'), (1e6, 'M'), (1e3, 'K')):
+        if n >= size:
+            return f'{n / size:.3g}{suffix}'
+    return f'{n:g}'
+
+
+def token_usage(today, days=90):
+    """Daily LLM tokens as a stacked column chart, laid out for an inline SVG (viewBox units)."""
+    start = today - timedelta(days=days - 1)
+    rows = {row['day']: row for row in Extraction.objects.filter(created_at__date__gte=start, output_tokens__isnull=False)
+            .annotate(day=TruncDate('created_at')).values('day')
+            .annotate(calls=Count('pk'), input=Sum('input_tokens'), cache_write=Sum('cache_write_tokens'),
+                      cache_read=Sum('cache_read_tokens'), output=Sum('output_tokens'))}
+    if not rows:
+        return None
+    # Cache writes are fresh input that is also cached, so they stack with uncached input.
+    series = ('Input', 'Cached input', 'Output')
+    stacks = {day: (row['input'] + (row['cache_write'] or 0), row['cache_read'] or 0, row['output']) for day, row in rows.items()}
+    width, height, left, top, bottom, gap = 900, 220, 44, 8, 22, 2
+    plot, slot = height - top - bottom, (width - left) / days
+    bar = min(slot - 2, 24)
+    peak = max(1, *map(sum, stacks.values()))
+    raw = peak / 4
+    magnitude = 10 ** math.floor(math.log10(raw))
+    step = next(m * magnitude for m in (1, 2, 2.5, 5, 10) if m * magnitude >= raw)
+    ticks = math.ceil(peak / step)
+    scale = plot / (step * ticks)
+    columns, labels = [], []
+    for i in range(days):
+        day = start + timedelta(days=i)
+        x = left + i * slot
+        if day.day in (1, 15):
+            labels.append({'x': round(x + slot / 2, 1), 'text': f'{day.day} {day:%b}'})
+        if day not in stacks:
+            continue
+        segments, base = [], top + plot
+        last = max((n for n, v in enumerate(stacks[day]) if v), default=-1)
+        for n, value in enumerate(stacks[day]):
+            h = value * scale - (gap if n else 0)  # A surface gap separates each segment from the one below.
+            y = base - value * scale
+            if value and h > 0:
+                bx, r = x + (slot - bar) / 2, min(2.5, bar / 2, h) if n == last else 0
+                # Rounded data end on the topmost segment only; square at the baseline.
+                segments.append({'series': n + 1, 'd': f'M{bx:.1f},{y + h:.1f}V{y + r:.1f}'
+                                 f'q0,-{r:.1f} {r:.1f},-{r:.1f}h{bar - 2 * r:.1f}q{r:.1f},0 {r:.1f},{r:.1f}V{y + h:.1f}z'})
+            base = y
+        row = rows[day]
+        columns.append({'x': round(x, 1), 'w': round(slot, 1), 'segments': segments, 'date': day, 'calls': row['calls'],
+                        'tip': '|'.join(f'{n + 1}:{label}:{compact(v)}' for n, (label, v) in enumerate(zip(series, stacks[day]))), 'cache_write': row['cache_write'] or 0,
+                        'input': row['input'], 'cache_read': row['cache_read'] or 0, 'output': row['output']})
+    totals = [sum(s[n] for s in stacks.values()) for n in range(len(series))]
+    return {'viewbox': f'0 0 {width} {height}', 'columns': columns, 'labels': labels, 'top': top, 'base': top + plot, 'plot': plot,
+            'left': left, 'right': width, 'ticks': [{'y': round(top + plot - n * step * scale, 1), 'text': compact(n * step)} for n in range(ticks + 1)],
+            'series': [{'n': n + 1, 'label': label, 'total': compact(totals[n])} for n, label in enumerate(series)],
+            'days': days}
+
+
 class CatalogDashboardPanel(Component):
     name = 'catalog_dashboard'
     template_name = 'catalog/dashboard.html'
@@ -33,7 +93,7 @@ class CatalogDashboardPanel(Component):
         since = (now - timedelta(days=30)).replace(second=0, microsecond=0)
         week = timezone.localdate(now) + timedelta(days=7)
         groups = {name: [] for name in ('Schemes', 'Editorial review', 'Pipeline')}
-        rows, review = [], []
+        rows, review, tokens = [], [], None
 
         def tile(group, label, value, note, url='', note_url=''):
             groups[group].append({'label': label, 'value': value, 'note': note, 'url': url, 'note_url': note_url})
@@ -121,6 +181,7 @@ class CatalogDashboardPanel(Component):
                  listing('job', status__in='failed,partial', **recent), listing('job', status__in=','.join(completed), **recent))
 
         if user.has_perm('catalog.view_extraction'):
+            tokens = token_usage(timezone.localdate(now))
             review.append({'label': 'Held evidence', 'value': Extraction.objects.filter(status=c.ExtractionStatus.NEEDS_SOURCE).count(),
                            'url': listing('extraction', status='needs_source')})
         if user.has_perm('catalog.view_suggestion'):
@@ -138,6 +199,6 @@ class CatalogDashboardPanel(Component):
                 data = model.objects.aggregate(total=Count('pk'), old=Count('pk', filter=Q(**{f'{field}__lt': since})))
                 cache.append({'label': label, **data, 'url': listing(model._meta.model_name),
                               'old_url': listing(model._meta.model_name, **{f'{field}__lt': since.isoformat()})})
-        return {'groups': [{'heading': heading, 'tiles': tiles} for heading, tiles in groups.items() if tiles], 'adapters': rows, 'cache': cache,
+        return {'groups': [{'heading': heading, 'tiles': tiles} for heading, tiles in groups.items() if tiles], 'adapters': rows, 'cache': cache, 'tokens': tokens,
                 'maintenance_url': reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings']) + '#tab-maintenance'
                 if user.has_perm('catalog.change_pipelinesettings') else ''}
