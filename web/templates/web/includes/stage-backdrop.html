@@ -1,7 +1,0 @@
-{% with image=org.logo|default:org.icon %}
-{% if image %}
-  <div class="stage-backdrop" aria-hidden="true">
-    <img src="{{ image.file.url }}" alt="" decoding="async">
-  </div>
-{% endif %}
-{% endwith %}

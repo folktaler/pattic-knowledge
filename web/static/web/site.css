@@ -3,6 +3,7 @@
   --container-pad: clamp(16px, 4vw, 48px);
   --primary: light-dark(#0046ae, #6fa3ff);
   --primary-foreground: light-dark(#fff, #0a1a33);
+  --muted: light-dark(#f8f8f8, #27272a);
   --ring: var(--primary);
 }
 
@@ -89,7 +90,7 @@ fieldset.group { margin: 0; }
   top: 0;
   z-index: 60;
   background: var(--background);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 60%, transparent);
+  border-bottom: 1px solid var(--border);
 
   > .hstack {
     gap: var(--space-8);
@@ -162,40 +163,11 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 .page-heading { padding-block: var(--space-10) var(--space-6); }
 
 .stage {
-  position: relative;
-  isolation: isolate;
-  background-color: color-mix(in srgb, var(--muted) 45%, var(--background));
-  background-image:
-    radial-gradient(ellipse at 82% 20%, color-mix(in srgb, var(--primary) 4%, transparent), transparent 58%),
-    radial-gradient(ellipse at 12% 90%, color-mix(in srgb, var(--primary) 2.5%, transparent), transparent 52%),
-    radial-gradient(ellipse at 48% 0%, light-dark(#ffffff50, #ffffff03), transparent 65%);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
   padding-block: var(--space-8) var(--space-10);
 
   h1 { max-width: 32em; text-wrap: balance; }
-
-  &:has(.stage-backdrop) {
-    background-image: radial-gradient(ellipse at 48% 0%, light-dark(#ffffff50, #ffffff03), transparent 65%);
-  }
-}
-
-/* Blur the institution's own colours into a quiet wash, as on gpura2 covers. */
-.stage-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse at 70% 45%, #000, transparent 75%);
-
-  img {
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    object-fit: fill;
-    filter: blur(60px) saturate(1.2);
-    opacity: .08;
-  }
 }
 
 .institution-head {
