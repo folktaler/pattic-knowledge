@@ -1,5 +1,5 @@
 {% extends 'web/base.html' %}
-{% load web %}
+{% load static web %}
 
 {% block head %}{{ ld|ld_json }}{% endblock %}
 
@@ -18,13 +18,16 @@
       </form>
     </search>
 
-    <p class="hero-stats hstack gap-2 text-light mt-6">
-      <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
-      <span aria-hidden="true">·</span>
-      <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
-      <span aria-hidden="true">·</span>
-      <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
-    </p>
+    <div class="hstack justify-between mt-6">
+      <p class="hero-stats hstack gap-2 text-light">
+        <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
+      </p>
+      <a href="https://mosaichq.org"><img src="{% static 'web/mosaic.svg' %}" alt="Mosaic" width="105"></a>
+    </div>
   </div>
 </section>
 
