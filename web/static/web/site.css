@@ -1,4 +1,27 @@
+/* Geist from Google Fonts; licence: fonts/geist/OFL.txt. */
+/* latin-ext */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/geist/latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(fonts/geist/latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
+  --font-sans: "Geist", system-ui, sans-serif;
+  --font-semibold: 500;
+  --font-bold: 500;
   --container-max: 1360px;
   --container-pad: clamp(16px, 4vw, 48px);
   --primary: light-dark(#0046ae, #6fa3ff);
@@ -9,6 +32,10 @@
 
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
+
+.toast-title { font-weight: var(--font-semibold); }
+
+h1 { font-weight: 600; }
 
 [hidden] { display: none !important; }
 
@@ -50,6 +77,8 @@ fieldset.group { margin: 0; }
   font-size: var(--text-5);
   max-width: 48em;
 }
+
+.hero-stats a { text-decoration: none; }
 
 .prose {
   max-width: 48em;
@@ -250,7 +279,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   border-bottom: 1px solid var(--border);
 
   &:last-child { border-bottom: 0; }
-  h3 { font-size: var(--text-6); margin-bottom: var(--space-2); }
+  h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
 }
 
 .index-list li {

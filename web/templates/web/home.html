@@ -12,7 +12,7 @@
       <form class="col-6" action="{% url 'grants' %}" method="get">
         <fieldset class="group">
           <label for="hero-search" class="visually-hidden">Search grants</label>
-          <input id="hero-search" type="search" name="q" data-suggest="{% url 'suggest' %}" placeholder="Try “INSPIRE”, “travel grant”, “DBT”…">
+          <input id="hero-search" type="search" name="q" data-suggest="{% url 'suggest' %}" placeholder="Eg: ICMR, biology, travel">
           <button type="submit">Search</button>
         </fieldset>
       </form>
@@ -27,12 +27,12 @@
       </nav>
     {% endif %}
 
-    <p class="hstack gap-2 text-light mt-6">
-      <a class="unstyled" href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
+    <p class="hero-stats hstack gap-2 text-light mt-6">
+      <a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong> open now</a>
       <span aria-hidden="true">·</span>
-      <a class="unstyled" href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
+      <a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong> opening soon</a>
       <span aria-hidden="true">·</span>
-      <a class="unstyled" href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
+      <a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong> institutions</a>
     </p>
   </div>
 </section>
