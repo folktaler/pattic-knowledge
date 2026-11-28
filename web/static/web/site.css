@@ -132,7 +132,6 @@ fieldset.group { margin: 0; }
   search {
     flex: 1;
     max-width: 380px;
-    margin-inline-start: auto;
   }
 }
 
@@ -140,9 +139,11 @@ fieldset.group { margin: 0; }
   font-weight: var(--font-semibold);
   font-size: var(--text-6);
   white-space: nowrap;
+
+  img { display: block; }
 }
 
-.theme-switch { color: var(--muted-foreground); }
+.theme-switch { color: var(--muted-foreground); margin-inline-start: auto; }
 [data-theme-switch] svg { display: none; }
 :root:not([data-theme]) [data-theme-switch] .icon-auto,
 :root[data-theme=light] [data-theme-switch] .icon-light,

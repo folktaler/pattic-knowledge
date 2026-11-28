@@ -19,15 +19,11 @@
 
   <header class="site-header">
     <div class="container hstack">
-      <a class="brand unstyled" href="{% url 'home' %}">{{ settings.catalog.PipelineSettings.site_name }}</a>
+      <a class="brand unstyled" href="{% url 'home' %}"><img src="{% static 'web/logo.svg' %}" alt="{{ settings.catalog.PipelineSettings.site_name }}"></a>
 
-      <nav aria-label="Main">
-        <ul class="unstyled hstack gap-6">
-          {% for item in settings.catalog.PipelineSettings.navigation %}
-          <li><a href="{{ item.value.url }}"{% if request.path|startswith:item.value.url %} aria-current="page"{% endif %}>{{ item.value.label }}</a></li>
-          {% endfor %}
-        </ul>
-      </nav>
+      <button type="button" class="theme-switch ghost small" data-theme-switch data-tooltip-placement="bottom" aria-label="Switch theme" title="Switch theme">
+        {% include 'web/includes/theme-icons.html' %}
+      </button>
 
       <search>
         <form action="{% url 'grants' %}" method="get">
@@ -39,9 +35,13 @@
         </form>
       </search>
 
-      <button type="button" class="theme-switch ghost small" data-theme-switch aria-label="Switch theme" title="Switch theme">
-        {% include 'web/includes/theme-icons.html' %}
-      </button>
+      <nav aria-label="Main">
+        <ul class="unstyled hstack gap-6">
+          {% for item in settings.catalog.PipelineSettings.navigation %}
+          <li><a href="{{ item.value.url }}"{% if request.path|startswith:item.value.url %} aria-current="page"{% endif %}>{{ item.value.label }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
 
       {# Account menu on wide screens; on narrow screens also the theme picker, behind a burger when signed out. #}
       <ot-dropdown class="site-menu"{% if not request.user.is_authenticated %} data-anon{% endif %}>
