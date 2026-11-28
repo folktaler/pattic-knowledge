@@ -378,6 +378,20 @@ SOURCES = {
     'ifa': Source('India Foundation for the Arts (IFA)', 'https://indiaifa.org', fields=('arts',), kind='private_foundation', programmes=(
         Programme('IFA Arts Research', '/programmes/arts-research.html'),
     ), content='#content', attachment_exclude=r'studies_reports'),
+    'impart': Source('Impart (Art & Photography Foundation)', 'https://imp-art.org', fields=('arts', 'history-and-archaeology'), kind='private_foundation', programmes=(
+        Programme('Impart & Nalli Fellowships', '/fellowship-grant/impart-x-nalli-fellowships/'),
+    ), content='.tab-about-the-fellowship, .tab-faqs'),
+    'nif': Source('New India Foundation (NIF)', 'https://www.newindiafoundation.org', fields=(S, H), kind='private_foundation', programmes=(
+        Programme('NIF Book Fellowships', '/nif-fellowships'),
+        Programme('NIF Translation Fellowships', '/nif-translation-fellowship'),
+    )),
+    'ssaf': Source('Sher-Gil Sundaram Arts Foundation (SSAF)', 'https://ssaf.in', fields=('arts', 'history-and-archaeology'), kind='private_foundation', listings=(
+        # The grants page body is empty; each open grant is a menu entry.
+        Listing('/grants/', 'nav a[href*="grant"], .menu a[href*="grant"]', exclude=r'^grants$'),
+    ), content='.wrapper_inner'),
+    'hscsit': Source('Haryana State Council for Science, Innovation and Technology (HSCSIT)', 'https://dst.highereduhry.ac.in', fields=SCIENCE, kind='subnational_govt', listings=(
+        Listing('/', 'a[href*="Docs/"]', include=r'fellowship|research|project', exclude=r'scholarship'),
+    ), content='body'),
 }
 
 

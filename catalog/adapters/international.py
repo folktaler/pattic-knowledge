@@ -201,4 +201,65 @@ SOURCES = {
         Programme('ESF Marjorie Boulton Fellowships', '/en/marjorie-boulton-fellowships/'),
         Programme('ESF Small Grants', '/en/grants/available/'),
     ), content='.entry-content'),
+    'ibsa': Source('IBSA Foundation for Scientific Research', 'https://www.ibsafoundation.org', fields=(M,), kind='private_foundation', country='CH', listings=(
+        Listing('/en/fellowships', 'a[href*="/en/fellowship/call-"]', name='IBSA Foundation Fellowships'),
+    )),
+    'acbs': Source('Association for Contextual Behavioral Science (ACBS)', 'https://contextualscience.org', fields=('psychology-and-cognitive-sciences',), kind='academy', country='US', programmes=(
+        Programme('ACBS Research Development Grant', '/acbs_research_development_grant_scheme'),
+        Programme('ACBS Research Development Grant for LAMIC Researchers', '/acbs_research_development_grant_lamic_researchers'),
+        Programme('ACBS Inclusive Science Grant', '/acbs_inclusive_science_grant'),
+    )),
+    'aiaf': Source('AI Alignment Foundation', 'https://www.aialignmentfoundation.org', fields=('computer-and-information-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('AI Alignment Foundation Fellowship', '/fellowship', ('/fellowship/apply',)),
+    )),
+    'swissai': Source('Swiss AI Initiative', 'https://www.swiss-ai.org', fields=('computer-and-information-sciences',), kind='research_institute', country='CH', programmes=(
+        Programme('Swiss AI Initiative Compute Grants', '/compute-grants'),
+    )),
+    'explorers': Source('The Explorers Club', 'https://www.explorers.org', kind='private_foundation', country='US', listings=(
+        Listing('/grants/', '.grants-listing__item', 'a[href*="/grants/"]', 'h3.title',
+                exclude=r'teacher|rising explorer|young explorers', next_page='a.next[href*="/grants/page/"]', pages=3),
+    ), content='.news-details__main'),
+    'mapfre': Source('Fundación MAPFRE', 'https://www.fundacionmapfre.org', fields=(M, 'economics-and-business'), kind='private_foundation', country='ES', programmes=(
+        Programme('Ignacio H. de Larramendi Research Grants', '/en/awards-aids/ignacio-larramendi-research-grants/'),
+    )),
+    'asco': Source('American Society of Clinical Oncology (ASCO) / Conquer Cancer', 'https://www.asco.org', fields=('clinical-medicine',), kind='academy', country='US', programmes=(
+        Programme('Conquer Cancer International Innovation Grant', '/career-development/grants-awards/funding-opportunities/international-innovation-grant'),
+    ), content='body', rendered=True),
+    'ltff': Source('EA Funds — Long-Term Future Fund', 'https://funds.effectivealtruism.org', kind='private_foundation', country='US', programmes=(
+        Programme('Long-Term Future Fund Grants', '/funds/far-future'),
+    ), content='#__next'),
+    'mq': Source('MQ Mental Health Research', 'https://www.mqmentalhealth.org', fields=('psychology-and-cognitive-sciences', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
+        Programme('MQ Schizophrenia Research Fellowship', '/schizophrenia-research-fellowship/'),
+    )),
+    'simons': Source('Simons Foundation', 'https://www.simonsfoundation.org', fields=('mathematics', 'physical-sciences', 'computer-and-information-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('Simons Foundation Targeted Grants in MPS', '/funding/targeted-grants-in-mps/'),
+    )),
+    'sony': Source('Sony Group Corporation', 'https://www.sony.com', fields=(E, N), kind='corporate', country='JP', programmes=(
+        Programme('Sony Research Award Program', '/en/SonyInfo/research-award-program/'),
+    ), content='#tmpl_main', rendered=True, attachment_exclude=r'sat-score'),
+    'spencer': Source('Spencer Foundation', 'https://www.spencer.org', fields=('education',), kind='private_foundation', country='US', programmes=(
+        Programme('Spencer Vision Grants', '/grant_types/vision-grants'),
+        Programme('Spencer Small Research Grants on Education', '/grant_types/small-research-grant'),
+        Programme('Spencer Large Research Grants on Education', '/grant_types/large-research-grant'),
+    ), content='#main .shadow-sm'),
+    'horowitz': Source('Horowitz Foundation for Social Policy', 'https://www.horowitz-foundation.org', fields=(S,), kind='private_foundation', country='US', programmes=(
+        Programme('Horowitz Foundation Grants', '/grants', ('/apply',)),
+    )),
+    'biocodex': Source('Biocodex Microbiota Foundation', 'https://www.biocodexmicrobiotafoundation.com', fields=('basic-medicine', 'clinical-medicine', 'biological-sciences'), kind='private_foundation', country='FR', programmes=(
+        Programme('Biocodex Microbiota Foundation International Research Grant', '/international-research-grant'),
+        Programme("Biocodex Microbiota & Women's Health International Grant", '/microbiota-womens-health-international-grant'),
+        Programme('Henri Boulard Award', '/henri-boulard-award'),
+    ), content='#block-bmf-content'),
+    'tinybluedot': Source('Tiny Blue Dot Foundation', 'https://www.tinybluedotfoundation.org', fields=('psychology-and-cognitive-sciences', 'philosophy-ethics-and-religion'), kind='private_foundation', country='US', programmes=(
+        Programme('Tiny Blue Dot Foundation Research RFP', '/research/rfp/'),
+    )),
+    'cieif': Source('Climate Intervention Environmental Impact Fund (CIEIF)', 'https://cieif.org', fields=('earth-and-related-environmental-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('CIEIF Environmental Impact Assessment Grants', '/current-grants/', ('/guidelines-for-grant-applicants/',)),
+    )),
+    'hinrich': Source('Hinrich Foundation', 'https://www.hinrichfoundation.com', fields=('economics-and-business', 'political-science'), kind='private_foundation', country='SG', programmes=(
+        Programme('Hinrich Foundation Global Trade Research Grants', '/about/partnerships/research-proposal'),
+    ), content='[builder-model="page"]'),
+    'gdn': Source('Global Development Network (GDN)', 'https://www.gdn.int', fields=(S,), kind='intergovernmental', country='', listings=(
+        Listing('/get-involved/calls', 'a[href^="/call-"]', include=r'research|proposals|ideas'),
+    )),
 }
