@@ -114,6 +114,17 @@ fieldset.group { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
+th[aria-sort] > a {
+  position: relative;
+  white-space: nowrap;
+
+  > span {
+    position: absolute;
+    inset-inline-start: 100%;
+    margin-inline-start: var(--space-1);
+  }
+}
+
 .site-header {
   position: sticky;
   top: 0;

@@ -83,7 +83,12 @@
         <div class="table">
           <table>
             <thead>
-              <tr><th scope="col">Institution</th><th scope="col">Type</th><th scope="col">Country</th><th scope="col" class="num" title="Accepting applications now">Open</th><th scope="col" class="num">All</th></tr>
+              <tr>
+                {% for column in sort_headers %}
+                  <th scope="col"{% if column.key == 'open' %} class="num" title="Accepting applications now"{% endif %}{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}><a class="unstyled" href="{% querystring sort=column.next page=None %}">{{ column.label }}{% if column.direction %}<span aria-hidden="true">{% if column.direction == 'ascending' %}↑{% else %}↓{% endif %}</span>{% endif %}</a></th>
+                {% endfor %}
+                <th scope="col" class="num">All</th>
+              </tr>
             </thead>
             <tbody>
               {% for org in results %}

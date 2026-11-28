@@ -295,7 +295,10 @@ def grant(request, slug):
     })
 
 
-ORG_SORTS = [('open', 'Most open grants'), ('name', 'Name'), ('country', 'Country'), ('type', 'Type')]
+ORG_SORTS = [('open', 'Most open grants'), ('-open', 'Fewest open grants'),
+             ('name', 'Name'), ('-name', 'Name (Z–A)'),
+             ('country', 'Country'), ('-country', 'Country (Z–A)'),
+             ('type', 'Type'), ('-type', 'Type (Z–A)')]
 
 
 def by_label(field, choices):
@@ -310,6 +313,8 @@ def institutions(request):
     country = request.GET.get('country', '').upper()
     sort = request.GET.get('sort', 'open')
     sort = sort if sort in dict(ORG_SORTS) else 'open'
+    sort_key = sort.removeprefix('-')
+    descending = sort.startswith('-')
 
     orgs = Organization.objects.filter(live=True)
     if query:
@@ -335,20 +340,25 @@ def institutions(request):
         open_count=Count('schemes', filter=open_now, distinct=True),
     ).select_related('parent', 'icon')
     by_open = ('-open_count', '-total', 'name')
-    if sort == 'name':
-        results = results.order_by('name')
-    elif sort == 'country':
+    if sort_key == 'name':
+        results = results.order_by('-name' if descending else 'name')
+    elif sort_key == 'country':
         # Bodies without a country (international) go last.
         results = results.order_by(Case(When(Q(country='') | Q(country__isnull=True), then=1), default=0),
-                                   by_label('country', COUNTRIES), *by_open)
-    elif sort == 'type':
-        results = results.order_by(by_label('type', c.OrganizationType.choices), *by_open)
+                                   by_label('country', COUNTRIES).desc() if descending else by_label('country', COUNTRIES).asc(), *by_open)
+    elif sort_key == 'type':
+        label = by_label('type', c.OrganizationType.choices)
+        results = results.order_by(label.desc() if descending else label.asc(), *by_open)
     else:
-        results = results.order_by(*by_open)
+        results = results.order_by('open_count', 'total', 'name') if descending else results.order_by(*by_open)
 
     return render(request, 'web/institutions.html', {
         'results': Paginator(results, 60).get_page(request.GET.get('page')),
         'query': query, 'sort': sort, 'sorts': ORG_SORTS, 'region': region, 'country': country,
+        'sort_headers': [
+            {'key': key, 'label': label, 'next': '-' + key if sort == key else key,
+             'direction': ('descending' if (key == 'open') != descending else 'ascending') if sort_key == key else ''}
+            for key, label in [('name', 'Institution'), ('type', 'Type'), ('country', 'Country'), ('open', 'Open')]],
         'regions': [('', 'Anywhere', region_counts['']), ('india', 'India', region_counts['india']),
                     ('intl', 'International', region_counts['intl'])],
         'types': [{'value': v, 'label': label, 'count': type_counts.get(v, 0)}
