@@ -17,7 +17,7 @@ class CategoryTests(TestCase):
 
     def classify(self, key, chosen, name='Call'):
         with patch('catalog.llm.complete', return_value=({'subjects': [], 'categories': chosen}, {'input_tokens': 1})) as request:
-            result = categories.classify(SETTINGS, ADAPTERS[key](None), name, {}, 'text')
+            result = categories.classify(SETTINGS, ADAPTERS[key](None), name, {})
         return result, request
 
     def test_declared_slugs_exist(self):

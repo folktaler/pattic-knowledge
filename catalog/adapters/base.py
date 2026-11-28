@@ -255,11 +255,15 @@ class Adapter(ABC):
         Categories come from a separate request unless the adapter fixes them."""
         from .. import categories, llm
         data, usage = (None, {}) if cached else llm.extract(
-            settings.llm_provider, settings.llm_secret, settings.model, prompt, schema, context)
+            settings.llm_provider, settings.llm_secret, settings.model, prompt, schema, context, cache=True, force=self.llm_only)
         if call.categories:
             return data, usage, cached
-        summary = cached[0] if cached else data
-        slugs, record, more = categories.classify(settings, self, call.name, summary, context)
+        summary = dict(cached[0]) if cached else data
+        if cached:
+            from ..models import Extraction
+            last = Extraction.objects.filter(scheme__slug=call.slug, status='applied').first()
+            summary['subjects'] = last.raw_output.get('subjects', []) if last else []
+        slugs, record, more = categories.classify(settings, self, call.name, summary)
         usage = {key: usage.get(key, 0) + more.get(key, 0) for key in {*usage, *more}}
         if cached:
             return None, usage, ({**cached[0], 'categories': slugs}, {**cached[1], 'categories': record})
@@ -279,7 +283,8 @@ class Adapter(ABC):
             job.save()
 
         def publish(call, docs, fields, checked, raw_output=None, usage=None):
-            result = pipeline.apply(job.organization, call, docs, fields, checked, settings, version, raw_output, usage)
+            # LLMRequest owns new usage, including attempts that never reach publication.
+            result = pipeline.apply(job.organization, call, docs, fields, checked, settings, version, raw_output)
             if result != 'unchanged':
                 setattr(job, result, getattr(job, result) + 1)
             job.write(f'{call.slug}: {result}')
@@ -292,7 +297,7 @@ class Adapter(ABC):
             job.organization = pipeline.ensure_organization(job.adapter)
             schema = llm.schema()
             prompt = settings.prompt_for(job.adapter)
-            version = llm.prompt_version(settings.model + prompt, schema)
+            version = llm.prompt_version(settings.llm_provider + settings.model + prompt, schema)
             calls = list(self.calls())
             if not calls:
                 if not self.empty_message:
@@ -343,7 +348,7 @@ class Adapter(ABC):
                             extraction = Extraction.objects.create(
                                 scheme=Scheme.objects.filter(slug=call.slug).first(), model=settings.model,
                                 prompt_version=version, doc_kind=c.DocKind.NEW_CALL, output={**fields, **call.facts},
-                                raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE, **usage)
+                                raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE)
                             extraction.documents.set(docs)
                             raise ValueError(f'Evidence needs review (extraction {extraction.pk}); publication withheld.')
                         publish(call, docs, fields, checked, data, usage)

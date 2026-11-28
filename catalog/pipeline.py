@@ -32,6 +32,7 @@ def verify(data, documents):
     # Before c557530 countries used the quoted-field shape. Rechecking those
     # immutable outputs must preserve their lists, not iterate the wrapper keys.
     data = dict(data)
+    data.pop('subjects', None)  # Extraction-only input to categorization.
     for name in ('applicant_countries', 'work_countries'):
         if isinstance(data.get(name), dict):
             data[name] = data[name].get('value') or []
@@ -113,11 +114,14 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None,
     else:
         Scheme.objects.filter(pk=scheme.pk).update(last_verified_at=scheme.last_verified_at)
     # Record new inputs even if the model returned identical fields, so subsequent runs can reuse them.
-    # Every LLM request is recorded, for its token usage.
-    if usage or not last or output != last.output or last.prompt_version != version or set(last.documents.all()) != set(docs):
+    # API attempts and usage are recorded separately in LLMRequest.
+    if (usage or not last or output != last.output or evidence != last.evidence
+            or (raw_output is not None and raw_output != last.raw_output)
+            or last.prompt_version != version or set(last.documents.all()) != set(docs)):
         Extraction.objects.create(
             scheme=scheme, doc_kind=c.DocKind.NEW_CALL, model=settings.model, prompt_version=version,
-            output=output, evidence=evidence, raw_output=raw_output or {}, status=c.ExtractionStatus.APPLIED,
+            output=output, evidence=evidence, raw_output=raw_output if raw_output is not None else (last.raw_output if last else {}),
+            status=c.ExtractionStatus.APPLIED,
             applied_revision=revision or scheme.live_revision, **(usage or {})).documents.set(docs)
     return 'created' if created else 'updated' if changed or review_changed else 'unchanged'
 
@@ -125,6 +129,8 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None,
 def prepare(adapter, call, version):
     """Fetch documents and resolve cached extraction data on the calling thread."""
     scheme = Scheme.objects.filter(slug=call.slug).first()
+    if scheme and (scheme.locked or scheme.has_unpublished_changes or not scheme.live):
+        raise ValueError('Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.')
     last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
     docs, dropped = within_budget(docs)

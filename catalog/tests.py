@@ -99,10 +99,10 @@ class TextCleanupTests(SimpleTestCase):
         with patch('catalog.text.MAX_CONTEXT', 50), self.assertRaises(ValueError):
             within_budget(docs)
 
-    def test_parser_changes_invalidate_extractions(self):
+    def test_parser_changes_do_not_invalidate_identical_extraction_inputs(self):
         old = llm.prompt_version('prompt', {})
         with patch('catalog.text.VERSION', 'next-version'):
-            self.assertNotEqual(old, llm.prompt_version('prompt', {}))
+            self.assertEqual(old, llm.prompt_version('prompt', {}))
 
 
 class PublicationTests(TestCase):
@@ -117,6 +117,15 @@ class PublicationTests(TestCase):
 
     def apply(self, fields=None, docs=None, version='v1'):
         return pipeline.apply(self.org, self.call, docs or [self.doc], fields or self.fields, {}, self.settings, version)
+
+    def test_locked_scheme_is_rejected_before_fetching(self):
+        self.apply()
+        Scheme.objects.update(locked=True)
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        with patch.object(adapter, 'documents') as fetch:
+            with self.assertRaisesMessage(ValueError, 'locked'):
+                pipeline.prepare(adapter, self.call, 'v1')
+        fetch.assert_not_called()
 
     def test_publish_and_idempotency(self):
         self.assertEqual(self.apply(), 'created')
@@ -184,7 +193,7 @@ class PublicationTests(TestCase):
                 **{name: {'value': [] if llm.FIELDS[name].get('type') == 'array' else None, 'quote': ''}
                    for name in llm.QUOTED}}
 
-        def extract(*args):
+        def extract(*args, **kwargs):
             self.assertNotEqual(get_ident(), caller)
             barrier.wait()  # A serial runner cannot get both requests here.
             if 'Broken call' in args[-1]:
@@ -216,13 +225,13 @@ class PublicationTests(TestCase):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 2)
             # LLM-only maintenance bypasses an otherwise reusable extraction.
-            request.side_effect = lambda *args: (deepcopy(data), {})
+            request.side_effect = lambda *args, **kwargs: (deepcopy(data), {})
             adapter.job = Job.objects.create(adapter='anrf', llm_only=True)
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
             self.assertEqual(request.call_count, 3)
             self.settings.adapter_prompts = {'anrf': {'prompt': 'Extra', 'override': False}}
-            request.side_effect = lambda *args: (deepcopy(data), {})
+            request.side_effect = lambda *args, **kwargs: (deepcopy(data), {})
             adapter.job = Job.objects.create(adapter='anrf')
             with patch.object(adapter, 'calls', return_value=[self.call]):
                 self.assertEqual(adapter.run().status, 'success')
@@ -1140,3 +1149,81 @@ class JobLockTests(TransactionTestCase):
             futures = [pool.submit(submit) for _ in range(2)]
             self.assertEqual(futures[0].result(timeout=15), futures[1].result(timeout=15))
         self.assertEqual(Job.objects.count(), 1)
+
+
+class LLMCacheTests(TestCase):
+    def complete(self, **options):
+        return llm.complete('openai', 'secret', 'model', 'prompt', {}, 'source', cache=True, **options)
+
+    def test_result_survives_downstream_failure_and_force_refreshes(self):
+        from .models import LLMRequest
+        with patch('catalog.llm._openai', return_value=({'description': 'Summary'}, {'input_tokens': 20})) as request:
+            data, usage = self.complete()
+            data['description'] = 'Mutated downstream'
+            self.assertEqual(self.complete(), ({'description': 'Summary'}, {}))
+            self.assertEqual(request.call_count, 1)
+            self.complete(force=True)
+            self.assertEqual(request.call_count, 2)
+        self.assertEqual(LLMRequest.objects.count(), 2)
+        self.assertEqual(usage, {'input_tokens': 20})
+
+    def test_changed_inputs_miss_cache(self):
+        with patch('catalog.llm._openai', return_value=({'ok': True}, {})) as request:
+            self.complete()
+            llm.complete('openai', 'secret', 'model', 'prompt', {}, 'changed source', cache=True)
+            llm.complete('openai', 'secret', 'model2', 'prompt', {}, 'source', cache=True)
+            self.assertEqual(request.call_count, 3)
+
+    def test_retry_usage_and_failed_response_are_persisted(self):
+        from .models import LLMRequest
+        import json
+        error = json.JSONDecodeError('Invalid', 'bad', 0)
+        error.usage = {'input_tokens': 10}
+        with patch('catalog.llm._openai', side_effect=[error, ({'ok': True}, {'input_tokens': 20})]):
+            self.assertEqual(self.complete()[1], {'input_tokens': 30})
+        self.assertEqual(list(LLMRequest.objects.order_by('pk').values_list('usage', flat=True)),
+                         [{'input_tokens': 10}, {'input_tokens': 20}])
+        self.assertEqual(LLMRequest.objects.filter(output__isnull=True).count(), 1)
+
+    def test_budget_counts_multibyte_input_and_schema(self):
+        with patch('catalog.llm.MAX_REQUEST_BYTES', 100), patch('catalog.llm._openai') as request:
+            with self.assertRaises(llm.LLMError):
+                llm.complete('openai', '', '', '', {}, 'अ' * 40)
+            with self.assertRaises(llm.LLMError):
+                llm.complete('openai', '', '', '', {'description': 'x' * 100}, '')
+            request.assert_not_called()
+
+    def test_categorization_uses_summaries_and_subjects_only(self):
+        from . import categories
+        from .models import Category
+        Category.objects.create(slug='natural-sciences', name='Natural sciences')
+        adapter = ANRF(None)
+        summary = {'description': 'Summary', 'eligibility_description': 'Researchers',
+                   'subjects': ['Ecology']}
+        settings = PipelineSettings(model='test', llm_secret='unused')
+        with patch('catalog.llm.complete', return_value=({'subjects': [], 'categories': []}, {})) as request:
+            categories.classify(settings, adapter, 'Call title', summary)
+        text = request.call_args.args[5]
+        for phrase in ('Summary', 'Researchers', 'Ecology', 'Call title', adapter.organization['name']):
+            self.assertIn(phrase, text)
+        self.assertNotIn('Source text:', text)
+
+    def test_timeout_is_not_automatically_resent(self):
+        with patch('catalog.llm.pace'), patch('catalog.llm.urllib.request.urlopen', side_effect=TimeoutError) as request:
+            with self.assertRaises(llm.LLMError):
+                llm._post('https://example.org', {}, {})
+        self.assertEqual(request.call_count, 1)
+
+    def test_extraction_is_reused_after_categorization_failure(self):
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        call = Call(name='Call', slug='anrf-cache', documents=[], official_url='https://example.org')
+        settings = PipelineSettings(model='test', llm_secret='unused')
+        with (patch('catalog.llm._openai', return_value=({'description': 'Summary'}, {'input_tokens': 20})) as request,
+              patch('catalog.llm.unpack', side_effect=lambda data: data),
+              patch('catalog.categories.classify', side_effect=[RuntimeError('Unavailable'), ([], {}, {})])):
+            with self.assertRaises(RuntimeError):
+                adapter.extract_call(settings, 'prompt', {}, call, 'source')
+            data, usage, _ = adapter.extract_call(settings, 'prompt', {}, call, 'source')
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(data['description'], 'Summary')
+        self.assertEqual(usage, {})

@@ -94,6 +94,16 @@ class DashboardTests(TestCase):
         self.assertEqual([s['total'] for s in chart['series']], ['3K', '9K', '1.5K'])
         self.assertEqual([t['text'] for t in chart['ticks']], ['0', '2.5K', '5K', '7.5K', '10K'])
 
+    def test_request_usage_includes_failed_attempts_without_publication(self):
+        from .models import LLMRequest
+        LLMRequest.objects.create(fingerprint='failed', output=None,
+                                  usage={'input_tokens': 10, 'output_tokens': 2})
+        LLMRequest.objects.create(fingerprint='success', output={'ok': True},
+                                  usage={'input_tokens': 20, 'output_tokens': 3})
+        chart = token_usage(timezone.localdate())
+        self.assertEqual([s['total'] for s in chart['series']], ['30', '0', '5'])
+        self.assertEqual(chart['columns'][0]['calls'], 2)
+
     def test_home_renders_and_sections_respect_permissions(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('wagtailadmin_home'))

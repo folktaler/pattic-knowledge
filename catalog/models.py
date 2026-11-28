@@ -624,6 +624,17 @@ class FetchedDocument(models.Model):
         return self.url
 
 
+class LLMRequest(models.Model):
+    """Durable results and usage, independent of downstream verification/publication."""
+    fingerprint = models.CharField(max_length=64, db_index=True)
+    output = models.JSONField(null=True)
+    usage = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+
 class Extraction(models.Model):
     """One LLM run over a call page and its linked documents. Immutable once written."""
     documents = models.ManyToManyField(FetchedDocument, related_name='extractions')

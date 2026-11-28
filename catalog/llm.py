@@ -5,6 +5,7 @@ general instructions.
 """
 import hashlib
 import json
+from threading import Lock
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -120,7 +121,10 @@ QUOTED = [name for name in FIELDS if name not in UNQUOTED]
 
 def schema():
     """The output schema. Categories are classified separately (catalog.categories)."""
-    fields = {**FIELDS, 'quotes': rule('Evidence for each fact extracted above.', array({
+    fields = {**FIELDS, 'subjects': rule(
+        'All explicitly stated disciplines, eligible subjects and thrust areas for this call. '
+        'Use short source phrases; omit the institution general remit. Empty if unspecified.',
+        array({'type': 'string'})), 'quotes': rule('Evidence for each fact extracted above.', array({
                   'type': 'object', 'additionalProperties': False, 'required': ['field', 'quote'],
                   'properties': {'field': {'type': 'string', 'enum': QUOTED}, 'quote': {'type': 'string'}}}))}
     return {'type': 'object', 'additionalProperties': False, 'required': list(fields), 'properties': fields}
@@ -146,14 +150,26 @@ def unpack(data):
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, message, usage=None):
+        super().__init__(message)
+        self.usage = usage or {}
+
+
+def response_usage(result, provider):
+    usage = result.get('usage') or {}
+    cached = ((usage.get('input_tokens_details') or {}).get('cached_tokens') or 0) if provider == 'openai' else 0
+    return {
+        'input_tokens': (usage.get('input_tokens') or 0) - cached,
+        'cache_read_tokens': cached if provider == 'openai' else usage.get('cache_read_input_tokens') or 0,
+        'cache_write_tokens': usage.get('cache_creation_input_tokens') or 0,
+        'output_tokens': usage.get('output_tokens') or 0,
+    }
 
 
 def prompt_version(prompt, schema):
-    """Changes with prompts, schemas or evidence checks, so cached extractions are redone."""
+    """Versions applied results; evidence changes replay cached raw LLM responses."""
     from .evidence import VERSION
-    from .text import VERSION as TEXT_VERSION
-    return hashlib.sha256((VERSION + TEXT_VERSION + prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
+    return hashlib.sha256((VERSION + prompt + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:12]
 
 
 def _post(url, body, headers):
@@ -172,7 +188,7 @@ def _post(url, body, headers):
             if (e.code != 429 and e.code < 500) or attempt == 2:
                 raise LLMError(f'HTTP {e.code}: {e.read()[:500].decode(errors="replace")}') from None
         except (urllib.error.URLError, TimeoutError) as e:
-            if attempt == 2:
+            if isinstance(e, TimeoutError) or isinstance(getattr(e, 'reason', None), TimeoutError) or attempt == 2:
                 raise LLMError(str(e)) from None
         cooldown(url, retry_delay(attempt, retry_headers))
 
@@ -183,19 +199,16 @@ def _openai(secret, model, prompt, schema, text):
         'model': model, 'instructions': prompt, 'input': text, 'reasoning': {'effort': 'none'},
         'text': {'format': {'type': 'json_schema', 'name': 'scheme', 'schema': schema, 'strict': True}},
     }, {'Authorization': f'Bearer {secret}'})
+    usage = response_usage(result, 'openai')
     if result.get('status') != 'completed':
-        raise LLMError(f'{result.get("status")}: {result.get("incomplete_details") or result.get("error")}')
+        raise LLMError(f'{result.get("status")}: {result.get("incomplete_details") or result.get("error")}', usage)
     for item in result['output']:
         for part in item['content'] if item['type'] == 'message' else []:
             if part['type'] == 'refusal':
-                raise LLMError(f'Refused: {part["refusal"]}')
+                raise LLMError(f'Refused: {part["refusal"]}', usage)
             if part['type'] == 'output_text':
-                usage = result.get('usage') or {}
-                cached = (usage.get('input_tokens_details') or {}).get('cached_tokens') or 0
-                return json.loads(part['text']), {
-                    'input_tokens': (usage.get('input_tokens') or 0) - cached, 'cache_read_tokens': cached,
-                    'cache_write_tokens': 0, 'output_tokens': usage.get('output_tokens') or 0}
-    raise LLMError('No output text in the response.')
+                return decode(part['text'], usage)
+    raise LLMError('No output text in the response.', usage)
 
 
 def _anthropic(secret, model, prompt, schema, text):
@@ -206,29 +219,67 @@ def _anthropic(secret, model, prompt, schema, text):
         'system': [{'type': 'text', 'text': prompt, 'cache_control': {'type': 'ephemeral'}}], 'messages': [{'role': 'user', 'content': text}],
         'output_config': {'format': {'type': 'json_schema', 'schema': schema}},
     }, {'x-api-key': secret, 'anthropic-version': '2026-10-21'})
+    usage = response_usage(result, 'anthropic')
     if result.get('stop_reason') != 'end_turn':
-        raise LLMError(f'stop_reason {result.get("stop_reason")}: {result.get("stop_details")}')
+        raise LLMError(f'stop_reason {result.get("stop_reason")}: {result.get("stop_details")}', usage)
     for block in result['content']:
         if block['type'] == 'text':
-            usage = result.get('usage') or {}
-            return json.loads(block['text']), {
-                'input_tokens': usage.get('input_tokens') or 0, 'cache_read_tokens': usage.get('cache_read_input_tokens') or 0,
-                'cache_write_tokens': usage.get('cache_creation_input_tokens') or 0, 'output_tokens': usage.get('output_tokens') or 0}
-    raise LLMError('No output text in the response.')
+            return decode(block['text'], usage)
+    raise LLMError('No output text in the response.', usage)
 
 
-def complete(provider, secret, model, prompt, schema, text):
-    """Returns (the schema-conformant dict, usage): input_tokens (uncached), cache_read_tokens, cache_write_tokens, output_tokens."""
-    call = {'openai': _openai, 'anthropic': _anthropic}[provider]
-    for attempt in range(2):
-        try:
-            return call(secret, model, prompt, schema, text)
-        except json.JSONDecodeError as error:
-            if attempt:
-                raise LLMError(f'Malformed structured response after retry: {error}') from error
+# Bound the entire semantic payload, including schema and prompt. UTF-8 bytes are
+# a deliberately conservative token proxy, rather than assuming English chars/token.
+MAX_REQUEST_BYTES = 80_000
+_LOCKS = [Lock() for _ in range(64)]
 
 
-def extract(provider, secret, model, prompt, schema, text):
+def decode(text, usage):
+    try:
+        return json.loads(text), usage
+    except json.JSONDecodeError as error:
+        error.usage = usage
+        raise
+
+
+def complete(provider, secret, model, prompt, schema, text, *, cache=False, force=False):
+    """Cache successful raw responses before any downstream work; retain retry usage."""
+    payload = json.dumps([provider, model, prompt, schema, text], ensure_ascii=False, sort_keys=True)
+    if len(payload.encode()) > MAX_REQUEST_BYTES:
+        raise LLMError(f'LLM request exceeds the {MAX_REQUEST_BYTES:,}-byte input budget.')
+    key = hashlib.sha256(payload.encode()).hexdigest()
+    # Coalesce identical requests from this process's extraction workers.
+    with _LOCKS[int(key[:2], 16) % len(_LOCKS)]:
+        if cache:
+            from .models import LLMRequest
+            if not force:
+                saved = LLMRequest.objects.filter(fingerprint=key, output__isnull=False).first()
+                if saved:
+                    return saved.output, {}
+        call = {'openai': _openai, 'anthropic': _anthropic}[provider]
+        total = {}
+        for attempt in range(2):
+            try:
+                data, usage = call(secret, model, prompt, schema, text)
+            except (json.JSONDecodeError, LLMError) as error:
+                usage = getattr(error, 'usage', {})
+                if cache:
+                    LLMRequest.objects.create(fingerprint=key, output=None, usage=usage)
+                for name, value in usage.items():
+                    total[name] = total.get(name, 0) + value
+                if isinstance(error, LLMError):
+                    raise
+                if attempt:
+                    raise LLMError(f'Malformed structured response after retry: {error}') from error
+            else:
+                if cache:
+                    LLMRequest.objects.create(fingerprint=key, output=data, usage=usage)
+                for name, value in usage.items():
+                    total[name] = total.get(name, 0) + value
+                return data, total
+
+
+def extract(provider, secret, model, prompt, schema, text, **options):
     """Returns (unpacked fields, usage)."""
-    data, usage = complete(provider, secret, model, prompt, schema, text)
+    data, usage = complete(provider, secret, model, prompt, schema, text, **options)
     return unpack(data), usage

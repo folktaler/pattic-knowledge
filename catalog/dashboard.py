@@ -3,15 +3,15 @@ import math
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from django.db.models import Count, Min, Q, Sum
-from django.db.models.functions import TruncDate
+from django.db.models import Count, IntegerField, Min, Q, Sum
+from django.db.models.functions import Cast, TruncDate
 from django.urls import reverse
 from django.utils import timezone
 from wagtail.admin.ui.components import Component
 
 from . import choices as c
 from .adapters import ADAPTERS
-from .models import Extraction, FetchedDocument, Job, PipelineSettings, Scheme, SourceResource, Suggestion
+from .models import LLMRequest, Extraction, FetchedDocument, Job, PipelineSettings, Scheme, SourceResource, Suggestion
 
 
 def listing(model, **filters):
@@ -37,6 +37,19 @@ def token_usage(today, days=90):
             .annotate(day=TruncDate('created_at')).values('day')
             .annotate(calls=Count('pk'), input=Sum('input_tokens'), cache_write=Sum('cache_write_tokens'),
                       cache_read=Sum('cache_read_tokens'), output=Sum('output_tokens'))}
+    # Legacy extractions retain their usage; new requests are counted at the API
+    # boundary, including failed responses and categorization-only requests.
+    requests = (LLMRequest.objects.filter(created_at__date__gte=start)
+                .exclude(usage={}).annotate(day=TruncDate('created_at')).values('day')
+                .annotate(calls=Count('pk'), **{
+                    name: Sum(Cast(f'usage__{field}_tokens', IntegerField()))
+                    for name, field in [('input', 'input'), ('cache_write', 'cache_write'),
+                                        ('cache_read', 'cache_read'), ('output', 'output')]}))
+    for request in requests:
+        row = rows.setdefault(request['day'], dict.fromkeys(
+            ('calls', 'input', 'cache_write', 'cache_read', 'output'), 0))
+        for name in ('calls', 'input', 'cache_write', 'cache_read', 'output'):
+            row[name] = (row[name] or 0) + (request[name] or 0)
     if not rows:
         return None
     # Cache writes are fresh input that is also cached, so they stack with uncached input.

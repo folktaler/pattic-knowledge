@@ -69,7 +69,7 @@ Decide from what the call funds or who may apply: its stated subjects, thrust ar
   - Every category a stated subject needs and nothing more; never neighbouring fields.
   - Empty when the call states no subject or is open to every subject in the funder's remit.'''
 
-VERSION = hashlib.sha256((PROMPT + json.dumps(NOTES, sort_keys=True)).encode()).hexdigest()[:12]
+VERSION = hashlib.sha256(('summary-only-v1' + PROMPT + json.dumps(NOTES, sort_keys=True)).encode()).hexdigest()[:12]
 COLLAPSE = 4  # This many subfields of one broad field means the broad field.
 
 
@@ -84,7 +84,7 @@ def signature(adapter, name, model):
     return f'{VERSION}:{model}:{",".join(adapter.fields_for(name))}'
 
 
-def classify(settings, adapter, name, summary, context):
+def classify(settings, adapter, name, summary):
     """(categories, evidence record, usage). summary: the extracted excerpt, description and eligibility."""
     cats = {cat.slug: cat for cat in Category.objects.select_related('parent')}
     declared = [slug for slug in adapter.fields_for(name) if slug in cats]
@@ -108,11 +108,11 @@ def classify(settings, adapter, name, summary, context):
     text = '\n\n'.join(filter(None, [
         f'Funder: {adapter.organization["name"]}\nFunder remit: {remit}\nCall: {name}', f'Categories:\n{tree}',
         'Call summary:\n' + '\n\n'.join(filter(None, (summary.get(k) for k in ('excerpt', 'description', 'eligibility_description')))),
-        f'Source text:\n{context[:60_000]}']))
+        'Stated subjects:\n' + '; '.join(summary.get('subjects') or [])]))
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['subjects', 'categories'], 'properties': {
         'subjects': {'type': 'array', 'items': {'type': 'string'}},
         'categories': {'type': 'array', 'items': {'type': 'string', 'enum': sorted(allowed)}}}}
-    data, usage = llm.complete(settings.llm_provider, settings.llm_secret, settings.model, PROMPT, schema, text)
+    data, usage = llm.complete(settings.llm_provider, settings.llm_secret, settings.model, PROMPT, schema, text, cache=True, force=adapter.llm_only)
     chosen = [slug for slug in dict.fromkeys(data['categories']) if slug in allowed]
     tops = {slug for slug in chosen if slug in broad} | {
         top for top in broad & allowed if sum(parent[slug] == top for slug in chosen) >= COLLAPSE}

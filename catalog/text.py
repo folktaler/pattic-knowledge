@@ -11,8 +11,8 @@ from bs4 import BeautifulSoup
 from markdownify import markdownify
 
 VERSION = 'text-4'
-# Characters sent to the LLM per call (~75K tokens): under Haiku's 100K-token price tier, with room for the prompt.
-MAX_CONTEXT = 240_000
+# Source characters per call; llm.complete also bounds the full UTF-8 request.
+MAX_CONTEXT = 60_000
 
 SKIP = ('script', 'style', 'noscript', 'template', 'svg', 'title', 'meta', 'link', 'nav', 'header', 'footer', 'input', 'button', 'select')
 
@@ -105,13 +105,17 @@ def document_context(documents):
 
 
 def within_budget(documents):
-    """(kept, dropped): the call page, then the smallest attachments that fit MAX_CONTEXT, in their original order."""
+    """(kept, dropped): the call page, then guidelines before other attachments that fit MAX_CONTEXT, in their original order."""
     if not documents:
         return documents, []
     if len(documents[0].text) > MAX_CONTEXT:
         raise ValueError(f'Call page has {len(documents[0].text):,} chars, over the {MAX_CONTEXT:,} LLM input budget.')
     kept, size, seen = {0}, len(documents[0].text), {documents[0].text}
-    for i, doc in sorted(enumerate(documents[1:], 1), key=lambda item: len(item[1].text)):
+    def priority(item):
+        doc = item[1]
+        guidelines = re.search(r'guideline|eligibility|call.for.proposal|funding.opportunity', doc.url, re.I)
+        return (not bool(guidelines), len(doc.text))
+    for i, doc in sorted(enumerate(documents[1:], 1), key=priority):
         if doc.text in seen or size + len(doc.text) <= MAX_CONTEXT:
             size += 0 if doc.text in seen else len(doc.text)
             seen.add(doc.text)

@@ -8,7 +8,6 @@ from catalog import categories, choices as c
 from catalog.adapters import ADAPTERS
 from catalog.jobs import RUN_LOCK
 from catalog.models import Category, PipelineSettings, Scheme
-from catalog.text import document_context
 
 
 class Command(BaseCommand):
@@ -48,10 +47,9 @@ class Command(BaseCommand):
             adapter, scheme, last = item
             if fixed := categories.fixed(adapter, scheme.name):
                 return fixed, None
-            docs = list(last.documents.all())
-            context = f'Funder: {adapter.organization["name"]}\nCall: {scheme.name}\n\n{document_context(docs)}'
             summary = {name: getattr(scheme, name) for name in ('excerpt', 'description', 'eligibility_description')}
-            return categories.classify(settings, adapter, scheme.name, summary, context)[:2]
+            summary['subjects'] = last.raw_output.get('subjects', [])
+            return categories.classify(settings, adapter, scheme.name, summary)[:2]
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {pool.submit(classify, item): item for item in work}
