@@ -36,6 +36,7 @@ class TextCleanupTests(SimpleTestCase):
             ('Call for Investigator-Initiated Research Proposals for First in World Challenge Grants (2026) Last Date: '
              'November 30, 2026, 17:30 hrs', 'Call for Investigator-Initiated Research Proposals for First in World Challenge Grants (2026)'),
             ('EXTENSION OF LAST DATE FOR CALL FOR RESEARCH PROPOSALS FOR THE YEAR 2026-27', 'CALL FOR RESEARCH PROPOSALS FOR THE YEAR 2026-27'),
+            ('Notification: Post-Doctoral Fellowship (PDF) 2026-27', 'Post-Doctoral Fellowship (PDF) 2026-27'),
             # Rules that would leave too little are skipped; plain names are untouched.
             ('BIRAC invites Proposals in the area of GUAR-GUM...', 'BIRAC invites Proposals in the area of GUAR-GUM'),
             ('Mental Health Award: Transforming early intervention for anxiety, depression and psychosis in young people',

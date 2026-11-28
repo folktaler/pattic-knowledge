@@ -31,6 +31,7 @@ def _round(match):
 # Listings headline announcements; keep the call's name. Each rule only removes text.
 TITLE_RULES = [(re.compile(pattern, re.I), replacement) for pattern, replacement in [
     (r'\s*(?:\.{2,}|…)\s*$', ''),  # Truncated by the listing.
+    (r'^notification\s*[:–—-]\s*', ''),
     (r'^extension\s+of\s+(?:the\s+)?last\s+date\s+(?:for\s+)?(?:submission\s+of\s+applications\s+(?:under|for)\s+)?', ''),
     (r'^(?:\S+\s+){1,12}?(?:announces?|invites?)\s+(?:the\s+launch\s+of\s+|(?:applications|proposals?|nominations)\s+'
      r'(?:for|under|in\s+the\s+area\s+of)\s+)?', ''),
