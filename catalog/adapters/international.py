@@ -148,4 +148,57 @@ SOURCES = {
     'heliconia': Source('Heliconia Society International (HSI)', 'https://www.heliconia.org', kind='academy', country='US', programmes=(
         Programme('HSI Research Grants for Zingiberales', '/research'),
     ), content='main'),
+    'nticva': Source('Nehru Trust for the Indian Collections at the Victoria and Albert Museum', 'https://nticva.org', kind='private_foundation', country='GB', programmes=(
+        Programme('NTICVA Small Study and Research Grant (India)', '/small-study-and-research-grant-india/'),
+        Programme('NTICVA UK Travel Awards', '/uk-travel-awards/'),
+        Programme('NTICVA UK Visiting Fellowship', '/uk-visiting-fellowship/'),
+    ), content='.page-content'),
+    'wennergren': Source('Wenner-Gren Foundation', 'https://wennergren.org', kind='private_foundation', country='US', programmes=(
+        Programme('Wenner-Gren Dissertation Fieldwork Grant', '/program/dissertation-fieldwork-grant/'),
+        Programme('Wenner-Gren Post-PhD Research Grant', '/program/post-phd-research-grant/'),
+        Programme('Wenner-Gren Hunt Postdoctoral Fellowship', '/program/hunt-fellowship/'),
+        Programme('Wenner-Gren Engaged Research Grant', '/program/engaged-research-grant/'),
+        Programme('Wenner-Gren Global Initiatives Grant', '/program/global-initiatives-grant/'),
+        Programme('Wenner-Gren Fejos Postdoctoral Fellowship in Ethnographic Film', '/program/fejos-fellowship/'),
+        Programme('Wadsworth International Fellowship', '/program/wadsworth-international-fellowships/'),
+        Programme('Wenner-Gren Conference and Workshop Grant', '/program/conference-and-workshop-grant/'),
+    ), content='main'),
+    'gerdahenkel': Source('Gerda Henkel Foundation', 'https://www.gerda-henkel-stiftung.de', kind='private_foundation', country='DE', programmes=(
+        Programme('Gerda Henkel Research Scholarships', '/en/researchscholarships'),
+        Programme('Gerda Henkel PhD Scholarships', '/en/phd-scholarships'),
+        Programme('Gerda Henkel Research Projects', '/en/grants_projects'),
+        Programme('Gerda Henkel Special Programme Democracy', '/en/special_programme_democracy'),
+    ), content='main', attachment_exclude=r'logo|habilitation|druckkosten'),
+    'hfg': Source('Harry Frank Guggenheim Foundation (HFG)', 'https://www.hfg.org', kind='private_foundation', country='US', programmes=(
+        Programme('HFG Distinguished Scholar Awards', '/distinguished-scholars/'),
+        Programme('HFG Emerging Scholar Awards', '/emerging-scholars/'),
+    ), content='.entry-content', attachment_exclude=r'Testing-PDF'),
+    'eui': Source('European University Institute (EUI)', 'https://www.eui.eu', kind='intergovernmental', country='', programmes=(
+        Programme('EUI Fernand Braudel Senior Fellowships', '/apply?id=fernand-braudel-senior-fellowships',
+                  ('/apply?id=fernand-braudel-senior-fellowships&subpage=informationForApplicants',
+                   '/apply?id=fernand-braudel-senior-fellowships&subpage=selectionCriteriaAndEligibility')),
+        Programme('EUI Jean Monnet Fellowships', '/apply?id=jean-monnet-fellowships',
+                  ('/apply?id=jean-monnet-fellowships&subpage=informationForApplicants',
+                   '/apply?id=jean-monnet-fellowships&subpage=selectionCriteriaAndEligibility')),
+        Programme('EUI Max Weber Fellowships', '/apply?id=max-weber-fellowships',
+                  ('/apply?id=max-weber-fellowships&subpage=informationForApplicants',
+                   '/apply?id=max-weber-fellowships&subpage=selectionCriteriaAndEligibility')),
+    ), content='main'),
+    'aparc': Source('Walter H. Shorenstein Asia-Pacific Research Center (APARC), Stanford University', 'https://aparc.fsi.stanford.edu', kind='university', country='US', programmes=(
+        Programme('Lee Kong Chian NUS-Stanford Fellowship on Contemporary Southeast Asia',
+                  '/education/fellowship-and-training-opportunities/nus-stanford-fellowship-southeast-asia'),
+    ), content='main'),
+    'hcas': Source('Helsinki Collegium for Advanced Studies (HCAS)', 'https://www.helsinki.fi', kind='university', country='FI', programmes=(
+        Programme('Helsinki Collegium for Advanced Studies Fellowships', '/en/helsinki-collegium-advanced-studies/fellowships/fellowship-programs'),
+    ), content='[role=main]'),
+    'hosei': Source('Hosei University', 'https://www.global.hosei.ac.jp', kind='university', country='JP', programmes=(
+        Programme('Hosei International Fund (HIF) International Scholars Fellowship', '/en/researchers/hif/'),
+    ), content='main', attachment_exclude=r'WORD|Check.Sheet'),
+    'ijurr': Source('IJURR Foundation', 'https://www.ijurr.org', kind='private_foundation', country='GB', programmes=(
+        Programme('IJURR Foundation Writing-up Grants', '/ijurr-foundation/grants/'),
+    ), content='.entry-content'),
+    'esf': Source('Esperantic Studies Foundation (ESF)', 'https://www.esperantic.org', kind='private_foundation', country='US', programmes=(
+        Programme('ESF Marjorie Boulton Fellowships', '/en/marjorie-boulton-fellowships/'),
+        Programme('ESF Small Grants', '/en/grants/available/'),
+    ), content='.entry-content'),
 }

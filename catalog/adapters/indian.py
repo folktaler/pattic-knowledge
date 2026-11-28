@@ -327,7 +327,48 @@ SOURCES = {
     'inlaks': Source('Inlaks Shivdasani Foundation', 'https://inlaksfoundation.org', kind='private_foundation', programmes=(
         Programme('Inlaks-Ravi Sankaran Small Grant for Field Biology, Ecology and Conservation',
                   '/opportunities/grants/the-inlaks-ravi-sankaran-small-grant-for-conservation-the-environment/'),
+        Programme('Inlaks Research and Travel Grant', '/opportunities/grants/inlaks-research-and-travel-grant/'),
+        Programme("Inlaks-King's India Institute Studentship", '/opportunities/grants/inlaks-kings-india-institute-studentship/'),
+        Programme('Inlaks Scholarship', '/opportunities/scholarship/'),
+        Programme('Inlaks-Max Medical Fellowship', '/opportunities/fellowships/inlaks-max-medical-fellowship/'),
     ), content='main'),
+    'icssr': Source('Indian Council of Social Science Research (ICSSR)', 'https://www.icssr.org', programmes=(
+        Programme('ICSSR National Fellowship', '/national-fellowship'),
+        Programme('ICSSR Senior Fellowship', '/senior-fellowship'),
+        Programme('ICSSR Post-Doctoral Fellowship', '/post-doctoral-fellowship'),
+        Programme('ICSSR Doctoral Fellowship', '/doctoral-fellowship'),
+        Programme('ICSSR Research Projects (Major and Minor)', '/research-projects-major-and-minor'),
+    ), content='.node__content'),
+    'ichr': Source('Indian Council of Historical Research (ICHR)', 'https://ichr.ac.in', listings=(
+        # Current fellowship rounds are announced as notification PDFs on the homepage.
+        Listing('/', 'a[href*="/upload-pdf/"]', include=r'^Notification', exclude=r'Extension'),
+    ), programmes=(
+        Programme('ICHR Junior Research Fellowship', '/junior-research-fellowship.php'),
+        Programme('ICHR National Fellowship', '/national-fellowship.php'),
+        Programme('ICHR Research Project Grant', '/research-project-grant.php'),
+        Programme('ICHR Seminar, Workshop and Conference Grant', '/seminarworkshopconference-grant.php'),
+        Programme('ICHR Foreign Travel Grant', '/foreign-travel-fellowship.php'),
+        Programme('ICHR Contingency Study-cum-Travel Grant', '/contingency-study.php'),
+    ), content='[role=main]'),
+    'rbi': Source('Reserve Bank of India (RBI)', 'https://rbi.org.in', programmes=(
+        # One page describes every external research scheme.
+        Programme('RBI Financial Support for Publication of Research Journals', '/Scripts/ExternalResearchSchemes.aspx', key='journals'),
+        Programme('RBI Financial Support for Conferences, Seminars and Workshops', '/Scripts/ExternalResearchSchemes.aspx', key='conferences'),
+        Programme('RBI Scholarship Scheme for Faculty Members from Academic Institutions', '/Scripts/ExternalResearchSchemes.aspx', key='faculty'),
+        Programme('RBI Programme Funding Scheme', '/Scripts/ExternalResearchSchemes.aspx', key='programme-funding'),
+        Programme('RBI Visiting Fellow Scheme', '/Scripts/ExternalResearchSchemes.aspx',
+                  ('/Scripts/BS_PressReleaseDisplay.aspx?prid=43345',), key='visiting-fellow'),
+    ), content='[role=main]'),
+    'jnmf': Source('Jawaharlal Nehru Memorial Fund (JNMF)', 'https://www.jnmf.in', kind='private_foundation', programmes=(
+        Programme('Jawaharlal Nehru Fellowship', '/fabout.html', ('/fapply.html',)),
+        Programme('Jawaharlal Nehru Scholarship for Doctoral Studies', '/sabout.html', ('/saform.html',)),
+    ), content='body'),
+    'sahapedia': Source('Sahapedia', 'https://www.sahapedia.org', kind='private_foundation', programmes=(
+        Programme('Sahapedia-UNESCO Fellowship', '/sahapedia-unesco-fellowship'),
+    ), content='.node__content'),
+    'ifa': Source('India Foundation for the Arts (IFA)', 'https://indiaifa.org', kind='private_foundation', programmes=(
+        Programme('IFA Arts Research', '/programmes/arts-research.html'),
+    ), content='#content', attachment_exclude=r'studies_reports'),
 }
 
 
