@@ -1,4 +1,4 @@
-{% load web %}{# One self-describing deadline line: "Opens …", "Closes …", or the past deadline; "Unknown dates" when there is no deadline to show. #}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
+{% load web %}{% with s=scheme status=scheme.availability %}{% if status == 'upcoming' %}
   <span><span class="text-light">Opens</span> <time datetime="{{ s.starts_at|date:'c' }}">{{ s.starts_at|date:"j M Y" }}</time></span>
 {% elif status == 'closed' %}
   <span class="text-light"><time datetime="{{ s.ends_at|date:'c' }}">{{ s.ends_at|date:"j M Y" }}</time></span>

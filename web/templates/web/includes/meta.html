@@ -1,4 +1,4 @@
-{% load web wagtailimages_tags %}{# Takes optional title, description, image (a Wagtail image) and type (og:type). #}
+{% load web wagtailimages_tags %}
 {% canonical_url as canonical %}{% firstof description 'Research funding open to researchers in India: grants, fellowships, travel grants and awards from Indian and international institutions.' as desc %}
   <meta name="description" content="{{ desc }}">
   <link rel="canonical" href="{{ canonical }}">

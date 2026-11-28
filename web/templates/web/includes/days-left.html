@@ -1,4 +1,4 @@
-{% load web %}{# Status badge for the bottom of a grant row: how long an open call has left, or that it has closed. #}{% with status=scheme.availability %}{% if status == 'closed' %}
+{% load web %}{% with status=scheme.availability %}{% if status == 'closed' %}
   <span><span class="badge" data-variant="secondary">Closed</span></span>
 {% elif status == 'open' and scheme.ends_at %}{% with days=scheme.ends_at|days_until %}
   <span>{% if days == 0 %}<span class="badge" data-variant="danger">Closes today</span>{% elif days <= 7 %}<span class="badge" data-variant="warning">{{ days }} day{{ days|pluralize }} left</span>{% else %}<span class="badge" data-variant="secondary">{{ days }} days left</span>{% endif %}</span>
