@@ -211,6 +211,10 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   h1 { max-width: 32em; text-wrap: balance; }
 }
 
+@media (min-width: 901px) {
+  .stage { padding-block-start: 10vh; }
+}
+
 .institution-head {
   display: flex;
   align-items: flex-start;
