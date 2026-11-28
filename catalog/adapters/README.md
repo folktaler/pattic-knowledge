@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 53 Indian sources in addition to ANRF; `international.py` registers 31
+`indian.py` registers 54 Indian sources in addition to ANRF; `international.py` registers 40
 foreign and multinational institutions open to researchers in India. Settings → System → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes

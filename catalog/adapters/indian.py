@@ -65,6 +65,7 @@ class Source:
     country: str = 'IN'
     content: str = 'main, article, #content, .region-content'
     attachment_hosts: tuple = ()
+    attachment_exclude: str = ''  # Appended to the adapter's own exclusions.
     adapter: type = ListingAdapter
     rendered: bool = False
     empty_message: str = ''
@@ -323,6 +324,10 @@ SOURCES = {
     'ciie': Source('IIMA Ventures (CIIE)', 'https://iimaventures.com', kind='university', listings=(
         Listing('/current-programs', 'a[href*="/programs/"]', include=r'ClimateTech|Aerospace|Defence'),
     ), content='.same_padding_between'),
+    'inlaks': Source('Inlaks Shivdasani Foundation', 'https://inlaksfoundation.org', kind='private_foundation', programmes=(
+        Programme('Inlaks-Ravi Sankaran Small Grant for Field Biology, Ecology and Conservation',
+                  '/opportunities/grants/the-inlaks-ravi-sankaran-small-grant-for-conservation-the-environment/'),
+    ), content='main'),
 }
 
 
@@ -334,4 +339,5 @@ def adapters(sources=SOURCES):
             'organization': {'name': source.name, 'slug': key, 'type': source.kind, 'country': source.country, 'url': source.url},
             'listings': source.listings, 'programmes': source.programmes, 'schemes': source.schemes,
             'content': source.content, 'empty_message': source.empty_message, 'attachment_hosts': source.attachment_hosts, 'rendered': source.rendered,
+            'attachment_exclude': '|'.join(filter(None, (source.adapter.attachment_exclude, source.attachment_exclude))),
         })

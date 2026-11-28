@@ -121,4 +121,31 @@ SOURCES = {
     'tempus': Source('Tempus Public Foundation', 'https://en.tka.hu', kind='national_govt', country='HU', programmes=(
         Programme('Hungarian Bilateral State Scholarships', '/bilateral_state_scholarships'),
     ), content='main'),
+    'iapt': Source('International Association for Plant Taxonomy (IAPT)', 'https://www.iaptglobal.org', kind='academy', country='', programmes=(
+        Programme('IAPT Research Grants', '/research-grant-conditions'),
+    ), content='main'),
+    'bsa': Source('Botanical Society of America (BSA)', 'https://botany.org', kind='academy', country='US', programmes=(
+        Programme('BSA Graduate Student Research Awards', '/home/awards/awards-for-students/bsagraduatestudentresearchawards.html'),
+    ), content='.z-content-page', attachment_exclude=r'Winner_Proposal'),
+    'aos': Source('American Ornithological Society (AOS)', 'https://americanornithology.org', kind='academy', country='US', programmes=(
+        Programme('AOS Student and Postdoctoral Research Grants', '/awards-grants/research-grants/student-research-grants/'),
+    ), content='main'),
+    'sse': Source('Society for the Study of Evolution (SSE)', 'https://www.evolutionsociety.org', kind='academy', country='US', programmes=(
+        Programme('SSE Graduate Research Excellence Grants', '/content/society-awards-and-prizes/graduate-research-excellence-grants.html'),
+    ), content='.z-content-page', attachment_exclude=r'Sample%20Proposals'),
+    'ssb': Source('Society of Systematic Biologists (SSB)', 'https://www.systbio.org', kind='academy', country='US', programmes=(
+        Programme('SSB Graduate Student Research Awards', '/graduate-student-research-awards.html'),
+    ), content='#wsite-content', attachment_exclude=r'/uploads/'),
+    'sicb': Source('Society for Integrative and Comparative Biology (SICB)', 'https://sicb.org', kind='academy', country='US', programmes=(
+        Programme('SICB Grants-in-Aid of Research (GIAR)', '/grants-in-aid-of-research-program-giar/'),
+    ), content='.entry-content'),
+    'scb': Source('Society for Conservation Biology (SCB)', 'https://conbio.org', kind='academy', country='US', programmes=(
+        Programme('SCB Graduate Student Research Fellowship Awards', '/mini-sites/scb-awards/student-awards/'),
+    ), content='#content'),
+    'asn': Source('American Society of Naturalists (ASN)', 'https://www.amnat.org', kind='academy', country='US', programmes=(
+        Programme('ASN Student Research Awards', '/announcements/apply-student-research-award.html'),
+    ), content='#content', attachment_exclude=r'_SRA_annotated'),
+    'heliconia': Source('Heliconia Society International (HSI)', 'https://www.heliconia.org', kind='academy', country='US', programmes=(
+        Programme('HSI Research Grants for Zingiberales', '/research'),
+    ), content='main'),
 }
