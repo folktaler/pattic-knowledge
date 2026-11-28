@@ -13,9 +13,9 @@
     <div class="col-3 vstack justify-between">
       <div class="vstack gap-1">
         {% include 'web/includes/deadline.html' %}
-        {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
+        {% include 'web/includes/days-left.html' %}
       </div>
-      {% include 'web/includes/days-left.html' %}
+      {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
     </div>
   </article>
 </li>

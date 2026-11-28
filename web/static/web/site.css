@@ -279,6 +279,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   border-bottom: 1px solid var(--border);
 
   &:last-child { border-bottom: 0; }
+  > .row { column-gap: var(--space-8); }
   h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
 }
 
@@ -307,6 +308,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 .home-sections {
+  column-gap: var(--space-16);
   padding-block: var(--space-10) var(--space-16);
 
   section + section { margin-top: var(--space-14); }
