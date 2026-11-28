@@ -414,3 +414,9 @@ def requirements(scheme):
 def documentation_markdown(text):
     """Public documentation supports fenced examples alongside the usual safe Markdown."""
     return mark_safe(md.markdown(text or '', extensions=[SafeExtension(), 'sane_lists', 'fenced_code', 'tables']))
+
+
+@register.filter
+def page_range(page):
+    """Page numbers around the current page, with Paginator.ELLIPSIS for elided gaps."""
+    return page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)

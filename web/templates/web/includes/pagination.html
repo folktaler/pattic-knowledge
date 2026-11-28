@@ -1,7 +1,13 @@
-{% if results.has_other_pages %}
-  <nav aria-label="Pagination" class="hstack justify-center gap-4 mt-8 mb-8">
-    {% if results.has_previous %}<a class="button outline" href="{% querystring page=results.previous_page_number %}" rel="prev">← Previous</a>{% endif %}
-    <span>Page {{ results.number }} of {{ results.paginator.num_pages }}</span>
-    {% if results.has_next %}<a class="button outline" href="{% querystring page=results.next_page_number %}" rel="next">Next →</a>{% endif %}
+{% load web %}{% if results.has_other_pages %}
+  <nav aria-label="Pagination" class="hstack justify-center mt-8 mb-8">
+    <menu class="buttons">
+      {% if results.has_previous %}<li><a class="button outline small" href="{% querystring page=results.previous_page_number %}" rel="prev">&larr; Previous</a></li>{% endif %}
+      {% for n in results|page_range %}
+        {% if n == results.number %}<li><a class="button small" href="{% querystring page=n %}" aria-current="page">{{ n }}</a></li>
+        {% elif n == results.paginator.ELLIPSIS %}<li><span aria-hidden="true">{{ n }}</span></li>
+        {% else %}<li><a class="button outline small" href="{% querystring page=n %}">{{ n }}</a></li>{% endif %}
+      {% endfor %}
+      {% if results.has_next %}<li><a class="button outline small" href="{% querystring page=results.next_page_number %}" rel="next">Next &rarr;</a></li>{% endif %}
+    </menu>
   </nav>
 {% endif %}
