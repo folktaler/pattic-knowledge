@@ -14,11 +14,11 @@
   <div class="field-index mb-8">
     {% for field in fields %}
       <section>
-        <h2><a href="{% url 'grants' %}?field={{ field.slug }}">{{ field.name }}</a> <small class="text-light">{{ field.count|intcomma }}</small></h2>
+        <h2><a class="unstyled" href="{% url 'grants' %}?field={{ field.slug }}">{{ field.name }}</a> <small class="text-light">{{ field.count|intcomma }}</small></h2>
         <ul class="unstyled index-list">
           {% for child in field.children %}
             <li class="hstack">
-              {% if child.count %}<a href="{% url 'grants' %}?field={{ child.slug }}">{{ child.name }}</a>{% else %}<span class="text-light">{{ child.name }}</span>{% endif %}
+              {% if child.count %}<a class="unstyled" href="{% url 'grants' %}?field={{ child.slug }}">{{ child.name }}</a>{% else %}<span class="text-light">{{ child.name }}</span>{% endif %}
               <small class="text-light count">{{ child.count|intcomma }}</small>
             </li>
           {% endfor %}

@@ -26,17 +26,17 @@
 
     <details open>
       <summary>Funding</summary>
-      <div class="range">
-        <label data-field>
+      <div class="range mb-2">
+        <label data-field class="mb-2">
           At least
           <input type="number" name="min" min="0" step="any" inputmode="numeric" placeholder="500000" value="{{ min_amount }}">
         </label>
-        <label data-field>
+        <label data-field class="mb-2">
           At most
           <input type="number" name="max" min="0" step="any" inputmode="numeric" placeholder="5000000" value="{{ max_amount }}">
         </label>
       </div>
-      <div class="funding-actions">
+      <div class="funding-actions mt-2">
         <select name="currency" aria-label="Funding currency" data-funding-currency>
           {% for code in currencies %}<option value="{{ code }}"{% if code == currency %} selected{% endif %}>{{ code }}</option>{% endfor %}
         </select>
