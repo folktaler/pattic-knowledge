@@ -9,8 +9,9 @@
       </fieldset>
     </div>
     <input type="hidden" name="sort" value="{% if sort != 'deadline' and sort != 'relevance' %}{{ sort }}{% endif %}">
+    {% for facet in facets %}{% if facet.key == 'india' %}{% for value in facet.selected %}<input type="hidden" name="india" value="{{ value }}">{% endfor %}{% endif %}{% endfor %}
 
-    <details open>
+    <details data-filter-section="status" open>
       <summary>Status</summary>
       <fieldset>
         <legend class="visually-hidden">Status</legend>
@@ -24,7 +25,7 @@
       </fieldset>
     </details>
 
-    <details open>
+    <details data-filter-section="funding" open>
       <summary>Funding</summary>
       <div class="range mb-2">
         <label data-field class="mb-2">
@@ -44,8 +45,8 @@
       </div>
     </details>
 
-    {% for facet in facets %}{% if facet.options %}
-      <details{% if facet.open or facet.selected %} open{% endif %}>
+    {% for facet in facets %}{% if facet.options and facet.key != 'india' %}
+      <details data-filter-section="{{ facet.key }}"{% if facet.open %} open{% endif %}>
         <summary>{{ facet.label }}{% if facet.selected %} <span class="badge">{{ facet.selected|length }}</span>{% endif %}</summary>
         <fieldset>
           <legend class="visually-hidden">{{ facet.label }}</legend>

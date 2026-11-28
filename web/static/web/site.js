@@ -20,6 +20,17 @@ themeSwitches.forEach((el) => el.addEventListener('click', () => {
 
 // Filters apply as soon as a box is ticked. Empty fields stay out of the URL.
 const filterForm = document.querySelector('#filters');
+// Remember each section across grant listings and page reloads.
+filterForm?.querySelectorAll('[data-filter-section]').forEach((section) => {
+  const key = `grant-filter-section:${section.dataset.filterSection}`;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) section.open = saved === 'open';
+  } catch (e) {}
+  section.addEventListener('toggle', () => {
+    try { localStorage.setItem(key, section.open ? 'open' : 'closed'); } catch (e) {}
+  });
+});
 const fundingCurrency = filterForm?.querySelector('[data-funding-currency]');
 if (fundingCurrency) {
   const params = new URLSearchParams(location.search);

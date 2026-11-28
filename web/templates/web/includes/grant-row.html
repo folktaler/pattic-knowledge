@@ -3,8 +3,8 @@
     <div class="col-9">
       <h3 class="title{% if compact %} clamp{% endif %}"><a class="unstyled" href="{% url 'grant' scheme.slug %}">{{ scheme.name }}</a></h3>
       <div class="meta hstack gap-2 mb-2">
-        {% if not hide_institution %}<span>{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}" title="{{ scheme.organization.name }}">{{ scheme.organization.name|short_name }}</a></span>{% endif %}
-        <span>{% if not hide_institution %}<span aria-hidden="true">· </span>{% endif %}{{ scheme.get_grant_type_display }}</span>
+        <span>{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}" title="{{ scheme.organization.name }}">{{ scheme.organization.name|short_name }}</a></span>
+        <span><span aria-hidden="true">· </span>{{ scheme.get_grant_type_display }}</span>
         {% with who=scheme.career_stages|stages %}{% if who %}<span><span aria-hidden="true">· </span>{{ who }}</span>{% endif %}{% endwith %}
         {% for label in scheme.restricted_to|label_list:"RestrictedTo" %}<span class="badge" data-variant="secondary">{{ label }}</span>{% endfor %}
       </div>

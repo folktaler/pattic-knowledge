@@ -32,6 +32,7 @@ GRANT_FILTERS = {
         'type': 'Grant types from get_filters.', 'stage': 'Career stages from get_filters.',
         'field': 'Field slugs; parent fields include children.', 'institution': 'Institution slugs.',
         'institution_type': 'Institution types from get_filters.', 'applicant': 'Applicant types from get_filters.',
+        'country': 'Institution location: india and/or intl (International).',
         'for': 'Exclusive eligibility groups from get_filters.',
         'india': 'applicant and/or work; both must match when both are selected.'}.items()},
     'min': string('Minimum upper award amount in the selected currency; matches equivalent awards in any currency with a known rate.'),

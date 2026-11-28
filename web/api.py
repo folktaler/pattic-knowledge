@@ -184,6 +184,7 @@ def filters(request):
     return {'status': [{'value': v, 'label': label} for v, label in views.STATUSES],
             'type': choices(c.GrantType), 'stage': choices(c.CareerStage), 'applicant': choices(c.ApplicantType),
             'for': choices(c.RestrictedTo), 'institution_type': choices(c.OrganizationType),
+            'country': [{'value': v, 'label': label} for v, label in views.COUNTRY_OPTIONS],
             'india': [{'value': v, 'label': label} for v, label in views.INDIA_OPTIONS],
             'fields': list(Category.objects.order_by('name', 'pk').values('slug', 'name', 'parent__slug')),
             'base_currency': 'INR'}

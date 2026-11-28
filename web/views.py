@@ -30,6 +30,7 @@ SORTS = [
     ('recent', 'Recently added'),
     ('name', 'Name'),
 ]
+COUNTRY_OPTIONS = [('india', 'India'), ('intl', 'International')]
 INDIA_OPTIONS = [('applicant', 'Indian applicants eligible'), ('work', 'Work can be done in India')]
 
 
@@ -87,7 +88,7 @@ class Facet:
         counts = self._count(qs)
         self.options = [{'value': v, 'label': label, 'count': counts.get(v, 0), 'children': children}
                         for v, label, children in self._options
-                        if counts.get(v, 0) or v in self.selected]
+                        if counts.get(v, 0) or v in self.selected or self.key == 'country']
         for opt in self.options:
             opt['children'] = [{'value': v, 'label': label, 'count': counts.get(v, 0)}
                                for v, label in opt['children'] if counts.get(v, 0) or v in self.selected]
@@ -148,15 +149,15 @@ def build_facets(request, organization=None):
     facets = [
         Facet('type', 'Grant type', choice_options(c.GrantType), get('type'),
               lambda v: Q(grant_type__in=v), value_counts('grant_type')),
+        Facet('field', 'Field', fields, get('field'), field_q, field_counts),
+        Facet('country', 'Country', [(v, label, []) for v, label in COUNTRY_OPTIONS], get('country'),
+              lambda v: ((Q(organization__country='IN') if 'india' in v else Q(pk__in=[]))
+                         | (~Q(organization__country='IN') if 'intl' in v else Q(pk__in=[]))),
+              lambda qs: {'india': qs.filter(organization__country='IN').count(),
+                          'intl': qs.exclude(organization__country='IN').count()}),
         Facet('stage', 'Career stage', choice_options(c.CareerStage, exclude=['any']), get('stage'),
               lambda v: Q(career_stages__overlap=[*v, c.CareerStage.ANY]),
               array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)),
-        Facet('field', 'Field', fields, get('field'), field_q, field_counts),
-        Facet('india', 'India', [(v, label, []) for v, label in INDIA_OPTIONS], get('india'),
-              lambda v: (country_rule_q('applicant') if 'applicant' in v else Q())
-              & (country_rule_q('work') if 'work' in v else Q()),
-              lambda qs: {'applicant': qs.filter(country_rule_q('applicant')).count(),
-                          'work': qs.filter(country_rule_q('work')).count()}),
         Facet('applicant', 'Who applies', choice_options(c.ApplicantType), get('applicant'),
               lambda v: Q(applicant_type__in=v), value_counts('applicant_type'), open=False),
         Facet('for', 'Exclusively for', choice_options(c.RestrictedTo), get('for'),
@@ -166,10 +167,18 @@ def build_facets(request, organization=None):
         orgs = Organization.objects.filter(live=True).only('slug', 'name')
         facets += [
             Facet('institution', 'Institution', [(o.slug, o.name, []) for o in orgs], get('institution'),
-                  lambda v: Q(organization__slug__in=v), value_counts('organization__slug'), search=True),
+                  lambda v: Q(organization__slug__in=v), value_counts('organization__slug'), open=False, search=True),
             Facet('institution_type', 'Institution type', choice_options(c.OrganizationType), get('institution_type'),
                   lambda v: Q(organization__type__in=v), value_counts('organization__type'), open=False),
         ]
+    order = ['type', 'field', 'institution', 'country', 'stage', 'applicant', 'for', 'institution_type']
+    facets.sort(key=lambda facet: order.index(facet.key))
+    # Keep existing eligibility URLs and API clients working without showing the old sidebar box.
+    if get('india'):
+        facets.append(Facet('india', 'India', [(v, label, []) for v, label in INDIA_OPTIONS], get('india'),
+                            lambda v: (country_rule_q('applicant') if 'applicant' in v else Q())
+                            & (country_rule_q('work') if 'work' in v else Q()),
+                            lambda qs: {}))
     return facets
 
 
