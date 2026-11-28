@@ -1,6 +1,7 @@
 """Shared source contract and fetching. Adapters only implement discovery and source-specific parsing."""
 import hashlib
 import json
+import re
 import ssl
 import time
 import tempfile
@@ -34,12 +35,14 @@ class Call:
     ends_at: datetime | None = None
     series: str = ''
     dates_from_documents: bool = False
+    categories: list | None = None  # Set from the adapter's remit when it is a single category.
 
     @property
     def facts(self):
         return {name: value.isoformat() if isinstance(value, datetime) else value
                 for name, value in asdict(self).items() if name not in ('documents', 'series', 'dates_from_documents')
-                and not (self.dates_from_documents and name in ('starts_at', 'ends_at') and value is None)}
+                and not (self.dates_from_documents and name in ('starts_at', 'ends_at') and value is None)
+                and not (name == 'categories' and value is None)}
 
 
 class Adapter(ABC):
@@ -49,6 +52,9 @@ class Adapter(ABC):
     rendered = False
     empty_message = ''
     workers = 6
+    # Subject remit (Category slugs) and per-call overrides as ((call name regex, slugs), ...); see catalog.categories.
+    fields = ()
+    field_rules = ()
 
     def __init__(self, job):
         self.job = job
@@ -60,6 +66,9 @@ class Adapter(ABC):
     @property
     def llm_only(self):
         return bool(self.job and self.job.llm_only)
+
+    def fields_for(self, name):
+        return next((fields for pattern, fields in self.field_rules if re.search(pattern, name, re.I)), self.fields)
 
     @abstractmethod
     def calls(self):
@@ -233,10 +242,26 @@ class Adapter(ABC):
         return doc
 
 
+    def extract_call(self, settings, prompt, schema, call, context, cached=None):
+        """(fields, usage, None) from a new extraction, or (None, usage, (fields, evidence)) reclassifying a cached one.
+        Categories come from a separate request unless the adapter fixes them."""
+        from .. import categories, llm
+        data, usage = (None, {}) if cached else llm.extract(
+            settings.llm_provider, settings.llm_secret, settings.model, prompt, schema, context)
+        if call.categories:
+            return data, usage, cached
+        summary = cached[0] if cached else data
+        slugs, record, more = categories.classify(settings, self, call.name, summary, context)
+        usage = {key: usage.get(key, 0) + more.get(key, 0) for key in {*usage, *more}}
+        if cached:
+            return None, usage, ({**cached[0], 'categories': slugs}, {**cached[1], 'categories': record})
+        data.update(categories=slugs, categories_evidence=record)
+        return data, usage, None
+
     def run(self):
         """Shared runner: fetch serially, extract concurrently, publish on the calling thread."""
-        from .. import choices as c, evidence, llm, pipeline
-        from ..models import Category, Extraction, PipelineSettings, Scheme
+        from .. import categories, choices as c, evidence, llm, pipeline
+        from ..models import Extraction, PipelineSettings, Scheme
 
         job, started = self.job, time.monotonic()
 
@@ -257,7 +282,7 @@ class Adapter(ABC):
             if not settings.llm_secret:
                 raise RuntimeError('No LLM API key in Settings → System.')
             job.organization = pipeline.ensure_organization(job.adapter)
-            schema = llm.schema(list(Category.objects.values_list('slug', flat=True)))
+            schema = llm.schema()
             prompt = settings.prompt_for(job.adapter)
             version = llm.prompt_version(settings.model + prompt, schema)
             calls = list(self.calls())
@@ -275,26 +300,35 @@ class Adapter(ABC):
                 pending = {}
                 for call in calls:
                     try:
+                        call.categories = categories.fixed(self, call.name)
                         docs, cached = pipeline.prepare(self, call, version)
+                        context = f'Funder: {job.organization.name}\nCall: {call.name}\n\n{document_context(docs)}'
                         if cached is not None:
-                            job.write(f'{call.slug}: reusing extraction')
-                            publish(call, docs, *cached)
-                            continue
-                        text = document_context(docs)
-                        context = f'Funder: {job.organization.name}\nCall: {call.name}\n\n{text}'
-                        future = pool.submit(llm.extract, settings.llm_provider, settings.llm_secret,
-                                             settings.model, prompt, schema, context)
-                        pending[future] = call, docs, text
+                            fields, checked = cached
+                            if call.categories or (checked.get('categories') or {}).get('version') == \
+                                    categories.signature(self, call.name, settings.model):
+                                job.write(f'{call.slug}: reusing extraction')
+                                publish(call, docs, fields, checked)
+                                continue
+                            job.write(f'{call.slug}: reusing extraction; reclassifying categories')
+                        future = pool.submit(self.extract_call, settings, prompt, schema, call, context, cached)
+                        pending[future] = call, docs
                     except pipeline.WithdrawnCall as error:
                         job.write(f'{call.slug}: skipped withdrawn call: {error}')
                         job.save()
                     except Exception as error:
                         fail(call, error)
                 for future in as_completed(pending):
-                    call, docs, text = pending[future]
+                    call, docs = pending[future]
                     try:
-                        data, usage = future.result()
+                        data, usage, cached = future.result()
+                        if cached:
+                            publish(call, docs, *cached, usage=usage)
+                            continue
+                        record = data.pop('categories_evidence', None)
                         fields, checked, notes = pipeline.verify(data, docs)
+                        if record:
+                            checked['categories'] = record
                         for note in notes:
                             job.write(f'{call.slug}: {note}')
                         if any(checked[name]['status'] == 'rejected' for name in evidence.CRITICAL if name not in call.facts):

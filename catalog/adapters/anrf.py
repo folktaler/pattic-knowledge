@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from django.utils.text import slugify
 
 from .base import Adapter, Call
+from .indian import A, E, H, M, N, S
 
 BASE = 'https://anrfonline.in/ANRF/'
 DATED = BASE + 'resources/app_srv/serb/gl/jssrc/schemeinterval.js'
@@ -38,6 +39,8 @@ PROGRAMMES = {
 
 class ANRF(Adapter):
     base_url = BASE
+    fields = (N, E, M, A, S)
+    field_rules = ((r'convergence', (N, E, M, A, S, H)),)
     organization = {
         'name': 'Anusandhan National Research Foundation (ANRF)',
         'slug': 'anrf',

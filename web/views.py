@@ -114,26 +114,36 @@ def choice_options(enum, exclude=()):
     return [(v, label, []) for v, label in enum.choices if v not in exclude]
 
 
+def field_relations(fields):
+    """slug → the tags that place a scheme in it: a broad field covers its subfields, and a scheme tagged with a
+    broad field funds all of it, so it is in every subfield too."""
+    related = {}
+    for parent, _, children in fields:
+        related[parent] = {parent, *[s for s, _ in children]}
+        for child, _ in children:
+            related[child] = {child, parent}
+    return related
+
+
+def count_fields(qs, related):
+    tagged = {}
+    for pk, slug in qs.filter(categories__isnull=False).values_list('pk', 'categories__slug'):
+        tagged.setdefault(slug, set()).add(pk)
+    return {slug: len(set().union(*(tagged.get(s, set()) for s in tags))) for slug, tags in related.items()}
+
+
 def build_facets(request, organization=None):
     get = request.GET.getlist
     fields = [(cat.slug, cat.name, [(child.slug, child.name) for child in cat.children.all()])
                 for cat in Category.objects.filter(parent=None).prefetch_related('children')]
-    by_slug = {}
-    for parent, _, children in fields:
-        by_slug[parent] = [parent, *[s for s, _ in children]]
+    related = field_relations(fields)
 
     def field_q(slugs):
-        expanded = {s for slug in slugs for s in by_slug.get(slug, [slug])}
+        expanded = {s for slug in slugs for s in related.get(slug, {slug})}
         return Q(pk__in=Scheme.objects.filter(categories__slug__in=expanded).values('pk'))
 
     def field_counts(qs):
-        pairs = qs.filter(categories__isnull=False).values_list('pk', 'categories__slug', 'categories__parent__slug')
-        seen = {}
-        for pk, slug, parent in pairs:
-            seen.setdefault(slug, set()).add(pk)
-            if parent:
-                seen.setdefault(parent, set()).add(pk)
-        return {slug: len(pks) for slug, pks in seen.items()}
+        return count_fields(qs, related)
 
     facets = [
         Facet('type', 'Grant type', choice_options(c.GrantType), get('type'),
@@ -382,13 +392,11 @@ def institution(request, slug):
 
 
 def field_tree(schemes):
-    counts = Counter(schemes.filter(categories__isnull=False).values_list('categories__slug', flat=True))
-    tree = []
-    for cat in Category.objects.filter(parent=None).prefetch_related('children'):
-        children = [{'slug': ch.slug, 'name': ch.name, 'count': counts.get(ch.slug, 0)} for ch in cat.children.all()]
-        total = schemes.filter(Q(categories=cat) | Q(categories__parent=cat)).distinct().count()
-        tree.append({'slug': cat.slug, 'name': cat.name, 'count': total, 'children': children})
-    return tree
+    tops = Category.objects.filter(parent=None).prefetch_related('children')
+    counts = count_fields(schemes, field_relations([(cat.slug, cat.name, [(ch.slug, ch.name) for ch in cat.children.all()]) for cat in tops]))
+    return [{'slug': cat.slug, 'name': cat.name, 'count': counts.get(cat.slug, 0),
+             'children': [{'slug': ch.slug, 'name': ch.name, 'count': counts.get(ch.slug, 0)} for ch in cat.children.all()]}
+            for cat in tops]
 
 
 def fields(request):

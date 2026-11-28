@@ -87,6 +87,23 @@ applied extractions are never replaced by older held outputs. Countries are not
 quote-validated; missing country evidence does not block publication. Extracted
 country restrictions remain available for filtering, including explicit exclusions.
 
+### Subject categories
+
+Each source declares its remit as `fields` (Category slugs), with optional per-call
+`field_rules` (call-name regex → slugs), in `catalog/adapters`. A single-category remit is
+assigned without an LLM request. Otherwise a separate request (`catalog/categories.py`)
+classifies the call within the broad fields of the remit, from the extracted summary and
+source text, with OECD scope notes; a call naming no narrower subject gets the remit. A
+source without `fields` may get any category, and a call open to every subject gets none.
+A broad field means the call funds all of it, so subfield filters include it. Remit or
+prompt changes reclassify cached extractions on the next run without re-extracting. To
+reclassify stored schemes in place, without fetching sources:
+
+```sh
+python manage.py categorize [adapter ...]          # preview
+python manage.py categorize [adapter ...] --apply  # publish changes (protected fields are skipped)
+```
+
 Source requests share per-host pacing across adapters in a worker, including explicit
 browser navigations and the India Alliance API. Source and LLM retries honor
 `Retry-After` (seconds or HTTP date), use backoff with jitter, and share host cooldowns

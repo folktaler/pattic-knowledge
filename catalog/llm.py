@@ -118,11 +118,9 @@ UNQUOTED = [*TEXT_FIELDS, 'grant_type', 'categories', 'applicant_rule', 'applica
 QUOTED = [name for name in FIELDS if name not in UNQUOTED]
 
 
-def schema(categories):
-    """The output schema. categories: slugs of the Category rows the model chooses from."""
-    fields = {**FIELDS, 'categories': rule('Subject fields the call funds; a broad field when it funds all of it.',
-                                           array({'type': 'string', 'enum': categories})),
-              'quotes': rule('Evidence for each fact extracted above.', array({
+def schema():
+    """The output schema. Categories are classified separately (catalog.categories)."""
+    fields = {**FIELDS, 'quotes': rule('Evidence for each fact extracted above.', array({
                   'type': 'object', 'additionalProperties': False, 'required': ['field', 'quote'],
                   'properties': {'field': {'type': 'string', 'enum': QUOTED}, 'quote': {'type': 'string'}}}))}
     return {'type': 'object', 'additionalProperties': False, 'required': list(fields), 'properties': fields}
@@ -219,13 +217,18 @@ def _anthropic(secret, model, prompt, schema, text):
     raise LLMError('No output text in the response.')
 
 
-def extract(provider, secret, model, prompt, schema, text):
-    """Returns (unpacked fields, usage): input_tokens (uncached), cache_read_tokens, cache_write_tokens, output_tokens."""
+def complete(provider, secret, model, prompt, schema, text):
+    """Returns (the schema-conformant dict, usage): input_tokens (uncached), cache_read_tokens, cache_write_tokens, output_tokens."""
     call = {'openai': _openai, 'anthropic': _anthropic}[provider]
     for attempt in range(2):
         try:
-            data, usage = call(secret, model, prompt, schema, text)
-            return unpack(data), usage
+            return call(secret, model, prompt, schema, text)
         except json.JSONDecodeError as error:
             if attempt:
                 raise LLMError(f'Malformed structured response after retry: {error}') from error
+
+
+def extract(provider, secret, model, prompt, schema, text):
+    """Returns (unpacked fields, usage)."""
+    data, usage = complete(provider, secret, model, prompt, schema, text)
+    return unpack(data), usage

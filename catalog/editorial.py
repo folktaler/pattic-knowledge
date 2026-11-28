@@ -26,7 +26,7 @@ def value(scheme, name):
 
 def proposed_value(scheme, name, proposed):
     if name == 'categories':
-        return sorted(proposed)
+        return sorted(set(proposed))
     field = scheme._meta.get_field(name)
     if proposed is None and not field.null:
         proposed = ''
