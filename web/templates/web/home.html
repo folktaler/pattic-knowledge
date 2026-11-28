@@ -8,7 +8,7 @@
   <div class="container">
     <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
     <p class="lede text-light">{{ settings.catalog.PipelineSettings.hero_description }}</p>
-    <search class="row mt-8 mb-8">
+    <search class="row mt-8 mb-2">
       <form class="col-6" action="{% url 'grants' %}" method="get">
         <fieldset class="group">
           <label for="hero-search" class="visually-hidden">Search grants</label>
@@ -17,6 +17,7 @@
         </fieldset>
       </form>
     </search>
+    <small class="text-light">or point your agent to <button type="button" class="small outline" data-copy-api title="Copy prompt for your agent">{{ request.scheme }}://{{ request.get_host }}/api-mcp</button></small>
 
     <div class="hstack justify-between mt-6">
       <p class="hero-stats hstack gap-2 text-light">

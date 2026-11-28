@@ -1,5 +1,15 @@
 import { autocomp } from './vendor/autocomp.js';
 
+const copyApi = document.querySelector('[data-copy-api]');
+copyApi?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(`Quickly skim this API/MCP so that we can explore research grants: ${copyApi.textContent.trim()}`);
+    ot.toast('Prompt copied.', '', {variant: 'success', placement: 'top-center'});
+  } catch {
+    ot.toast('Could not copy the prompt. Please try again.', '', {variant: 'error', placement: 'top-center'});
+  }
+});
+
 // Theme: auto → light → dark → auto. No stored value follows the system.
 const themes = ['auto', 'light', 'dark'];
 const root = document.documentElement;
