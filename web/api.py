@@ -125,9 +125,9 @@ def grants(request):
     query = request.GET.get('q', '').strip()
     if query:
         rows = search.search(rows, query[:300])
-    statuses = request.GET.getlist('status') or ['open']
+    statuses = request.GET.getlist('status') or ['active']
     if any(s not in dict(views.STATUSES) for s in statuses):
-        raise ValueError('Unknown status; use open, upcoming, closed or all')
+        raise ValueError('Unknown status; use active, open, upcoming, closed or all')
     rows = rows.filter(views.status_q(*statuses))
     for facet in views.build_facets(request):
         rows = facet.filter(rows)

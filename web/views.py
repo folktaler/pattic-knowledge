@@ -18,6 +18,7 @@ from . import feeds, search, seo
 PER_PAGE = 30
 
 STATUSES = [
+    ('active', 'Active'),
     ('open', 'Open'),
     ('upcoming', 'Opening soon'),
     ('closed', 'Closed'),
@@ -33,7 +34,7 @@ INDIA_OPTIONS = [('applicant', 'Indian applicants eligible'), ('work', 'Work can
 
 
 def status_q(*statuses, prefix=''):
-    """Schemes in any of the given statuses (open, upcoming, closed); 'all' or none matches everything."""
+    """Schemes in any of the given statuses; active means open or upcoming; 'all' or none matches everything."""
     now = timezone.now()
     p = prefix
     started = Q(**{f'{p}starts_at__isnull': True}) | Q(**{f'{p}starts_at__lte': now})
@@ -43,6 +44,7 @@ def status_q(*statuses, prefix=''):
         'upcoming': Q(**{f'{p}starts_at__gt': now}),
         'closed': Q(**{f'{p}ends_at__lt': now}),
     }
+    by_status['active'] = by_status['open'] | by_status['upcoming']
     if not statuses or 'all' in statuses:
         return Q()
     q = Q()
@@ -52,8 +54,8 @@ def status_q(*statuses, prefix=''):
 
 
 def parse_statuses(request):
-    """?status=open&status=upcoming…; the UI sends one, the API may send several. Defaults to open."""
-    return [s for s in request.GET.getlist('status') if s in dict(STATUSES)] or ['open']
+    """?status=open&status=upcoming…; the UI sends one, the API may send several. Defaults to active."""
+    return [s for s in request.GET.getlist('status') if s in dict(STATUSES)] or ['active']
 
 
 def country_rule_q(prefix, code='IN'):
@@ -164,6 +166,10 @@ def build_facets(request, organization=None):
 def scheme_list(request, organization=None, template='web/grants.html', extra=None):
     query = request.GET.get('q', '').strip()
     statuses = parse_statuses(request)
+    selected = set(statuses)
+    if 'active' in selected or {'open', 'upcoming'} <= selected:
+        selected = (selected - {'open', 'upcoming'}) | {'active'}
+    selected_status = 'all' if 'all' in selected else next(iter(selected)) if len(selected) == 1 else ''
     min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
     rates = current_rates()
@@ -225,12 +231,12 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
     return render(request, template, {
         'results': page, 'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
-        'status': statuses[0] if len(statuses) == 1 else '',
+        'status': selected_status,
         'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
         'currency': currency,
         'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
-        'filtered': any(f.selected for f in facets) or query or statuses != ['open'] or min_amount or max_amount,
+        'filtered': any(f.selected for f in facets) or query or selected_status != 'active' or min_amount or max_amount,
         'feed_url': feeds.feed_url(request),
         **(extra or {}),
     })

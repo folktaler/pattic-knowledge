@@ -202,6 +202,8 @@ Run the regression suite with `docker compose exec web python manage.py test cat
 
 `/api/` links to read-only grant and institution search/detail endpoints and `/api/filters/`.
 Only published records are exposed. `/mcp/` provides five read-only tools over stateless Streamable HTTP.
+`status=active` (open or upcoming) is the default for public listings, the API and MCP.
+Repeated filters such as `status=open&status=upcoming` remain supported; `status=all` includes closed calls.
 Public usage, query parameters and examples are documented in the editable Wagtail page at `/api-mcp/`.
 
 The Markdown documentation is edited in Wagtail Pages. Its `InformationPage` table was provisioned

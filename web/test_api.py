@@ -59,6 +59,60 @@ class PublicAPITests(TestCase):
         return self.client.post('/mcp/', json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method,
                                                    'params': params or {}}), content_type='application/json', **headers)
 
+    def test_active_status_defaults_and_aliases(self):
+        now = timezone.now()
+        Scheme.objects.create(name='Upcoming award', slug='upcoming', organization=self.org,
+                              starts_at=now + timedelta(days=2), ends_at=now + timedelta(days=20))
+        Scheme.objects.create(name='Closed award', slug='closed', organization=self.org,
+                              ends_at=now - timedelta(days=2))
+        expected = {'fellowship', 'upcoming'}
+        for statuses in [None, ['active'], ['open', 'upcoming'], ['upcoming', 'open'],
+                         ['active', 'open', 'upcoming']]:
+            params = {'status': statuses} if statuses else {}
+            with self.subTest(statuses=statuses):
+                for path in ['/grants/', '/institutions/council/']:
+                    response = self.client.get(path, params)
+                    self.assertEqual({s.slug for s in response.context['results']}, expected)
+                    self.assertEqual(response.context['status'], 'active')
+                    self.assertFalse(response.context['filtered'])
+                    self.assertEqual(response.context['statuses'][0], ('active', 'Active', 2))
+                    self.assertContains(response, 'name="status" value="active" checked')
+                data = self.client.get('/api/grants/', params).json()
+                self.assertEqual({s['slug'] for s in data['results']}, expected)
+                self.assertEqual({s['status'] for s in data['results']}, {'open', 'upcoming'})
+                result = self.rpc('tools/call', {'name': 'search_grants', 'arguments': params}).json()['result']
+                self.assertFalse(result['isError'])
+                self.assertEqual(result['structuredContent'], data)
+        for status, expected in [('open', {'fellowship'}), ('upcoming', {'upcoming'}),
+                                 ('closed', {'closed'}), ('all', {'fellowship', 'upcoming', 'closed'})]:
+            with self.subTest(status=status):
+                response = self.client.get('/grants/', {'status': status})
+                self.assertEqual({s.slug for s in response.context['results']}, expected)
+                self.assertEqual(response.context['status'], status)
+                self.assertTrue(response.context['filtered'])
+        filters = self.client.get('/api/filters/').json()
+        self.assertEqual(filters['status'][0], {'value': 'active', 'label': 'Active'})
+
+    def test_active_status_counts_follow_filters_and_feeds(self):
+        now = timezone.now()
+        Scheme.objects.create(name='Research award', slug='upcoming', organization=self.org,
+                              starts_at=now + timedelta(days=2))
+        other_org = Organization.objects.create(name='Other Council', slug='other-council')
+        Scheme.objects.create(name='Other award', slug='other', organization=other_org,
+                              starts_at=now + timedelta(days=2))
+        Scheme.objects.create(name='Research closed', slug='closed', organization=self.org,
+                              ends_at=now - timedelta(days=2))
+        response = self.client.get('/grants/', {'q': 'Research'})
+        counts = {key: count for key, label, count in response.context['statuses']}
+        self.assertEqual(counts, {'active': 2, 'open': 1, 'upcoming': 1, 'closed': 1, 'all': 3})
+        suggestions = self.client.get('/grants/', {'q': 'Research', 'format': 'json'}).json()
+        self.assertEqual({s['title'] for s in suggestions}, {'Research fellowship', 'Research award'})
+        from xml.etree import ElementTree
+        for params in [{'format': 'rss'}, {'format': 'rss', 'status': ['open', 'upcoming']}]:
+            feed = ElementTree.fromstring(self.client.get('/grants/', params).content)
+            self.assertEqual({item.findtext('title') for item in feed.findall('./channel/item')},
+                             {'Research fellowship', 'Research award', 'Other award'})
+
     def test_mcp_lifecycle_and_api_parity(self):
         self.assertEqual(self.rpc('initialize', {'protocolVersion': '2025-11-25'}).json()['result']['protocolVersion'], '2025-11-25')
         self.assertEqual(len(self.rpc('tools/list').json()['result']['tools']), 5)

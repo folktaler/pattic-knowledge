@@ -26,8 +26,8 @@ PAGING = {key: {'type': 'integer', 'minimum': 1, 'maximum': maximum, 'descriptio
 SLUG = string('Record slug returned by search.', pattern=r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 GRANT_FILTERS = {
     'q': string('Search grant and institution names, including institution acronyms.'),
-    'status': {'type': 'array', 'items': {'type': 'string', 'enum': ['open', 'upcoming', 'closed', 'all']},
-               'maxItems': 4, 'description': 'Default open. Use all for every round.'},
+    'status': {'type': 'array', 'items': {'type': 'string', 'enum': ['active', 'open', 'upcoming', 'closed', 'all']},
+               'maxItems': 5, 'description': 'Default active (open or upcoming). Use all for every round.'},
     **{key: multiple(description) for key, description in {
         'type': 'Grant types from get_filters.', 'stage': 'Career stages from get_filters.',
         'field': 'Field slugs; parent fields include children.', 'institution': 'Institution slugs.',

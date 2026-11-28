@@ -115,7 +115,7 @@ class SearchTests(TestCase):
 
     def test_listing_suggestions_follow_its_filters(self):
         self.assertEqual(self.titles('/grants/', q='fellow', format='json'),
-                         ['INSPIRE Faculty Fellowship', 'Ramanujan Fellowship'])  # Open only, as the listing.
+                         ['INSPIRE Faculty Fellowship', 'Ramanujan Fellowship'])  # Active only, as the listing.
         self.assertEqual(self.titles('/grants/', q='fellow', status='closed', format='json'),
                          ['National Post-Doctoral Fellowship'])
         self.assertEqual(self.titles('/institutions/dst/', q='fellow', format='json'), ['INSPIRE Faculty Fellowship'])
