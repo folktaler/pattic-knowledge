@@ -21,6 +21,9 @@ main() {
     echo "Deploying $(git describe --tags --always)"
 
     docker compose up -d --build --remove-orphans
+    # Code is mounted, not built in, so recreate the app services to load it. Postgres keeps running
+    # (a job server droplet may be connected).
+    docker compose up -d --no-deps --force-recreate $(docker compose config --services | grep -vx postgres)
 
     # Drop superseded image layers so the small droplet's disk doesn't fill up.
     docker image prune -f

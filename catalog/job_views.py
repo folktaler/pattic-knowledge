@@ -85,3 +85,19 @@ def clear_history(request):
         except ValueError as error:
             messages.error(request, str(error))
     return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+
+
+@require_POST
+@permission_required(['catalog.change_jobserversettings', 'catalog.retry_job'], raise_exception=True)
+def jobserver_run(request):
+    from .jobserver import queue_all
+    messages.success(request, f'{queue_all()} job(s) queued for the job server.')
+    return redirect('wagtailsettings:edit', 'catalog', 'jobserversettings')
+
+
+@require_POST
+@permission_required(['catalog.change_jobserversettings', 'catalog.retry_job'], raise_exception=True)
+def jobserver_stop(request):
+    from .jobserver import stop
+    messages.success(request, f'{stop()} queued job(s) cancelled. Running jobs finish, then the droplet is destroyed.')
+    return redirect('wagtailsettings:edit', 'catalog', 'jobserversettings')

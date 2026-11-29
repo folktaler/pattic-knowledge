@@ -52,6 +52,24 @@ def cancel(job_id):
         return job
 
 
+def reap_stale():
+    """Fail running jobs whose executor is gone: a running job is stale only when its own executor lock is free."""
+    with queue_lock():
+        for stale in Job.objects.filter(status=c.JobStatus.RUNNING):
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT pg_try_advisory_lock(%s, %s)', [JOB_LOCK, stale.pk])
+                if not cursor.fetchone()[0]:
+                    continue
+                try:
+                    stale.status, stale.finished_at = c.JobStatus.FAILED, timezone.now()
+                    from .health import observe, SourceError
+                    observe(stale, SourceError('worker_interrupted', 'Previous scraper exited before completion.', stage='execution'), 'execution')
+                    stale.write('Interrupted: previous scraper exited before completing this job. Retry is available.')
+                    stale.save()
+                finally:
+                    cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, stale.pk])
+
+
 def execute_next(job_id=None):
     """Return None when busy/empty. Session lock releases automatically on process death."""
     with connection.cursor() as cursor:
@@ -62,20 +80,7 @@ def execute_next(job_id=None):
     claimed = None
     try:
         with queue_lock():
-            # A running job is stale only when its own executor lock is free.
-            for stale in Job.objects.filter(status=c.JobStatus.RUNNING):
-                with connection.cursor() as cursor:
-                    cursor.execute('SELECT pg_try_advisory_lock(%s, %s)', [JOB_LOCK, stale.pk])
-                    if not cursor.fetchone()[0]:
-                        continue
-                    try:
-                        stale.status, stale.finished_at = c.JobStatus.FAILED, timezone.now()
-                        from .health import observe, SourceError
-                        observe(stale, SourceError('worker_interrupted', 'Previous scraper exited before completion.', stage='execution'), 'execution')
-                        stale.write('Interrupted: previous scraper exited before completing this job. Retry is available.')
-                        stale.save()
-                    finally:
-                        cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, stale.pk])
+            reap_stale()
             active = Job.objects.filter(status=c.JobStatus.RUNNING).values('adapter')
             queued = Job.objects.filter(status=c.JobStatus.QUEUED, available_at__lte=timezone.now()).exclude(adapter__in=active).order_by('started_at', 'pk')
             if job_id is not None:

@@ -2,7 +2,7 @@ import json
 import signal
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from threading import Event
+from threading import Event, Thread
 
 from django.db import connections
 from django.core.management.base import BaseCommand, CommandError
@@ -11,6 +11,7 @@ from catalog.models import PipelineSettings
 from catalog.adapters import ADAPTERS
 from catalog.pipeline import run
 from catalog.jobs import execute_next
+from catalog import jobserver
 
 
 class Command(BaseCommand):
@@ -21,18 +22,21 @@ class Command(BaseCommand):
         parser.add_argument('--queued', action='store_true', help='Process queued jobs only.')
         parser.add_argument('--watch', action='store_true', help='Keep polling the queue (requires --queued).')
         parser.add_argument('--concurrency', type=int, default=1, help='Concurrent queued sources (1–16).')
+        parser.add_argument('--run', type=int, help='Job server run to heartbeat to (requires --queued).')
         parser.add_argument('--discover', action='store_true', help='Print discovered calls; no database writes or LLM requests.')
 
     def handle(self, adapters, **options):
-        if options['watch'] and not options['queued']:
-            raise CommandError('--watch requires --queued')
+        if (options['watch'] or options['run']) and not options['queued']:
+            raise CommandError('--watch and --run require --queued')
         concurrency = options['concurrency']
         if not 1 <= concurrency <= 16 or (concurrency != 1 and not options['queued']):
             raise CommandError('--concurrency must be 1–16 and requires --queued')
         if options['queued']:
             if adapters or options['discover']:
                 raise CommandError('--queued cannot be combined with adapter names or --discover')
-            stop = Event()
+            stop, done = Event(), Event()
+            if options['run']:
+                Thread(target=jobserver.heartbeat, args=(options['run'], stop, done), daemon=True).start()
             def consume():
                 failed = False
                 try:
@@ -67,6 +71,9 @@ class Command(BaseCommand):
             finally:
                 if previous is not None:
                     signal.signal(signal.SIGTERM, previous)
+                if options['run']:
+                    done.set()
+                    jobserver.finish(options['run'])
             if failed and not options['watch']:
                 raise CommandError('Some queued jobs failed; see Pipeline → Jobs.')
             return

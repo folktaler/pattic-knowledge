@@ -5,6 +5,9 @@ services:
     env_file: .env
     volumes:
       - postgres-data:/var/lib/postgresql
+    # Prod sets this to the private IP so job server droplets can connect; dev gets a random local port.
+    ports:
+      - '${POSTGRES_PUBLISH:-127.0.0.1:}:5432'
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
@@ -45,6 +48,23 @@ services:
     env_file: .env
     command: [python, manage.py, scrape, --queued, --watch, --concurrency, '8']
     stop_grace_period: 5m
+    volumes:
+      - .:/app
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+  # Prod only (COMPOSE_PROFILES=jobserver): starts and destroys job server droplets.
+  jobserver:
+    profiles: [jobserver]
+    init: true
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dev
+    user: '${PUID:-1000}:${PGID:-100}'
+    env_file: .env
+    command: [python, manage.py, jobserver]
     volumes:
       - .:/app
     depends_on:
