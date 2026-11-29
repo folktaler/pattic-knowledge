@@ -87,8 +87,8 @@
           <ul class="unstyled">
             <li><a href="{% url 'grants' %}?status=open">Open</a></li>
             <li><a href="{% url 'grants' %}?status=upcoming">Upcoming</a></li>
-            <li><a href="{% url 'grants' %}?india=applicant">Open to Indian applicants</a></li>
-            <li><a href="{% url 'grants' %}?status=closed">Closed calls</a></li>
+            <li><a href="{% url 'grants' %}?country=india">India</a></li>
+            <li><a href="{% url 'grants' %}?country=intl">International</a></li>
           </ul>
         </div>
         <div class="col-4">
@@ -101,11 +101,7 @@
           </ul>
         </div>
         <div class="col-4">
-          <h2>Index</h2>
-          <ul class="unstyled">
-            <li><a href="{% url 'institutions' %}">Institutions</a></li>
-            <li><a href="{% url 'fields' %}">Fields</a></li>
-          </ul>
+          <p><span class="text-light">Write to us at</span> <a class="unstyled" href="mailto:indiagrants@mosaichq.org">indiagrants@mosaichq.org</a></p>
           <hr>
           <a href="/api-mcp/">API &amp; MCP</a>
         </div>

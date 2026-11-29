@@ -341,6 +341,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   padding-block: var(--space-10);
 
   nav { font-size: var(--text-7); }
+  nav a { padding: 0; }
   h2 { font-size: inherit; margin-bottom: var(--space-3); }
 }
 

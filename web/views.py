@@ -283,7 +283,7 @@ def home(request):
         'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
                    'institutions': Organization.objects.filter(live=True).count()},
         'types': [{'key': t['grant_type'], 'label': type_labels.get(t['grant_type']), 'count': t['n']} for t in types],
-        'fields': field_tree(live.filter(open_q)),
+        'fields': sorted(field_tree(live.filter(open_q)), key=lambda field: field['count'], reverse=True),
         'stages': [{'key': k, 'label': label, 'count': stage_counts[k]}
                    for k, label in c.CareerStage.choices if k != c.CareerStage.ANY and stage_counts[k]],
         'ld': seo.website(request),
