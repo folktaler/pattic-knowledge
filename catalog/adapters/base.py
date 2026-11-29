@@ -16,6 +16,7 @@ from datetime import datetime
 from email.message import Message
 from urllib.parse import quote, urljoin, urlsplit
 
+from django.db import connections
 from django.utils import timezone
 from django.utils.datastructures import CaseInsensitiveMapping
 
@@ -52,8 +53,9 @@ class Adapter(ABC):
     base_url = ''
     user_agent = browser.USER_AGENT
     rendered = False
+    browser_ready = ()  # (URL regex, CSS selector) for asynchronously populated pages.
     empty_message = ''
-    workers = 6
+    context_limit = None  # Optional source-specific character budget; defaults to text.MAX_CONTEXT.
     # Subject remit (Category slugs) and per-call overrides as ((call name regex, slugs), ...); see catalog.categories.
     fields = ()
     field_rules = ()
@@ -89,7 +91,8 @@ class Adapter(ABC):
         if self.job:
             self.job.write(f'GET {url}: trying Chromium')
         try:
-            return browser.fetch(url, self._browser_profile.name)
+            selector = next((selector for pattern, selector in self.browser_ready if re.search(pattern, url)), '')
+            return browser.fetch(url, self._browser_profile.name, **({'ready_selector': selector} if selector else {}))
         except browser.SourceBlocked as error:
             self._blocked_hosts[host] = str(error)
             raise
@@ -277,6 +280,14 @@ class Adapter(ABC):
 
         job, started = self.job, time.monotonic()
 
+        def extract(call, context, cached):
+            with llm.extraction_slot(settings.llm_concurrency):
+                try:
+                    return self.extract_call(settings, prompt, schema, call, context, cached)
+                finally:
+                    # Release connections before another extraction takes this slot.
+                    connections.close_all()
+
         def fail(call, error):
             job.failed += 1
             job.write(f'{call.slug}: failed: {error!r}')
@@ -292,6 +303,7 @@ class Adapter(ABC):
 
         try:
             settings = PipelineSettings.load()
+            workers = settings.llm_concurrency
             if not settings.llm_secret:
                 raise RuntimeError('No LLM API key in Settings → System.')
             job.organization = pipeline.ensure_organization(job.adapter)
@@ -306,10 +318,10 @@ class Adapter(ABC):
             if len({call.slug for call in calls}) != len(calls):
                 raise ValueError('The source listed duplicate call slugs.')
             job.found = len(calls)
-            job.write(f'{job.adapter}: {job.found} calls, {self.workers} extraction workers '
+            job.write(f'{job.adapter}: {job.found} calls, {workers} extraction workers '
                       f'({settings.llm_provider} {settings.model}, prompt version {version})')
             job.save()
-            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
                 pending = {}
                 for call in calls:
                     try:
@@ -324,7 +336,7 @@ class Adapter(ABC):
                                 publish(call, docs, fields, checked)
                                 continue
                             job.write(f'{call.slug}: reusing extraction; reclassifying categories')
-                        future = pool.submit(self.extract_call, settings, prompt, schema, call, context, cached)
+                        future = pool.submit(extract, call, context, cached)
                         pending[future] = call, docs
                     except pipeline.WithdrawnCall as error:
                         job.write(f'{call.slug}: skipped withdrawn call: {error}')

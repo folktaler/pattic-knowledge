@@ -41,7 +41,8 @@ services:
       target: dev
     user: '${PUID:-1000}:${PGID:-100}'
     env_file: .env
-    command: [python, manage.py, scrape, --queued, --watch]
+    command: [python, manage.py, scrape, --queued, --watch, --concurrency, '8']
+    stop_grace_period: 5m
     volumes:
       - .:/app
     depends_on:

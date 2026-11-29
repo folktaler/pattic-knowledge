@@ -166,9 +166,10 @@ class HistoryAndRetryTests(TestCase):
         client.force_login(user)
         cleanup_url = reverse('catalog_clear_history')
         retry_url = reverse('catalog_retry_failed')
+        pending_url = reverse('catalog_queue_pending')
         settings_url = reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings'])
         self.assertNotContains(client.get(settings_url, follow=True), 'History cleanup')
-        for url in (cleanup_url, retry_url):
+        for url in (cleanup_url, retry_url, pending_url):
             self.assertEqual(client.get(url).status_code, 405)
             self.assertEqual(client.post(url).status_code, 403)
         client.get(settings_url, follow=True)
@@ -190,3 +191,10 @@ class HistoryAndRetryTests(TestCase):
         with patch('catalog.jobs.retry_failed', return_value=2) as retry:
             self.assertEqual(client.post(retry_url, {'csrfmiddlewaretoken': token}).status_code, 302)
             retry.assert_called_once()
+        with patch('catalog.jobs.queue_pending', return_value=3) as pending:
+            self.assertEqual(client.post(pending_url, {'csrfmiddlewaretoken': token}).status_code, 302)
+            pending.assert_called_once()
+        user.user_permissions.remove(Permission.objects.get(codename='retry_job'))
+        with patch('catalog.jobs.queue_pending') as pending:
+            client.post(pending_url, {'csrfmiddlewaretoken': token})
+            pending.assert_not_called()

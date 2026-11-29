@@ -1,20 +1,52 @@
-"""Structured extraction of Scheme fields from document text with OpenAI (Responses API) or Anthropic (Messages API).
+"""Structured extraction of Scheme fields from document text with OpenAI (Responses API), Anthropic (Messages API), or Gemini (generateContent API).
 
 Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → System holds the
 general instructions.
 """
 import hashlib
 import json
-from threading import Lock
+from collections import deque
+from contextlib import contextmanager
+from threading import Condition, Lock
 import urllib.error
 import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from urllib.parse import quote
 
 from . import choices as c
 from .http import cooldown, pace, retry_delay
 
-PROVIDERS = [('openai', 'OpenAI'), ('anthropic', 'Anthropic')]
+PROVIDERS = [('openai', 'OpenAI'), ('anthropic', 'Anthropic'), ('gemini', 'Gemini')]
+
+_EXTRACTIONS = Condition()
+_active_extractions = 0
+_waiting_extractions = deque()
+
+
+@contextmanager
+def extraction_slot(limit):
+    """Share capacity fairly so large sources cannot repeatedly bypass waiting calls."""
+    global _active_extractions
+    with _EXTRACTIONS:
+        ticket = object()
+        _waiting_extractions.append(ticket)
+        _EXTRACTIONS.notify_all()
+        try:
+            _EXTRACTIONS.wait_for(lambda: _waiting_extractions[0] is ticket and _active_extractions < limit)
+        except BaseException:
+            _waiting_extractions.remove(ticket)
+            _EXTRACTIONS.notify_all()
+            raise
+        _waiting_extractions.popleft()
+        _active_extractions += 1
+        _EXTRACTIONS.notify_all()
+    try:
+        yield
+    finally:
+        with _EXTRACTIONS:
+            _active_extractions -= 1
+            _EXTRACTIONS.notify_all()
 
 DEFAULT_PROMPT = '''You extract structured data about one research funding call from the official text of the funder's page.
 The text may be noisy (menus, FAQs, forms). Use only what it states about this call, and capture everything it states that fits a field.
@@ -156,6 +188,15 @@ class LLMError(Exception):
 
 
 def response_usage(result, provider):
+    if provider == 'gemini':
+        usage = result.get('usageMetadata') or {}
+        cached = usage.get('cachedContentTokenCount') or 0
+        return {
+            'input_tokens': (usage.get('promptTokenCount') or 0) - cached,
+            'cache_read_tokens': cached, 'cache_write_tokens': 0,
+            # Gemini bills thinking as output; retain it in cost/usage reporting.
+            'output_tokens': (usage.get('candidatesTokenCount') or 0) + (usage.get('thoughtsTokenCount') or 0),
+        }
     usage = result.get('usage') or {}
     cached = ((usage.get('input_tokens_details') or {}).get('cached_tokens') or 0) if provider == 'openai' else 0
     return {
@@ -228,9 +269,36 @@ def _anthropic(secret, model, prompt, schema, text):
     raise LLMError('No output text in the response.', usage)
 
 
+def _gemini(secret, model, prompt, schema, text):
+    """Use the same JSON schema and prompts as the other providers."""
+    model = quote(model.removeprefix('models/'), safe='')
+    config = {'responseMimeType': 'application/json', 'responseJsonSchema': schema, 'maxOutputTokens': 16000}
+    if model.startswith(('gemini-3', 'gemini-4')):
+        # Extraction and classification do not need the model's default deep
+        # reasoning, which can exhaust the output allowance before producing JSON.
+        config['thinkingConfig'] = {'thinkingLevel': 'low'}
+    result = _post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', {
+        'systemInstruction': {'parts': [{'text': prompt}]},
+        'contents': [{'role': 'user', 'parts': [{'text': text}]}],
+        'generationConfig': config,
+    }, {'x-goog-api-key': secret})
+    usage = response_usage(result, 'gemini')
+    candidates = result.get('candidates') or []
+    if not candidates:
+        raise LLMError(f'No Gemini candidate: {result.get("promptFeedback")}', usage)
+    candidate = candidates[0]
+    if candidate.get('finishReason') != 'STOP':
+        raise LLMError(f'Gemini finishReason: {candidate.get("finishReason")}', usage)
+    output = ''.join(part.get('text', '') for part in candidate.get('content', {}).get('parts', [])
+                     if not part.get('thought'))
+    if not output:
+        raise LLMError('No output text in the Gemini response.', usage)
+    return decode(output, usage)
+
+
 # Bound the entire semantic payload, including schema and prompt. UTF-8 bytes are
 # a deliberately conservative token proxy, rather than assuming English chars/token.
-MAX_REQUEST_BYTES = 80_000
+MAX_REQUEST_BYTES = 250_000  # Allows audited larger source budgets plus schema, prompt and UTF-8 overhead.
 _LOCKS = [Lock() for _ in range(64)]
 
 
@@ -256,7 +324,7 @@ def complete(provider, secret, model, prompt, schema, text, *, cache=False, forc
                 saved = LLMRequest.objects.filter(fingerprint=key, output__isnull=False).first()
                 if saved:
                     return saved.output, {}
-        call = {'openai': _openai, 'anthropic': _anthropic}[provider]
+        call = {'openai': _openai, 'anthropic': _anthropic, 'gemini': _gemini}[provider]
         total = {}
         for attempt in range(2):
             try:

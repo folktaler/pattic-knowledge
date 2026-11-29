@@ -23,6 +23,18 @@
   <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
 {% enddialog %}
 
+<h2>Pending adapters</h2>
+<p>Queue enabled adapters that have never run, or whose latest run failed, partially failed, or was cancelled. Successful and active adapters are skipped. Save provider, key, model and concurrency settings first.</p>
+{% dialog_toggle dialog_id='maintenance-pending' text='Queue pending adapters' classname='button' %}
+{% dialog id='maintenance-pending' title='Queue pending adapters?' icon_name='warning' %}
+  <p>Queue all pending enabled adapters? New and cancelled adapters get full runs; failed jobs retain their original pipeline mode. Runs may update published schemes.</p>
+  <form method="post" action="{% url 'catalog_queue_pending' %}">
+    {% csrf_token %}
+    <button type="submit" class="button">Queue pending adapters</button>
+    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+  </form>
+{% enddialog %}
+
 <h2>Bulk retry failed jobs</h2>
 <p>Retry enabled adapters whose latest job failed or partially failed. Each retry preserves the original pipeline mode. Adapters with newer successful, queued, or running jobs are skipped.</p>
 {% dialog_toggle dialog_id='maintenance-retry' text='Bulk retry failed jobs' classname='button button-secondary' %}

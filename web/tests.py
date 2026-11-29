@@ -75,7 +75,8 @@ class RecordToolsTests(TestCase):
         form_class = PipelineSettings.edit_handler.bind_to_model(PipelineSettings).get_form_class()
         self.assertNotIn('saved-ts-secret', str(form_class(instance=self.settings)['turnstile_secret_key']))
         form = form_class(instance=self.settings, data={
-            'llm_provider': 'openai', 'model': 'test', 'extraction_prompt': 'Default', 'turnstile_site_key': 'site',
+            'llm_provider': 'openai', 'model': 'test', 'llm_concurrency': 6,
+            'extraction_prompt': 'Default', 'turnstile_site_key': 'site',
             'notification_emails': 'a@example.com\nb@example.com', 'navigation-count': '0'})
         self.assertTrue(form.is_valid(), form.errors)
         form.save()

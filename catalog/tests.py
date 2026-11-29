@@ -185,7 +185,7 @@ class PublicationTests(TestCase):
 
     def test_runner_overlaps_llm_calls_and_isolates_failures(self):
         adapter = ANRF(Job.objects.create(adapter='anrf'))
-        adapter.workers = 2
+        self.settings.llm_concurrency = 2
         barrier = Barrier(2, timeout=5)
         caller = get_ident()
         calls = [self.call, replace(self.call, name='Broken call', slug='anrf-broken')]
@@ -210,12 +210,21 @@ class PublicationTests(TestCase):
             self.assertEqual(get_ident(), caller)
             return original_apply(*args)
 
+        from django.db import connections
+        close_connections = connections.close_all
+
+        def close_worker_connections():
+            self.assertNotEqual(get_ident(), caller)
+            close_connections()
+
         with (patch.object(adapter, 'calls', return_value=calls),
               patch.object(adapter, 'fetch', side_effect=fetch),
               patch('catalog.models.PipelineSettings.load', return_value=self.settings),
               patch('catalog.llm.extract', side_effect=extract) as request,
-              patch('catalog.pipeline.apply', side_effect=apply)):
+              patch('catalog.pipeline.apply', side_effect=apply),
+              patch('catalog.adapters.base.connections.close_all', side_effect=close_worker_connections) as close):
             job = adapter.run()
+            self.assertEqual(close.call_count, 2)
             job.refresh_from_db()
             self.assertEqual((job.status, job.found, job.created, job.failed), ('partial', 2, 1, 1))
             self.assertEqual(Scheme.objects.get().slug, self.call.slug)
@@ -282,11 +291,13 @@ class SystemSettingsTests(TestCase):
         self.assertTrue(form.initial['anrf_override'])
         self.assertNotIn('saved-secret', str(form['llm_secret']))
         form = form_class(instance=settings, data={
-            'llm_provider': 'anthropic', 'model': 'test', 'extraction_prompt': 'Default', 'anrf_prompt': 'Extra',
+            'llm_provider': 'gemini', 'model': 'gemini-3.8-flash', 'llm_concurrency': 8,
+            'extraction_prompt': 'Default', 'anrf_prompt': 'Extra', 'navigation-count': 0,
         })
         self.assertTrue(form.is_valid(), form.errors)
         form.save()
         settings.refresh_from_db()
+        self.assertEqual((settings.llm_provider, settings.llm_concurrency), ('gemini', 8))
         self.assertEqual(settings.adapters, [])
         self.assertEqual(settings.llm_secret, 'saved-secret')
         self.assertEqual(settings.prompt_for('anrf'), 'Default\n\nExtra')
@@ -1115,6 +1126,66 @@ class RetryTimingTests(SimpleTestCase):
 
 
 class JobLockTests(TransactionTestCase):
+    def test_different_sources_execute_concurrently_without_recovering_live_jobs(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        from django.db import connections
+        from .jobs import execute_next, clear_history
+        from django.utils import timezone
+        jobs = [Job.objects.create(adapter=key, status='queued') for key in ('anrf', 'dst')]
+        barrier = Barrier(2)
+        test = self
+        class Adapter:
+            def __init__(self, job):
+                self.job = job
+            def run(self):
+                barrier.wait(timeout=10)
+                test.assertEqual(Job.objects.filter(status='running').count(), 2)
+                with test.assertRaisesMessage(ValueError, 'A pipeline is running'):
+                    clear_history(timezone.now())
+                barrier.wait(timeout=10)
+                self.job.status = 'success'
+                self.job.save()
+                return self.job
+        def execute():
+            try:
+                return execute_next().pk
+            finally:
+                connections.close_all()
+        with patch('catalog.jobs.ADAPTERS', {'anrf': Adapter, 'dst': Adapter}), \
+                patch('catalog.jobs.PipelineSettings.load', return_value=SimpleNamespace(adapters=['anrf', 'dst'])), \
+                ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(execute) for _ in jobs]
+            self.assertEqual({f.result(timeout=15) for f in futures}, {j.pk for j in jobs})
+        self.assertEqual(Job.objects.filter(status='success').count(), 2)
+
+    def test_live_job_lock_protects_source_while_other_stale_jobs_are_recovered(self):
+        from django.db import connection
+        from types import SimpleNamespace
+        from .jobs import JOB_LOCK, RUN_LOCK, execute_next
+        live = Job.objects.create(adapter='anrf', status='running')
+        duplicate = Job.objects.create(adapter='anrf', status='queued')
+        stale = Job.objects.create(adapter='birac', status='running')
+        queued = Job.objects.create(adapter='dst', status='queued')
+        other = connection.copy()
+        try:
+            with other.cursor() as cursor:
+                cursor.execute('SELECT pg_advisory_lock_shared(%s)', [RUN_LOCK])
+                cursor.execute('SELECT pg_advisory_lock(%s, %s)', [JOB_LOCK, live.pk])
+            def run(adapter):
+                adapter.job.status = 'success'
+                adapter.job.save()
+                return adapter.job
+            from .adapters import ADAPTERS
+            with patch('catalog.jobs.PipelineSettings.load', return_value=SimpleNamespace(adapters=['anrf', 'dst'])), \
+                    patch.object(ADAPTERS['dst'], 'run', run):
+                self.assertEqual(execute_next().pk, queued.pk)
+            for job, status in [(live, 'running'), (duplicate, 'queued'), (stale, 'failed')]:
+                job.refresh_from_db()
+                self.assertEqual(job.status, status)
+        finally:
+            other.close()
+
     def test_live_executor_prevents_claiming_or_recovering_jobs(self):
         from django.db import connection
         from .jobs import RUN_LOCK, execute_next
@@ -1152,6 +1223,55 @@ class JobLockTests(TransactionTestCase):
 
 
 class LLMCacheTests(TestCase):
+    def test_extraction_slots_serve_waiters_in_arrival_order(self):
+        from concurrent.futures import ThreadPoolExecutor
+        order = []
+        def run(number):
+            with llm.extraction_slot(1):
+                order.append(number)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            with llm.extraction_slot(1):
+                futures = []
+                for number in range(3):
+                    futures.append(pool.submit(run, number))
+                    with llm._EXTRACTIONS:
+                        self.assertTrue(llm._EXTRACTIONS.wait_for(
+                            lambda: len(llm._waiting_extractions) == number + 1, timeout=5))
+            for future in futures:
+                future.result(timeout=5)
+        self.assertEqual(order, [0, 1, 2])
+
+    def test_extraction_limit_is_shared_across_sources_and_released_after_errors(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event, Lock
+        entered, release = Event(), Event()
+        lock = Lock()
+        active, maximum = 0, 0
+        def run():
+            nonlocal active, maximum
+            with llm.extraction_slot(2):
+                with lock:
+                    active += 1
+                    maximum = max(maximum, active)
+                    if active == 2:
+                        entered.set()
+                release.wait(timeout=5)
+                with lock:
+                    active -= 1
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [pool.submit(run) for _ in range(8)]
+            try:
+                self.assertTrue(entered.wait(timeout=5))
+                self.assertEqual(maximum, 2)
+            finally:
+                release.set()
+            for future in futures:
+                future.result(timeout=5)
+        self.assertEqual(maximum, 2)
+        with self.assertRaises(ValueError), llm.extraction_slot(1):
+            raise ValueError('failed extraction')
+        self.assertEqual(llm._active_extractions, 0)
+
     def complete(self, **options):
         return llm.complete('openai', 'secret', 'model', 'prompt', {}, 'source', cache=True, **options)
 

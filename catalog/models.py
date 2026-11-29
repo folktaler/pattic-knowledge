@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
-from django.core.validators import RegexValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
@@ -453,6 +453,10 @@ class PipelineSettingsForm(WagtailAdminModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if 'llm_concurrency' in self.fields:
+            self.fields['llm_concurrency'].help_text = (
+                'Maximum extraction/categorization tasks across all concurrent sources in one worker (1–32). '
+                'Lower this if the provider reports rate limits. Changes apply as new jobs start.')
         for key, _ in adapter_choices():
             config = self.instance.adapter_prompts.get(key, {})
             self.initial[f'{key}_enabled'] = key in self.instance.adapters
@@ -487,7 +491,12 @@ class PipelineSettings(BaseGenericSetting):
     llm_provider = models.CharField('LLM provider', max_length=20, choices=PROVIDERS, default='openai')
     llm_secret = EncryptedField('LLM API key', blank=True, help_text="The provider's API key. Leave empty to keep the saved key.")
     model = models.CharField(max_length=100, default='gpt-6-luna',
-                             help_text="The provider's model ID, eg: gpt-6-luna (OpenAI), claude-haiku-5-5 (Anthropic).")
+                             help_text="The provider's model ID, eg: gpt-6-luna (OpenAI), claude-haiku-5-5 (Anthropic), gemini-3.8-flash (Gemini).")
+    llm_concurrency = models.PositiveSmallIntegerField(
+        'Concurrent LLM calls', default=6, validators=[MinValueValidator(1), MaxValueValidator(32)],
+        help_text='Maximum concurrent extraction/categorization calls per running adapter (1–32). '
+                  'Start with 6 for Gemini; lower this if your account hits rate limits. '
+                  'Organizations run sequentially. Changes apply to the next job.')
     extraction_prompt = models.TextField(default=DEFAULT_PROMPT,
                                          help_text="Sent with each call's document text. Editing it re-extracts "
                                                    "every call on the next run.")
@@ -517,7 +526,7 @@ class PipelineSettings(BaseGenericSetting):
                     FieldPanel('notification_emails')], heading='General'),
         ObjectList([FieldPanel('site_name'), FieldPanel('hero_title'), FieldPanel('hero_description'),
                     FieldPanel('navigation')], heading='Website'),
-        ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'),
+        ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'), FieldPanel('llm_concurrency'),
                     FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
         ObjectList([
             MultiFieldPanel([FieldPanel(f'{key}_enabled'), FieldPanel(f'{key}_prompt'),

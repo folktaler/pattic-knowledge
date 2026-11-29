@@ -1,4 +1,4 @@
-"""Small durable queue; PostgreSQL locks serialize cron and worker execution."""
+"""Durable queue with per-job execution locks and an exclusive maintenance barrier."""
 from contextlib import contextmanager
 
 from django.db import connection, transaction
@@ -11,6 +11,7 @@ from .models import Extraction, FetchedDocument, Job, PipelineSettings, SourceRe
 
 QUEUE_LOCK = 743810
 RUN_LOCK = 743811
+JOB_LOCK = 743812
 
 
 @contextmanager
@@ -51,23 +52,35 @@ def cancel(job_id):
 def execute_next(job_id=None):
     """Return None when busy/empty. Session lock releases automatically on process death."""
     with connection.cursor() as cursor:
-        cursor.execute('SELECT pg_try_advisory_lock(%s)', [RUN_LOCK])
+        cursor.execute('SELECT pg_try_advisory_lock_shared(%s)', [RUN_LOCK])
         acquired = cursor.fetchone()[0]
     if not acquired:
         return None
+    claimed = None
     try:
         with queue_lock():
-            # Owning the global execution lock proves these jobs have no live executor.
+            # A running job is stale only when its own executor lock is free.
             for stale in Job.objects.filter(status=c.JobStatus.RUNNING):
-                stale.status, stale.finished_at = c.JobStatus.FAILED, timezone.now()
-                stale.write('Interrupted: previous scraper exited before completing this job. Retry is available.')
-                stale.save()
-            queued = Job.objects.filter(status=c.JobStatus.QUEUED).order_by('started_at', 'pk')
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT pg_try_advisory_lock(%s, %s)', [JOB_LOCK, stale.pk])
+                    if not cursor.fetchone()[0]:
+                        continue
+                    try:
+                        stale.status, stale.finished_at = c.JobStatus.FAILED, timezone.now()
+                        stale.write('Interrupted: previous scraper exited before completing this job. Retry is available.')
+                        stale.save()
+                    finally:
+                        cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, stale.pk])
+            active = Job.objects.filter(status=c.JobStatus.RUNNING).values('adapter')
+            queued = Job.objects.filter(status=c.JobStatus.QUEUED).exclude(adapter__in=active).order_by('started_at', 'pk')
             if job_id is not None:
                 queued = queued.filter(pk=job_id)
             job = queued.first()
             if job is None:
                 return None
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT pg_advisory_lock(%s, %s)', [JOB_LOCK, job.pk])
+            claimed = job.pk
             job.status, job.started_at = c.JobStatus.RUNNING, timezone.now()
             job.save()
         try:
@@ -81,7 +94,9 @@ def execute_next(job_id=None):
             return job
     finally:
         with connection.cursor() as cursor:
-            cursor.execute('SELECT pg_advisory_unlock(%s)', [RUN_LOCK])
+            if claimed is not None:
+                cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, claimed])
+            cursor.execute('SELECT pg_advisory_unlock_shared(%s)', [RUN_LOCK])
 
 
 def retry_failed():
@@ -91,6 +106,22 @@ def retry_failed():
         latest = Job.objects.filter(adapter__in=enabled).order_by('adapter', '-started_at', '-pk').distinct('adapter')
         return sum(enqueue(job.adapter, retry_of=job)[1] for job in latest
                    if job.status in (c.JobStatus.FAILED, c.JobStatus.PARTIAL))
+
+
+def queue_pending():
+    """Queue enabled sources never run, or whose latest run did not complete successfully."""
+    with queue_lock():
+        enabled = set(PipelineSettings.load().adapters) & ADAPTERS.keys()
+        latest = {job.adapter: job for job in Job.objects.filter(adapter__in=enabled)
+                  .order_by('adapter', '-started_at', '-pk').distinct('adapter')}
+        count = 0
+        for key in sorted(enabled):
+            last = latest.get(key)
+            if last and last.status in (c.JobStatus.SUCCESS, c.JobStatus.QUEUED, c.JobStatus.RUNNING):
+                continue
+            retry = last if last and last.status in (c.JobStatus.FAILED, c.JobStatus.PARTIAL) else None
+            count += enqueue(key, retry_of=retry)[1]
+        return count
 
 
 def clear_history(cutoff):

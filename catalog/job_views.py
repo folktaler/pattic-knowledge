@@ -64,6 +64,14 @@ def retry_failed(request):
 
 
 @require_POST
+@permission_required(['catalog.change_pipelinesettings', 'catalog.retry_job'], raise_exception=True)
+def queue_pending(request):
+    count = jobs.queue_pending()
+    messages.success(request, f'{count} pending adapter job(s) queued.')
+    return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+
+
+@require_POST
 @permission_required(['catalog.change_pipelinesettings', 'catalog.delete_job'], raise_exception=True)
 def clear_history(request):
     form = HistoryCleanupForm(request.POST)
