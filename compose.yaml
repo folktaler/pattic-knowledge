@@ -33,7 +33,9 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+  # Started only when COMPOSE_PROFILES includes "scraper" (dev); prod leaves it off.
   scraper:
+    profiles: [scraper]
     init: true
     build:
       context: .
