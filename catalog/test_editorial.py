@@ -178,8 +178,12 @@ class EditorialOwnershipTests(TestCase):
         import importlib
         from django.db.migrations.executor import MigrationExecutor
         Scheme.objects.filter(pk=self.scheme.pk).update(description='Existing correction')
-        historical = MigrationExecutor(connection).loader.project_state([
-            ('catalog', '0013_scheme_protected_fields_and_more')]).apps
+        state = MigrationExecutor(connection).loader.project_state([
+            ('catalog', '0013_scheme_protected_fields_and_more')])
+        # This test runs against today's schema, where the obsolete converted
+        # amount column has been removed. It is unrelated to field ownership.
+        state.remove_field('catalog', 'scheme', 'amount_max_base')
+        historical = state.apps
         migration = importlib.import_module('catalog.migrations.0013_scheme_protected_fields_and_more')
         migration.protect_existing_corrections(historical, SimpleNamespace(connection=connection))
         self.scheme.refresh_from_db()
