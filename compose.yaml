@@ -27,6 +27,11 @@ services:
       - .:/app
     ports:
       - '127.0.0.1:${PORT:-8000}:8000'
+    # Prod joins the reverse proxy's network (PROXY_NETWORK), where it is reachable as grants:8000.
+    networks:
+      default:
+      proxy:
+        aliases: [grants]
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,5 +90,9 @@ services:
       web:
         condition: service_healthy
     restart: unless-stopped
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:-grants-proxy}
+    external: ${PROXY_NETWORK_EXTERNAL:-false}
 volumes:
   postgres-data:
