@@ -73,10 +73,11 @@ class PublicAPITests(TestCase):
                 for path in ['/grants/', '/institutions/council/']:
                     response = self.client.get(path, params)
                     self.assertEqual({s.slug for s in response.context['results']}, expected)
-                    self.assertEqual(response.context['status'], 'active')
+                    self.assertEqual(response.context['selected_statuses'], {'open', 'upcoming'})
                     self.assertFalse(response.context['filtered'])
-                    self.assertEqual(response.context['statuses'][0], ('active', 'Active', 2))
-                    self.assertContains(response, 'name="status" value="active" checked')
+                    self.assertEqual(response.context['statuses'][0], ('open', 'Open', 1))
+                    self.assertContains(response, 'type="checkbox" name="status" value="open" checked')
+                    self.assertContains(response, 'type="checkbox" name="status" value="upcoming" checked')
                 data = self.client.get('/api/grants/', params).json()
                 self.assertEqual({s['slug'] for s in data['results']}, expected)
                 self.assertEqual({s['status'] for s in data['results']}, {'open', 'upcoming'})
@@ -88,8 +89,16 @@ class PublicAPITests(TestCase):
             with self.subTest(status=status):
                 response = self.client.get('/grants/', {'status': status})
                 self.assertEqual({s.slug for s in response.context['results']}, expected)
-                self.assertEqual(response.context['status'], status)
+                self.assertEqual(response.context['selected_statuses'],
+                                 {'open', 'upcoming', 'closed'} if status == 'all' else {status})
                 self.assertTrue(response.context['filtered'])
+        for statuses, expected in [(['none'], set()),
+                                   (['none', 'open', 'closed'], {'fellowship', 'closed'}),
+                                   (['none', 'open', 'upcoming', 'closed'], {'fellowship', 'upcoming', 'closed'})]:
+            for path in ['/grants/', '/institutions/council/']:
+                response = self.client.get(path, {'status': statuses})
+                self.assertEqual({s.slug for s in response.context['results']}, expected)
+                self.assertEqual(response.context['selected_statuses'], set(statuses) - {'none'})
         filters = self.client.get('/api/filters/').json()
         self.assertEqual(filters['status'][0], {'value': 'active', 'label': 'Active'})
 
@@ -104,7 +113,7 @@ class PublicAPITests(TestCase):
                               ends_at=now - timedelta(days=2))
         response = self.client.get('/grants/', {'q': 'Research'})
         counts = {key: count for key, label, count in response.context['statuses']}
-        self.assertEqual(counts, {'active': 2, 'open': 1, 'upcoming': 1, 'closed': 1, 'all': 3})
+        self.assertEqual(counts, {'open': 1, 'upcoming': 1, 'closed': 1})
         suggestions = self.client.get('/grants/', {'q': 'Research', 'format': 'json'}).json()
         self.assertEqual({s['title'] for s in suggestions}, {'Research fellowship', 'Research award'})
         from xml.etree import ElementTree

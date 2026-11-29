@@ -23,7 +23,7 @@
       <p class="hero-stats hstack gap-2 text-light">
         <span><a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong></a> grant{{ counts.open|pluralize }} open now</span>
         <span aria-hidden="true">·</span>
-        <span><a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong></a> grant{{ counts.upcoming|pluralize }} opening soon</span>
+        <span><a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong></a> upcoming grant{{ counts.upcoming|pluralize }}</span>
         <span aria-hidden="true">·</span>
         <span><a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong></a> institutions</span>
       </p>
@@ -52,7 +52,7 @@
       {% if upcoming %}
         <section aria-labelledby="upcoming-heading">
           <header class="hstack justify-between results-heading">
-            <h2 id="upcoming-heading">Opening soon</h2>
+            <h2 id="upcoming-heading">Upcoming</h2>
             <a href="{% url 'grants' %}?status=upcoming">All upcoming →</a>
           </header>
           <ol class="unstyled grant-list">

@@ -71,7 +71,7 @@ def _icon(org):
 
 def scheme_suggestions(qs, text, limit=10):
     rows = ranked(search(qs, text), text).select_related('organization__icon')[:limit]
-    status = {'closed': 'Closed', 'upcoming': 'Opening soon'}
+    status = {'closed': 'Closed', 'upcoming': 'Upcoming'}
     return [{'title': s.name, 'subtitle': f'{short_name(s.organization.name)} · {s.get_grant_type_display()}',
              'badge': status.get(s.availability, ''), 'icon': _icon(s.organization),
              'url': reverse('grant', args=[s.slug])} for s in rows]

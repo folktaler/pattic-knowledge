@@ -20,7 +20,7 @@ PER_PAGE = 30
 STATUSES = [
     ('active', 'Active'),
     ('open', 'Open'),
-    ('upcoming', 'Opening soon'),
+    ('upcoming', 'Upcoming'),
     ('closed', 'Closed'),
     ('all', 'All'),
 ]
@@ -44,6 +44,7 @@ def status_q(*statuses, prefix=''):
         'open': started & not_ended,
         'upcoming': Q(**{f'{p}starts_at__gt': now}),
         'closed': Q(**{f'{p}ends_at__lt': now}),
+        'none': Q(pk__in=[]),
     }
     by_status['active'] = by_status['open'] | by_status['upcoming']
     if not statuses or 'all' in statuses:
@@ -55,8 +56,9 @@ def status_q(*statuses, prefix=''):
 
 
 def parse_statuses(request):
-    """?status=open&status=upcoming…; the UI sends one, the API may send several. Defaults to active."""
-    return [s for s in request.GET.getlist('status') if s in dict(STATUSES)] or ['active']
+    """Accept multiple statuses and preserve an explicitly empty checkbox selection."""
+    values = request.GET.getlist('status')
+    return [s for s in values if s in dict(STATUSES)] or (['none'] if 'none' in values else ['active'])
 
 
 def country_rule_q(prefix, code='IN'):
@@ -186,9 +188,11 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     query = request.GET.get('q', '').strip()
     statuses = parse_statuses(request)
     selected = set(statuses)
-    if 'active' in selected or {'open', 'upcoming'} <= selected:
-        selected = (selected - {'open', 'upcoming'}) | {'active'}
-    selected_status = 'all' if 'all' in selected else next(iter(selected)) if len(selected) == 1 else ''
+    if 'all' in selected:
+        selected = {'open', 'upcoming', 'closed'}
+    elif 'active' in selected:
+        selected = (selected - {'active'}) | {'open', 'upcoming'}
+    selected.discard('none')
     min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
     rates = current_rates()
@@ -250,12 +254,12 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
     return render(request, template, {
         'results': page, 'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
-        'status': selected_status,
-        'statuses': [(k, label, status_counts[k]) for k, label in STATUSES],
+        'selected_statuses': selected,
+        'statuses': [(k, label, status_counts[k]) for k, label in STATUSES if k in {'open', 'upcoming', 'closed'}],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
         'currency': currency,
         'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
-        'filtered': any(f.selected for f in facets) or query or selected_status != 'active' or min_amount or max_amount,
+        'filtered': any(f.selected for f in facets) or query or selected != {'open', 'upcoming'} or min_amount or max_amount,
         'feed_url': feeds.feed_url(request),
         **(extra or {}),
     })

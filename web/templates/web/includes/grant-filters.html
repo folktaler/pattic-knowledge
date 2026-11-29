@@ -15,9 +15,10 @@
       <summary>Status</summary>
       <fieldset>
         <legend class="visually-hidden">Status</legend>
+        <input type="hidden" name="status" value="none">
         {% for key, label, count in statuses %}
           <label class="facet-option">
-            <input type="radio" name="status" value="{{ key }}"{% if key == status %} checked{% endif %}>
+            <input type="checkbox" name="status" value="{{ key }}"{% if key in selected_statuses %} checked{% endif %}>
             <span>{{ label }}</span>
             <small class="text-light count">{{ count|intcomma }}</small>
           </label>
