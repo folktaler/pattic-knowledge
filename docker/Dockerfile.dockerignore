@@ -6,6 +6,8 @@
 !grants/**
 !catalog/
 !catalog/**
+!web/
+!web/**
 !docker/
 !docker/init.sh
 !docker/serve.sh

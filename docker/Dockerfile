@@ -17,9 +17,10 @@ FROM dev AS production
 COPY manage.py ./
 COPY grants/ grants/
 COPY catalog/ catalog/
+COPY web/ web/
 COPY docker/init.sh docker/serve.sh docker/
 # Build-only placeholders; no database or production credentials are needed.
-RUN DJANGO_SECRET_KEY=build-only POSTGRES_PASSWORD=build-only \
+RUN DJANGO_SECRET_KEY=build-only SECRETS_KEY=build-only POSTGRES_PASSWORD=build-only \
     python manage.py collectstatic --noinput \
     && mkdir -p /app/media && chown 1000:1000 /app/media
 USER 1000:1000
