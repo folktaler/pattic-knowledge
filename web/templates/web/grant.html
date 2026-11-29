@@ -81,7 +81,7 @@
   <div class="row record">
     <article class="col-8">
       {% if status == 'closed' %}
-        <div role="alert" data-variant="warning" class="mb-8">This call closed on {{ scheme.ends_at|date:"j M Y" }}.{% if next_rounds %} See the <a href="{% url 'grant' next_rounds.0.slug %}">newer round</a>.{% endif %}</div>
+        <div role="alert" data-variant="warning" class="mb-8">This listing closed on {{ scheme.ends_at|date:"j M Y" }}.{% if next_rounds %} See the <a href="{% url 'grant' next_rounds.0.slug %}">newer round</a>.{% endif %}</div>
       {% endif %}
 
       {% if scheme.description %}
