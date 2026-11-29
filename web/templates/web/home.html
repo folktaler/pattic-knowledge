@@ -1,5 +1,5 @@
 {% extends 'web/base.html' %}
-{% load static web %}
+{% load web %}
 
 {% block head %}{{ ld|ld_json }}{% endblock %}
 
@@ -27,7 +27,6 @@
         <span aria-hidden="true">·</span>
         <span><a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong></a> institutions</span>
       </p>
-      <a href="https://mosaichq.org"><img src="{% static 'web/mosaic.svg' %}" alt="Mosaic" width="105"></a>
     </div>
   </div>
 </section>
