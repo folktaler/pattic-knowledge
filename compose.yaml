@@ -27,11 +27,11 @@ services:
       - .:/app
     ports:
       - '127.0.0.1:${PORT:-8000}:8000'
-    # Prod joins the reverse proxy's network (PROXY_NETWORK), where it is reachable as grants:8000.
+    # Prod joins the reverse proxy's network (PROXY_NETWORK), where it is reachable as indiagrants:8000.
     networks:
       default:
       proxy:
-        aliases: [grants]
+        aliases: [indiagrants]
     depends_on:
       postgres:
         condition: service_healthy
