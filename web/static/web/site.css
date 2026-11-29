@@ -115,6 +115,7 @@ fieldset.group { margin: 0; }
 }
 
 th[aria-sort] > a {
+  display: inline-block;
   position: relative;
   white-space: nowrap;
 
@@ -240,6 +241,11 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 .row.listing { column-gap: var(--space-10); }
+
+.institutions-table {
+  table-layout: fixed;
+  min-width: 640px;
+}
 
 .filters {
   details { margin-top: var(--space-6); }

@@ -23,7 +23,7 @@
             <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
           </fieldset>
         </div>
-        <input type="hidden" name="sort" value="{% if sort != 'open' %}{{ sort }}{% endif %}">
+        <input type="hidden" name="sort" value="{% if sort != 'active' %}{{ sort }}{% endif %}">
         {% if country %}<input type="hidden" name="country" value="{{ country }}">{% endif %}
 
         <details open>
@@ -81,11 +81,18 @@
 
       {% if results %}
         <div class="table">
-          <table>
+          <table class="institutions-table">
+            <colgroup>
+              <col style="width: 46%">
+              <col style="width: 22%">
+              <col style="width: 16%">
+              <col style="width: 9%">
+              <col style="width: 7%">
+            </colgroup>
             <thead>
               <tr>
                 {% for column in sort_headers %}
-                  <th scope="col"{% if column.key == 'open' %} class="num" title="Accepting applications now"{% endif %}{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}><a class="unstyled" href="{% querystring sort=column.next page=None %}">{{ column.label }}{% if column.direction %}<span aria-hidden="true">{% if column.direction == 'ascending' %}↑{% else %}↓{% endif %}</span>{% endif %}</a></th>
+                  <th scope="col"{% if column.key == 'active' %} class="num"{% endif %}{% if column.direction %} aria-sort="{{ column.direction }}"{% endif %}><a class="unstyled"{% if column.key == 'active' %} title="Open or upcoming grants"{% endif %} href="{% querystring sort=column.next page=None %}">{{ column.label }}{% if column.direction %}<span aria-hidden="true">{% if column.direction == 'ascending' %}↑{% else %}↓{% endif %}</span>{% endif %}</a></th>
                 {% endfor %}
                 <th scope="col" class="num">All</th>
               </tr>
@@ -96,7 +103,7 @@
                   <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'institution' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
                   <td><a class="unstyled" href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
                   <td>{% if org.country %}<a class="unstyled" href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
-                  <td class="num"><a href="{% url 'institution' org.slug %}">{{ org.open_count|intcomma }}</a></td>
+                  <td class="num"><a href="{% url 'institution' org.slug %}?status=open&amp;status=upcoming">{{ org.active_count|intcomma }}</a></td>
                   <td class="num text-light">{{ org.total|intcomma }}</td>
                 </tr>
               {% endfor %}
