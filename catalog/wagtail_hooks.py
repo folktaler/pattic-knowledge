@@ -73,6 +73,13 @@ class EditorialFilterSet(WagtailFilterSet):
 
 
 class SchemeFilterSet(EditorialFilterSet):
+    pending_review = django_filters.BooleanFilter(method='filter_pending_review', label='Pending review')
+
+    def filter_pending_review(self, queryset, name, value):
+        from .review import pending_schemes
+        pending = pending_schemes(queryset)
+        return pending if value else queryset.exclude(pk__in=pending.values('pk'))
+
     availability = django_filters.ChoiceFilter(
         choices=[('upcoming', 'Upcoming'), ('open', 'Open'), ('closed', 'Closed'), ('current', 'Upcoming or open')],
         method='filter_availability', widget=forms.RadioSelect, empty_label='All')
@@ -110,6 +117,9 @@ class SchemeEditView(EditView):
     """Say up front why a scheme is awaiting editors."""
     def get(self, request, *args, **kwargs):
         scheme = self.object
+        if scheme.pending_evidence.exists():
+            messages.warning(request, 'Source evidence needs review. Check the rejected fields under Manual review, '
+                             'correct the scheme, then publish. Saving a draft keeps it pending.')
         if scheme.source_review_required:
             _, differences = scheme.source_differences()
             messages.warning(request, (f'The source now disagrees with protected fields: {", ".join(d[1] for d in differences)}. '
@@ -124,7 +134,7 @@ class SchemeEditView(EditView):
     def get_success_url(self):
         # "Accept changes" returns to the review queue.
         if self.request.POST.get('action-publish') == 'accept':
-            return f'{super().get_success_url()}?availability=current&source_review_required=True'
+            return f'{super().get_success_url()}?pending_review=True'
         return super().get_success_url()
 
 
@@ -161,6 +171,7 @@ def scheme_menu():
     return SubmenuMenuItem('Schemes', Menu(items=[
         SchemeMenuItem('Open', f'{url}?availability=current', icon_name='doc-full', order=1),
         SchemeMenuItem('Closed', f'{url}?availability=closed', icon_name='doc-empty', order=2),
+        SchemeMenuItem('Pending review', f'{url}?pending_review=True', icon_name='edit', order=3),
     ]), icon_name='doc-full', order=100)
 
 
@@ -307,7 +318,14 @@ class ExtractionViewSet(SnippetViewSet):
         return Extraction.objects.annotate(documents_count=Count('documents', distinct=True))
 
 
+@hooks.register('register_admin_viewset')
+def adapter_viewset():
+    from .adapter_views import AdapterViewSet
+    return AdapterViewSet()
+
+
 class PipelineViewSetGroup(SnippetViewSetGroup):
+    submenu_hook = 'register_pipeline_menu_item'
     menu_label = 'Pipeline'
     menu_icon = 'cogs'
     menu_order = 120

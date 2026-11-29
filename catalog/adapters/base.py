@@ -22,6 +22,7 @@ from django.utils.datastructures import CaseInsensitiveMapping
 
 from ..text import VERSION as TEXT_VERSION, document_context, to_text
 from ..http import cooldown, pace, retry_delay
+from .. import health
 from . import browser
 
 
@@ -237,7 +238,10 @@ class Adapter(ABC):
                 job.write(f'GET {url}: unchanged response, reusing parsed text')
             self._documents[url] = last
             return last
-        text = self.to_text(body, content_type, final_url)
+        try:
+            text = self.to_text(body, content_type, final_url)
+        except Exception as error:
+            raise health.SourceError('parse_failed', str(error), url, 'parse') from error
         identity = {'url': url, 'sha256': hashlib.sha256(text.encode()).hexdigest()}
         values = {'job': job, 'final_url': final_url, 'content_type': content_type,
                   'parser_version': self.parser_version, 'body_sha256': digest,
@@ -288,7 +292,8 @@ class Adapter(ABC):
                     # Release connections before another extraction takes this slot.
                     connections.close_all()
 
-        def fail(call, error):
+        def fail(call, error, stage):
+            health.observe(job, error, stage, call.official_url, call.slug)
             job.failed += 1
             job.write(f'{call.slug}: failed: {error!r}')
             job.save()
@@ -301,6 +306,8 @@ class Adapter(ABC):
             job.write(f'{call.slug}: {result}')
             job.save()
 
+        stage = 'configuration'
+        job.health = {'parser_version': self.parser_version}
         try:
             settings = PipelineSettings.load()
             workers = settings.llm_concurrency
@@ -310,13 +317,15 @@ class Adapter(ABC):
             schema = llm.schema()
             prompt = settings.prompt_for(job.adapter)
             version = llm.prompt_version(settings.llm_provider + settings.model + prompt, schema)
+            stage = 'discovery'
             calls = list(self.calls())
             if not calls:
                 if not self.empty_message:
-                    raise RuntimeError('The source listed no calls; the adapter may need updating.')
+                    raise health.SourceError('selector_missing', 'The source listed no calls; the adapter may need updating.', self.base_url)
                 job.write(self.empty_message)
             if len({call.slug for call in calls}) != len(calls):
                 raise ValueError('The source listed duplicate call slugs.')
+            job.health['discovery_ok'] = True
             job.found = len(calls)
             job.write(f'{job.adapter}: {job.found} calls, {workers} extraction workers '
                       f'({settings.llm_provider} {settings.model}, prompt version {version})')
@@ -325,6 +334,7 @@ class Adapter(ABC):
                 pending = {}
                 for call in calls:
                     try:
+                        stage = 'prepare'
                         call.categories = categories.fixed(self, call.name)
                         docs, cached = pipeline.prepare(self, call, version)
                         context = f'Funder: {job.organization.name}\nCall: {call.name}\n\n{document_context(docs)}'
@@ -333,6 +343,7 @@ class Adapter(ABC):
                             if call.categories or (checked.get('categories') or {}).get('version') == \
                                     categories.signature(self, call.name, settings.model):
                                 job.write(f'{call.slug}: reusing extraction')
+                                stage = 'publication'
                                 publish(call, docs, fields, checked)
                                 continue
                             job.write(f'{call.slug}: reusing extraction; reclassifying categories')
@@ -342,35 +353,46 @@ class Adapter(ABC):
                         job.write(f'{call.slug}: skipped withdrawn call: {error}')
                         job.save()
                     except Exception as error:
-                        fail(call, error)
+                        fail(call, error, stage)
                 for future in as_completed(pending):
                     call, docs = pending[future]
                     try:
+                        stage = 'extraction'
                         data, usage, cached = future.result()
                         if cached:
+                            stage = 'publication'
                             publish(call, docs, *cached, usage=usage)
                             continue
+                        stage = 'evidence'
                         record = data.pop('categories_evidence', None)
                         fields, checked, notes = pipeline.verify(data, docs)
                         if record:
                             checked['categories'] = record
                         for note in notes:
                             job.write(f'{call.slug}: {note}')
-                        if any(checked[name]['status'] == 'rejected' for name in evidence.CRITICAL if name not in call.facts):
+                        scheme = Scheme.objects.filter(slug=call.slug).first()
+                        protected = set(scheme.protected_fields) if scheme else set()
+                        if any(checked[name]['status'] == 'rejected' for name in evidence.CRITICAL
+                               if name not in call.facts and name not in protected):
                             extraction = Extraction.objects.create(
-                                scheme=Scheme.objects.filter(slug=call.slug).first(), model=settings.model,
+                                scheme=scheme, model=settings.model,
                                 prompt_version=version, doc_kind=c.DocKind.NEW_CALL, output={**fields, **call.facts},
                                 raw_output=data, evidence=checked, status=c.ExtractionStatus.NEEDS_SOURCE)
                             extraction.documents.set(docs)
-                            raise ValueError(f'Evidence needs review (extraction {extraction.pk}); publication withheld.')
+                            from ..review import attach_held
+                            attach_held(extraction, job.organization)
+                            raise health.SourceError('evidence_rejected', f'Evidence needs review (extraction {extraction.pk}); publication withheld.', call.official_url, 'evidence')
+                        stage = 'publication'
                         publish(call, docs, fields, checked, data, usage)
                     except Exception as error:
-                        fail(call, error)
+                        fail(call, error, stage)
             job.status = (c.JobStatus.SUCCESS if not job.failed else
                           c.JobStatus.PARTIAL if job.failed < job.found else c.JobStatus.FAILED)
         except Exception as error:
+            health.observe(job, error, stage, self.base_url)
             job.write(f'failed: {error!r}')
             job.status = c.JobStatus.FAILED
+        health.finish(job, self._documents.values())
         job.finished_at = timezone.now()
         job.write(f'{job.status} in {time.monotonic() - started:.0f}s: {job.found} found, {job.created} created, '
                   f'{job.updated} updated, {job.failed} failed')

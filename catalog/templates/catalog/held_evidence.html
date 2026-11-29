@@ -1,0 +1,12 @@
+{% with held=self.instance.held_evidence %}
+{% if held %}
+  <h2>Evidence needing review</h2>
+  <p>Check these values against the official sources and correct the scheme in the other tabs. Publishing acknowledges this evidence; saving a draft keeps it pending.</p>
+  <p><a href="{% url 'wagtailsnippets_catalog_extraction:inspect' held.extraction.pk %}">Inspect extraction #{{ held.extraction.pk }}</a></p>
+  <table class="listing">
+    <thead><tr><th>Field</th><th>Extracted value (unverified)</th><th>Why it was held</th></tr></thead>
+    <tbody>{% for item in held.rejections %}<tr><td>{{ item.field }}</td><td><code>{{ item.value }}</code></td><td>{{ item.reason }}{% if item.quote %}<br><code>{{ item.quote }}</code>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  <ul>{% for doc in held.extraction.documents.all %}<li><a href="{{ doc.url }}" rel="noreferrer">{{ doc.url }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endwith %}

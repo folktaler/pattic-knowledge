@@ -90,9 +90,10 @@
     {% endpanel %}
   {% endif %}
   {% if adapters %}
-    {% panel id='adapter-health' heading='Adapter health' classname='w-panel--dashboard' %}
-      <p>Enabled adapters only. Failure rate = failed + partially failed jobs / completed jobs in the last 30 days. Queued and cancelled jobs are excluded. Last success uses retained history.</p>
-      <div class="catalog-dashboard__scroll" tabindex="0" role="region" aria-label="Adapter failure rates">
+    {% panel id='adapter-health' heading='Pipeline outcomes' classname='w-panel--dashboard' %}
+      <p><a href="{% url 'catalog_adapters:index' %}">Review adapter health and next steps</a></p>
+      <p>Enabled adapters only. Includes extraction and evidence holds; this is not source health. Failure rate = failed + partially failed jobs / completed jobs in the last 30 days. Queued and cancelled jobs are excluded. Last success uses retained history.</p>
+      <div class="catalog-dashboard__scroll" tabindex="0" role="region" aria-label="Pipeline outcomes by adapter">
         <table class="listing">
           <thead><tr><th>Adapter</th><th>Completed · 30d</th><th>Failed / partial</th><th>Failure rate</th><th>Latest job</th><th>Last success</th></tr></thead>
           <tbody>

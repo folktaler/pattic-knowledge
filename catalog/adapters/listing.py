@@ -8,6 +8,7 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 from bs4 import BeautifulSoup
 
 from ..text import clean_title
+from ..health import SourceError, observe
 from .base import Adapter, Call
 from .browser import SourceBlocked
 
@@ -96,7 +97,9 @@ class ListingAdapter(Adapter):
                 soup, final = self.page(url)
                 items = soup.select(listing.items)
                 if not items:
-                    raise ValueError(f'Listing selector {listing.items!r} matched nothing at {final}')
+                    raise SourceError('selector_missing', f'Listing selector {listing.items!r} matched nothing at {final}', final)
+                if self.job:
+                    self.job.health['listing_items'] = self.job.health.get('listing_items', 0) + len(items)
                 for item in items:
                     link = item.select_one(listing.link) if listing.link else item
                     title = item.select_one(listing.title) if listing.title else link
@@ -126,6 +129,9 @@ class ListingAdapter(Adapter):
                 url = absolute(final, next_link.get('href', ''))
                 if urlsplit(url).netloc != urlsplit(final).netloc:
                     raise ValueError(f'Pagination leaves source host: {url}')
+            else:
+                if listing.next_page and self.job:
+                    observe(self.job, SourceError('pagination_limit', 'More pages exist beyond the configured limit.', url), 'discovery', warning=True)
 
     def documents(self, call):
         """Fetch the call and its explicitly linked documents, one level deep."""
@@ -136,7 +142,7 @@ class ListingAdapter(Adapter):
             soup, final = self.page(call.official_url)
             roots = soup.select(self.content)
             if not roots:
-                raise ValueError(f'Call content selector {self.content!r} matched nothing at {final}')
+                raise SourceError('selector_missing', f'Call content selector {self.content!r} matched nothing at {final}', final, 'parse')
             host = urlsplit(final).hostname
             hosts = {host, host.removeprefix('www.'), 'www.' + host.removeprefix('www.'), *self.attachment_hosts}
             for root in roots:
@@ -158,4 +164,5 @@ class ListingAdapter(Adapter):
                     raise
                 if self.job:
                     self.job.write(f'Optional attachment unavailable {url}: {error}')
+                    observe(self.job, SourceError('optional_document', str(error), url, 'fetch'), 'fetch', warning=True)
         return documents

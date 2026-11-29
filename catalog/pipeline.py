@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import choices as c, evidence as evidence_check
+from .health import SourceError
 from .adapters import ADAPTERS
 from .countries import COUNTRIES
 from .editorial import value as current_value, proposed_value
@@ -71,7 +72,7 @@ def apply(org, call, docs, fields, evidence, settings, version, raw_output=None,
     scheme = Scheme.objects.select_for_update().filter(slug=call.slug).first()
     # Automated publication must not overwrite a draft, lock, or editorial withdrawal.
     if scheme and (scheme.locked or scheme.has_unpublished_changes or not scheme.live):
-        raise ValueError('Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.')
+        raise SourceError('editorial', 'Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.', call.official_url, 'publication')
     last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     output = {**fields, **call.facts}
     if last:
@@ -130,7 +131,7 @@ def prepare(adapter, call, version):
     """Fetch documents and resolve cached extraction data on the calling thread."""
     scheme = Scheme.objects.filter(slug=call.slug).first()
     if scheme and (scheme.locked or scheme.has_unpublished_changes or not scheme.live):
-        raise ValueError('Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.')
+        raise SourceError('editorial', 'Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.', call.official_url, 'publication')
     last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
     docs, dropped = within_budget(docs, limit=adapter.context_limit)
@@ -141,7 +142,7 @@ def prepare(adapter, call, version):
     if any(re.search(withdrawn, doc.text, re.I) for doc in docs):
         raise WithdrawnCall('The source explicitly says this programme is discontinued or retired.')
     if not docs or not any(doc.text.strip() for doc in docs):
-        raise ValueError('Call has no document text.')
+        raise SourceError('empty_text', 'Call has no document text.', call.official_url, 'parse')
     facts = call.facts
     if (not adapter.llm_only and last and last.prompt_version == version
             and sorted(d.text for d in docs) == sorted(last.documents.values_list('text', flat=True))

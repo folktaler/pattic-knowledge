@@ -36,7 +36,7 @@ class DashboardTests(TestCase):
         self.assertEqual(tiles['Closing in 7 days'], 1)
         cards = {tile['label']: tile for group in context['groups'] for tile in group['tiles']}
         self.assertEqual([block['label'] for block in cards['Awaiting editors']['blocks']],
-                         ['Source changes', 'Drafts', 'Verification overdue', 'Held evidence', 'Suggestions'])
+                         ['Source changes', 'Drafts', 'Verification overdue', 'Pending review', 'Suggestions'])
         # Jobs finished before the batch was queued are not part of it.
         self.assertEqual([(row['label'], row['done'], row['total']) for row in cards['Job queue']['progress']], [('Full pipeline', 0, 2)])
         anrf = next(row for row in context['adapters'] if row['name'] == ADAPTERS['anrf'].organization['name'])
@@ -108,7 +108,7 @@ class DashboardTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse('wagtailadmin_home'))
         self.assertContains(response, 'Adapters enabled')
-        self.assertContains(response, 'Adapter failure rates')
+        self.assertContains(response, 'Pipeline outcomes by adapter')
         self.assertNotContains(response, 'LLM token usage')
         Extraction.objects.create(doc_kind='new_call', model='m', prompt_version='v', input_tokens=1, output_tokens=1)
         self.assertContains(self.client.get(reverse('wagtailadmin_home')), 'LLM token usage')
@@ -119,6 +119,6 @@ class DashboardTests(TestCase):
         self.assertContains(response, 'Closing in 7 days')
         self.assertContains(response, 'Verification overdue')
         self.assertNotContains(response, 'Held evidence')
-        self.assertNotContains(response, 'Adapter failure rates')
+        self.assertNotContains(response, 'Pipeline outcomes by adapter')
         self.assertNotContains(response, 'Pipeline data')
         self.assertNotContains(response, 'LLM token usage')

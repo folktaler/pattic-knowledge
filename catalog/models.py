@@ -127,18 +127,21 @@ class ReviewTab(ObjectList):
     class BoundPanel(ObjectList.BoundPanel):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
-            if count := len(getattr(self.form, 'differences', [])):
+            if count := len(getattr(self.form, 'differences', [])) + bool(getattr(self.form, 'held', None)):
                 self.heading = f'{self.heading} ({count})'
 
 
 class SchemeAdminForm(WagtailAdminModelForm):
     source_extraction_id = forms.IntegerField(required=False, widget=forms.HiddenInput)
+    held_extraction_id = forms.IntegerField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.source, self.differences = self.instance.source_differences()
         self.initial['source_extraction_id'] = self.source.pk if self.source else None
-        if self.source:
+        self.held = self.instance.pending_evidence.first() if self.instance.pk else None
+        self.initial['held_extraction_id'] = self.held.pk if self.held else None
+        if self.source or self.held:
             self.fields['slug'].disabled = True
             self.fields['slug'].help_text = 'Source identity; cannot be changed for an imported scheme.'
 
@@ -147,6 +150,8 @@ class SchemeAdminForm(WagtailAdminModelForm):
         from .editorial import FUNDING, protect
         from .pipeline import to_model
         protected = set(data.get('protected_fields', []))
+        if self.data.get('action-publish') and data.get('held_extraction_id') != (self.held.pk if self.held else None):
+            raise ValidationError('New held evidence is available. Reload this page before publishing.')
         if protected & FUNDING and not FUNDING <= protected:
             self.add_error('protected_fields', 'Manage amount, currency, period and application fee together; select or clear all five.')
         # "Accept changes" is a publish button carrying the per-field current/source choices.
@@ -282,6 +287,7 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             InlinePanel('documents', heading='Official documents', label='Document'),
         ], heading='Application'),
         ReviewTab([
+            HelpPanel(template='catalog/held_evidence.html'),
             MultiFieldPanel([
                 HelpPanel(template='catalog/source_proposals.html'),
             ], heading='Source changes'),
@@ -312,6 +318,22 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
     @property
     def latest_extraction(self):
         return self.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if self.pk else None
+
+    @property
+    def pending_evidence(self):
+        from .review import pending_extractions
+        return pending_extractions().filter(scheme=self)
+
+    @property
+    def held_evidence(self):
+        record = self.pending_evidence.first() if self.pk else None
+        if not record:
+            return None
+        return {'extraction': record, 'rejections': [
+            {'field': name, 'reason': value.get('reason', ''), 'quote': value.get('quote', ''),
+             'value': record.raw_output.get(name)}
+            for name, value in record.evidence.items()
+            if isinstance(value, dict) and value.get('status') == 'rejected']}
 
     def source_differences(self):
         """Latest extraction and the protected fields where it disagrees with this scheme."""
@@ -573,6 +595,9 @@ class Job(models.Model):
     updated = models.PositiveIntegerField(default=0)
     failed = models.PositiveIntegerField(default=0)
     log = models.TextField(blank=True)
+    health = models.JSONField(default=dict, blank=True, help_text='Structured stage outcomes and source measurements.')
+    available_at = models.DateTimeField(default=timezone.now, help_text='Earliest time a queued job may run.')
+    auto_attempt = models.PositiveSmallIntegerField(default=0, help_text='Bounded automatic recovery attempt.')
     retry_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='retries')
 
     class Meta:

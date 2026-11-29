@@ -989,8 +989,11 @@ class EvidenceTests(TestCase):
         adapter = ANRF(Job.objects.create(adapter='anrf'))
         with patch.object(adapter, 'calls', return_value=[call]), patch.object(adapter, 'fetch', return_value=doc), patch('catalog.models.PipelineSettings.load', return_value=settings), patch('catalog.llm.extract', return_value=(data, {})):
             self.assertEqual(adapter.run().status, 'failed')
-        self.assertFalse(Scheme.objects.exists())
+        scheme = Scheme.objects.get()
+        self.assertFalse(scheme.live)
+        self.assertTrue(scheme.has_unpublished_changes)
         record = Extraction.objects.get()
+        self.assertEqual(record.scheme_id, scheme.pk)
         self.assertEqual(record.status, 'needs_source')
         self.assertEqual(record.output['applicant_countries'], ['IN'])
         self.assertEqual(record.evidence['ends_at']['reason'], 'value not found in any source document')

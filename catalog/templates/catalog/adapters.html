@@ -1,0 +1,62 @@
+{% extends "wagtailadmin/base.html" %}
+{% load wagtailadmin_tags %}
+{% block titletag %}Adapters{% endblock %}
+{% block content %}
+  {% include "wagtailadmin/shared/header.html" with title="Adapters" icon="cogs" %}
+  <div class="nice-padding">
+    <p>Enabled adapters. Repeated issues on live checks at least 12 hours apart need attention. Live checks become overdue after 10 days (weekly runs plus grace). LLM-only runs do not refresh source health. Extraction failures and editorial holds do not affect adapter health. Statistics use retained history.</p>
+  </div>
+  <div class="w-tabs" data-controller="w-tabs" data-action="popstate@window->w-tabs#select" data-w-tabs-use-location-value="true">
+    <div class="w-tabs__wrapper">
+      <div role="tablist" class="w-tabs__list" aria-label="Adapter health" data-action="keydown.right->w-tabs#selectNext keydown.left->w-tabs#selectPrevious keydown.home->w-tabs#selectFirst keydown.end->w-tabs#selectLast">
+        {% for tab in tabs %}{% include "wagtailadmin/shared/tabs/tab_nav_link.html" with tab_id=tab.id title=tab.title %}{% endfor %}
+      </div>
+    </div>
+    <div class="tab-content">
+      {% for tab in tabs %}
+        <section id="tab-{{ tab.id }}" role="tabpanel" aria-labelledby="tab-label-{{ tab.id }}" class="w-tabs__panel nice-padding" hidden data-w-tabs-target="panel" data-action="w-focus:focus->w-tabs#selectInside">
+          {% if tab.rows %}
+          <table class="listing">
+            <thead><tr><th>Adapter</th><th>Health / next step</th><th>Last live run</th><th>History</th></tr></thead>
+            <tbody>
+              {% for row in tab.rows %}
+              <tr>
+                <td class="title"><h2><a href="{% url 'wagtailsnippets_catalog_job:list' %}?adapter={{ row.key }}">{{ row.name }}</a></h2><p>{{ row.key }}{% if row.source_url %} · <a href="{{ row.source_url }}" rel="noreferrer">Source</a>{% endif %}</p></td>
+                <td>
+                  <strong>{{ row.state }}</strong>
+                  {% if row.stale %}<p>No completed live check in the last 10 days. Check scheduling and the worker.</p>{% endif %}
+                  {% if not row.latest %}<p>No completed live run. Enable a full run in System settings to establish health.</p>{% endif %}
+                  {% for reason in row.reasons|slice:":3" %}
+                    <p><strong>{{ reason.stage|capfirst }}:</strong> {{ reason.action }}<br><small>{{ reason.checks }} spaced check{{ reason.checks|pluralize }} · since {{ reason.since|date:"d M Y" }}{% if reason.url %} · <a href="{{ reason.url }}" rel="noreferrer">Affected source</a>{% endif %}</small></p><p><code>{{ reason.message }}</code></p>
+                  {% endfor %}
+                  {% if row.reasons|length > 3 %}<p>{{ row.reasons|length }} affected resources; see the job log for all details.</p>{% endif %}
+                  {% if row.active %}<p><a href="{% url 'wagtailsnippets_catalog_job:inspect' row.active.pk %}">{{ row.active.get_status_display }}{% if row.active.llm_only %} (LLM only){% endif %}</a>{% if row.active.auto_attempt %} · recovery {{ row.active.auto_attempt }}/2 · after {{ row.active.available_at|date:"d M H:i" }}{% endif %}</p>{% endif %}
+                </td>
+                <td>{% if row.latest %}
+                  <a href="{% url 'wagtailsnippets_catalog_job:inspect' row.latest.pk %}">{{ row.latest.finished_at|date:"d M Y, H:i" }}</a><br>
+                  {{ row.latest.found }} calls · {{ row.source_failed }} source failures<br>
+                  {% if row.review_count %}<a href="{% url 'wagtailsnippets_catalog_scheme:list' %}?pending_review=True&amp;organization={{ row.latest.organization_id }}">{{ row.review_count }} calls held in this run</a><br>{% endif %}
+                  {{ row.latest.created }} created · {{ row.latest.updated }} updated
+                  {% if row.latest.health.origin %}<br>Diagnostics recovered from job logs{% elif row.latest.health.discovery_ok %}<br>{{ row.latest.health.documents|default:0 }} documents · {{ row.latest.health.text_chars|default:0 }} text characters{% endif %}
+                  {% if row.latest.health.listing_items %}<br>{{ row.latest.health.listing_items }} listing items matched{% endif %}
+                  {% if perms.catalog.retry_job and not row.active and row.unhealthy %}
+                    {% if row.latest.status == 'failed' or row.latest.status == 'partial' %}
+                      <form method="post" action="{% url 'catalog_job_retry' row.latest.pk %}">{% csrf_token %}<button class="button button-small button-secondary" type="submit">Retry</button></form>
+                    {% endif %}
+                  {% endif %}
+                {% else %}—{% endif %}</td>
+                <td>{{ row.failures }} with source issues / {{ row.runs }} live runs in 30 days<br>
+                  Last healthy: {% if row.success %}<a href="{% url 'wagtailsnippets_catalog_job:inspect' row.success.pk %}">{{ row.success.finished_at|date:"d M Y" }}</a>{% else %}Not recorded{% endif %}<br>
+                  Discovery checked: {% if row.discovery %}{{ row.discovery.finished_at|date:"d M Y" }}{% else %}Not recorded{% endif %}
+                  {% if row.llm %}<br>LLM only: <a href="{% url 'wagtailsnippets_catalog_job:inspect' row.llm.pk %}">{{ row.llm.get_status_display }}, {{ row.llm.finished_at|date:"d M Y" }}</a>{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}<p>No {{ tab.id }} adapters.</p>{% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

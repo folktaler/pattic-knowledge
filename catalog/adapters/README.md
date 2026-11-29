@@ -97,3 +97,41 @@ There is no unbounded retry loop. This is a useful fallback, not guaranteed acce
 Adapter options: `browser_ready` waits for a CSS selector on asynchronous pages;
 `attachment_include` overrides attachment exclusions; `context_limit` raises the
 default 60,000-character document budget, up to 180,000.
+
+## Adapter health
+
+Pipeline → Adapters groups enabled adapters into Unhealthy and Healthy. Jobs record
+structured failure stages/reasons, discovery counts, document/text
+counts and parser versions. LLM-only jobs never refresh live-source health.
+Repeated issues on checks at least 12 hours apart need attention; one-off issues
+remain Watching. Completed live checks older than 10 days are Overdue (a weekly
+schedule plus three days' grace). Never-run sources are Unverified. Older jobs
+remain usable, but have no structured reason; repeated old failures still need review.
+
+A drop below 30% of the last five healthy runs' median is flagged after at least
+three samples (minimum baseline: five calls or 1,000 text characters). This is a
+review signal, not proof of breakage. Unchanged grants and explicitly empty sources
+are valid. Listing page limits and missing optional documents are warnings.
+
+Only transient source failures receive automatic recovery: at most two queued
+retries, after 12 and 24 hours plus up to 30 minutes of jitter. Existing response and
+extraction caches avoid repeating unchanged work. Deterministic, editorial,
+evidence and LLM failures do not automatically retry. Manual retries start a new
+recovery budget. The queue worker honours `available_at`; a queued retry does not
+hide the preceding failure. No notifications or incident records are created.
+History cleanup retains the five latest instrumented live jobs per adapter/status
+so the health baseline survives cleanup. No health is inferred from absence of new
+grants, and no source is disabled or scheme unpublished by these health checks.
+
+Adapter health concerns discovery, fetching and parsing only. Extraction/provider,
+evidence and editorial outcomes remain in job logs but do not make a working
+source unhealthy. Held-call counts are separate from source failures.
+
+Schemes → Pending review includes held evidence, protected-field source changes
+and unpublished drafts. New held calls become unpublished Scheme drafts; existing
+schemes are never overwritten by a hold. The Manual review tab shows rejected
+values/reasons and source documents. A published revision acknowledges holds that
+predate that revision; saving a draft does not. A newer successful extraction also
+supersedes old holds. Historical evidence stays intact, and cleanup preserves
+unresolved holds. Historical diagnostics recovered from logs are labelled and
+excluded from anomaly baselines.

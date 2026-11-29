@@ -195,15 +195,17 @@ class CatalogDashboardPanel(Component):
 
         if user.has_perm('catalog.view_extraction'):
             tokens = token_usage(timezone.localdate(now))
-            review.append({'label': 'Held evidence', 'value': Extraction.objects.filter(status=c.ExtractionStatus.NEEDS_SOURCE).count(),
-                           'url': listing('extraction', status='needs_source')})
+        if user.has_perm('catalog.view_scheme'):
+            from .review import pending_schemes
+            review.append({'label': 'Pending review', 'value': pending_schemes(Scheme.objects.all()).count(),
+                           'url': listing('scheme', pending_review='True')})
         if user.has_perm('catalog.view_suggestion'):
             review.append({'label': 'Suggestions', 'value': Suggestion.objects.filter(status=c.SuggestionStatus.NEW).count(),
                            'url': listing('suggestion', status='new')})
         if review:
             groups['Editorial review'].append({'label': 'Awaiting editors', 'blocks': review, 'wide': True,
                                                'note': 'For open and upcoming schemes: source changes to review, unpublished edits and no verification in 30 days. '
-                                                       'Plus extractions held for evidence and new reader suggestions.'})
+                                                       'Plus schemes pending review and new reader suggestions.'})
         cache = []
         for model, label, field in [(SourceResource, 'Cached source responses', 'checked_at'),
                                     (FetchedDocument, 'Parsed documents', 'fetched_at'),

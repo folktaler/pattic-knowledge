@@ -1,8 +1,11 @@
 """Durable queue with per-job execution locks and an exclusive maintenance barrier."""
 from contextlib import contextmanager
+from datetime import timedelta
+import random
 
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import F, Q, Window
+from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from . import choices as c
@@ -67,12 +70,14 @@ def execute_next(job_id=None):
                         continue
                     try:
                         stale.status, stale.finished_at = c.JobStatus.FAILED, timezone.now()
+                        from .health import observe, SourceError
+                        observe(stale, SourceError('worker_interrupted', 'Previous scraper exited before completion.', stage='execution'), 'execution')
                         stale.write('Interrupted: previous scraper exited before completing this job. Retry is available.')
                         stale.save()
                     finally:
                         cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, stale.pk])
             active = Job.objects.filter(status=c.JobStatus.RUNNING).values('adapter')
-            queued = Job.objects.filter(status=c.JobStatus.QUEUED).exclude(adapter__in=active).order_by('started_at', 'pk')
+            queued = Job.objects.filter(status=c.JobStatus.QUEUED, available_at__lte=timezone.now()).exclude(adapter__in=active).order_by('started_at', 'pk')
             if job_id is not None:
                 queued = queued.filter(pk=job_id)
             job = queued.first()
@@ -86,9 +91,13 @@ def execute_next(job_id=None):
         try:
             if job.adapter not in ADAPTERS or job.adapter not in PipelineSettings.load().adapters:
                 raise ValueError('Adapter was disabled or removed before execution.')
-            return ADAPTERS[job.adapter](job).run()
+            result = ADAPTERS[job.adapter](job).run()
+            schedule_recovery(result)
+            return result
         except Exception as error:
             job.status, job.finished_at = c.JobStatus.FAILED, timezone.now()
+            from .health import observe
+            observe(job, error, 'execution')
             job.write(f'Job failed: {error!r}')
             job.save()
             return job
@@ -97,6 +106,24 @@ def execute_next(job_id=None):
             if claimed is not None:
                 cursor.execute('SELECT pg_advisory_unlock(%s, %s)', [JOB_LOCK, claimed])
             cursor.execute('SELECT pg_advisory_unlock_shared(%s)', [RUN_LOCK])
+
+
+def schedule_recovery(job):
+    """At most two delayed retries for transient source failures; never retry evidence/LLM failures."""
+    errors = job.health.get('errors', [])
+    if (job.llm_only or job.status not in ('failed', 'partial') or job.auto_attempt >= 2
+            or not errors or not all(e.get('retryable') for e in errors)):
+        return
+    with queue_lock():
+        if job.adapter not in PipelineSettings.load().adapters:
+            return
+        retry, created = enqueue(job.adapter, retry_of=job)
+        if created:
+            retry.auto_attempt = job.auto_attempt + 1
+            retry.available_at = timezone.now() + timedelta(hours=12 if retry.auto_attempt == 1 else 24,
+                                                            minutes=random.randint(0, 30))
+            retry.save(update_fields=['auto_attempt', 'available_at'])
+            retry.write(f'Automatic recovery {retry.auto_attempt}/2, available after {retry.available_at:%Y-%m-%d %H:%M %Z}.')
 
 
 def retry_failed():
@@ -134,13 +161,20 @@ def clear_history(cutoff):
         with queue_lock():
             current = (Extraction.objects.filter(status=c.ExtractionStatus.APPLIED, scheme__isnull=False)
                        .order_by('scheme_id', '-created_at', '-pk').distinct('scheme_id').values('pk'))
-            old = Extraction.objects.filter(created_at__lt=cutoff).exclude(pk__in=current)
+            from .review import pending_extractions
+            old = (Extraction.objects.filter(created_at__lt=cutoff).exclude(pk__in=current)
+                   .exclude(pk__in=pending_extractions().values('pk'))
+                   .exclude(status=c.ExtractionStatus.NEEDS_SOURCE, scheme__isnull=True))
             counts = {'extractions': old.delete()[1].get('catalog.Extraction', 0)}
             counts['documents'] = FetchedDocument.objects.filter(
                 fetched_at__lt=cutoff, extractions__isnull=True).delete()[1].get('catalog.FetchedDocument', 0)
             counts['cached responses'] = SourceResource.objects.filter(
                 checked_at__lt=cutoff).delete()[1].get('catalog.SourceResource', 0)
-            counts['jobs'] = Job.objects.filter(status__in=[c.JobStatus.SUCCESS, c.JobStatus.FAILED,
+            retained = list(Job.objects.exclude(health={}).filter(llm_only=False, status__in=['success', 'partial', 'failed'])
+                            .annotate(rank=Window(RowNumber(), partition_by=[F('adapter'), F('status')],
+                                                  order_by=[F('started_at').desc(), F('pk').desc()]))
+                            .filter(rank__lte=5).values_list('pk', flat=True))
+            counts['jobs'] = Job.objects.exclude(pk__in=retained).filter(status__in=[c.JobStatus.SUCCESS, c.JobStatus.FAILED,
                                                             c.JobStatus.PARTIAL, c.JobStatus.CANCELLED]).filter(
                 Q(finished_at__lt=cutoff) | Q(finished_at__isnull=True, started_at__lt=cutoff)
             ).delete()[1].get('catalog.Job', 0)
