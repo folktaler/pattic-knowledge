@@ -93,3 +93,7 @@ An unresolved challenge fails the call, leaves stored grants unchanged, and
 suppresses further browser attempts on that host for the current adapter run.
 A later run starts fresh. Ordinary HTTP errors (including 404) do not suppress other URLs on the host.
 There is no unbounded retry loop. This is a useful fallback, not guaranteed access to every source.
+
+Adapter options: `browser_ready` waits for a CSS selector on asynchronous pages;
+`attachment_include` overrides attachment exclusions; `context_limit` raises the
+default 60,000-character document budget, up to 180,000.

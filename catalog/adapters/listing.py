@@ -54,6 +54,7 @@ class ListingAdapter(Adapter):
                           r'progress.report|audit|conditions.of.(?:award|grant)|standard.conditions|terms.(?:and|&).conditions|'
                           r'(?:grant|award).agreement')
     attachment_hosts = ()
+    attachment_include = ''
     rendered = False
 
     def page(self, url):
@@ -141,8 +142,10 @@ class ListingAdapter(Adapter):
             for root in roots:
                 for link in root.select('a[href]'):
                     url = absolute(final, link['href'])
+                    label = link.get_text(' ', strip=True) + ' ' + url
                     if (DOCUMENT.search(url) and urlsplit(url).hostname in hosts
-                            and not re.search(self.attachment_exclude, link.get_text(' ', strip=True) + ' ' + url, re.I)):
+                            and ((self.attachment_include and re.search(self.attachment_include, label, re.I))
+                                 or not re.search(self.attachment_exclude, label, re.I))):
                         urls.append(url)
         if len(set(urls)) > 30:
             raise ValueError(f'Too many attachments at {call.official_url}; narrow the content selector')

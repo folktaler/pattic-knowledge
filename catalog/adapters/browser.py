@@ -28,7 +28,8 @@ HEADERS = {
     'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate',
     'Sec-Fetch-Site': 'none', 'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1',
 }
-_LOCK = threading.Lock()
+_PROFILE_LOCKS = [threading.Lock() for _ in range(64)]
+_BROWSER_SLOTS = threading.BoundedSemaphore(4)
 
 
 class SourceBlocked(ValueError):
@@ -42,8 +43,13 @@ def challenged(body, headers):
         return False
     soup = BeautifulSoup(body, 'html.parser')
     title = soup.title.get_text(' ', strip=True) if soup.title else ''
-    return bool(re.search(r'^(just a moment|attention required|access denied|error 403|403 forbidden|verify you are human|pardon our interruption)\b', title, re.I)
+    return bool(re.search(r'^(just a moment|attention required|access denied|request rejected|error 403|403 forbidden|verify you are human|pardon our interruption)\b', title, re.I)
                 or soup.select_one('#challenge-form, #cf-challenge-running, #aws-waf-captcha-container, iframe[src*="/_Incapsula_Resource?"]')
+                or (soup.select_one('script[src*="/_Incapsula_Resource?"]') and not soup.get_text(strip=True))
+                or (soup.select_one('script[src*="/TSPD/"]') and
+                    (not soup.get_text(strip=True) or re.fullmatch(
+                        r'Please enable JavaScript to view the page content\.\s*Your support ID is:\s*\d+\.?',
+                        soup.get_text(' ', strip=True), re.I)))
                 or (soup.select_one('script[src*="awswaf.com"]') and "verify that you're not a robot" in soup.get_text()))
 
 
@@ -197,12 +203,12 @@ def binary_document(context, target):
         page.close()
 
 
-def fetch(url, profile):
+def fetch(url, profile, *, ready_selector=''):
     from playwright.sync_api import Error, sync_playwright
 
     try:
-        # Adapters own their profiles; serialize browser use to avoid profile handoff.
-        with _LOCK, sync_playwright() as playwright, chromium_context(playwright, profile) as context:
+        # Independent sources can render together; never reuse one profile concurrently.
+        with _PROFILE_LOCKS[hash(str(profile)) % len(_PROFILE_LOCKS)], _BROWSER_SLOTS, sync_playwright() as playwright, chromium_context(playwright, profile) as context:
             try:
                 page = context.pages[0] if context.pages else context.new_page()
                 current = []
@@ -247,6 +253,11 @@ def fetch(url, profile):
                                 clicked = challenge_checkbox(page)
                             continue
                         check_status(response.url, response.status, headers)
+                        if ready_selector:
+                            page.wait_for_selector(ready_selector, state='attached', timeout=30000)
+                            body = page.content().encode()
+                            if challenged(body, headers):
+                                raise SourceBlocked(f'Browser challenge returned while waiting for source content: {url}')
                         final = page.url
                     else:
                         check_status(response.url, response.status, headers)

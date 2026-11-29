@@ -73,9 +73,12 @@ class Source:
     content: str = 'main, article, #content, .region-content'
     attachment_hosts: tuple = ()
     attachment_exclude: str = ''  # Appended to the adapter's own exclusions.
+    attachment_include: str = ''  # Explicit exception to attachment exclusions.
     adapter: type = ListingAdapter
     rendered: bool = False
+    browser_ready: tuple = ()
     empty_message: str = ''
+    context_limit: int | None = None
     fields: tuple = ()
     field_rules: tuple = ()
 
@@ -90,7 +93,7 @@ SOURCES = {
         'science-for-equity-empowerment-and-development-seed', 'science-and-heritage-research-initiative-shri-cell',
         'international-st-cooperation-istc', 'st-entrepreneurship-development-sted', 'technology-development-and-transfer-tdt',
         'climate-change-missions-ccm', 'nano-advanced-materials-division-namd', 'state-science-technology-programme-sstp-2',
-    ), content='main, article, .entry-content, .about-fellow, .wrap-style, section.container-fluid'),
+    ), content='main, article, .entry-content, .about-fellow, #colab, .wrap-style, section.container-fluid'),
     'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org', fields=('biological-sciences', M), kind='private_foundation', adapter=IndiaAllianceAdapter),
     'dbt': Source('Department of Biotechnology (DBT)', 'https://dbt.gov.in', fields=BIOTECH, rendered=True, listings=(
         Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
@@ -99,7 +102,7 @@ SOURCES = {
     ), programmes=(
         Programme('BIRAC SITARE — Students Innovations for Translation and Advancement of Research Explorations', '/desc_new.php?id=581'),
     ), content='.container'),
-    'icmr': Source('Indian Council of Medical Research (ICMR)', 'https://www.icmr.gov.in', fields=(M,), listings=(
+    'icmr': Source('Indian Council of Medical Research (ICMR)', 'https://www.icmr.gov.in', context_limit=120_000, fields=(M,), listings=(
         Listing('/call-for-proposals', 'table tbody tr', 'a.descView__link', 'td:nth-child(2)',
                 include=r'call.*(?:proposals|grants)|fellowship', exclude=r'intramural',
                 next_page='a[rel="next"]', pages=10),
@@ -150,7 +153,7 @@ SOURCES = {
     'moes': Source('Ministry of Earth Sciences (MoES)', 'https://www.moes.gov.in', fields=('earth-and-related-environmental-sciences',), adapter=MinistryAdapter, programmes=(
         Programme('MoES Extramural Research Support', '/static/uploads/2025/07/22b8458d7218db2b9657ea8b0cfe3a61.pdf'),
     )),
-    'ayush': Source('Ministry of Ayush', 'https://ayush.gov.in', fields=(M,), programmes=(
+    'ayush': Source('Ministry of Ayush', 'https://ayush.gov.in', context_limit=100_000, fields=(M,), programmes=(
         Programme('AYURGYAN Research and Innovation', '/assets/pdf/schemes/ayurgyan/ResearchAndInv.pdf'),
     )),
     'iusstf': Source('Indo-U.S. Science and Technology Forum (IUSSTF)', 'https://iusstf.org', fields=SCIENCE, kind='intergovernmental', listings=(
@@ -173,7 +176,7 @@ SOURCES = {
     'icar': Source('Indian Council of Agricultural Research (ICAR)', 'https://icar.org.in', fields=(A,), listings=(
         Listing('/en/national-agricultural-science-fund-nasf', 'article a[href]', include=r'call|invitation|proposal', exclude=r'ongoing|closed|glimpses'),
     ), empty_message='NASF programme page lists no current call links.'),
-    'mnre': Source('Ministry of New and Renewable Energy (MNRE)', 'https://mnre.gov.in', fields=('environmental-engineering', 'electrical-electronic-and-information-engineering'), adapter=MinistryAdapter),
+    'mnre': Source('Ministry of New and Renewable Energy (MNRE)', 'https://mnre.gov.in', context_limit=120_000, fields=('environmental-engineering', 'electrical-electronic-and-information-engineering'), adapter=MinistryAdapter),
     'meity': Source('Ministry of Electronics and Information Technology (MeitY)', 'https://www.meity.gov.in', fields=('computer-and-information-sciences', 'electrical-electronic-and-information-engineering'), adapter=MinistryAdapter),
     'dhr': Source('Department of Health Research (DHR)', 'https://www.dhr.gov.in', fields=(M,), adapter=MinistryAdapter, schemes=(
         'human-resource-development-for-health-research-hrd', 'grant-in-aid',
@@ -186,7 +189,7 @@ SOURCES = {
     'nmhs': Source('Ministry of Environment, Forest and Climate Change (MoEFCC) — NMHS', 'https://nmhs.org.in', fields=('earth-and-related-environmental-sciences', 'biological-sciences', 'agriculture-forestry-and-fisheries', 'environmental-engineering', S), listings=(
         Listing('/', 'a[href*="Advertisement/Project_Call/"]', include=r'call.*research|call.*project'),
     ), content='body'),
-    'ugc': Source('University Grants Commission (UGC)', 'https://frg.ugc.ac.in', listings=(
+    'ugc': Source('University Grants Commission (UGC)', 'https://frg.ugc.ac.in', context_limit=100_000, listings=(
         Listing('/', 'a[href*="/download/Final_User_"]'),
     ), programmes=(
         Programme("UGC STRIDE — Scheme for Trans-disciplinary Research for India's Developing Economy", 'https://www.ugc.gov.in/pdfnews/2089255_STRIDE_FINAL_BOOK.pdf'),
@@ -203,7 +206,7 @@ SOURCES = {
     'kscst': Source('Karnataka State Council for Science and Technology (KSCST)', 'https://www.kscst.org.in', fields=SCIENCE, kind='subnational_govt', listings=(
         Listing('/spp.html', 'a[href$=".pdf"]', include=r'Guidelines.*(?:submission|Submission)'),
     ), content='body'),
-    'kscste': Source('Kerala State Council for Science, Technology and Environment (KSCSTE)', 'https://kscste.kerala.gov.in', fields=SCIENCE, kind='subnational_govt', programmes=(
+    'kscste': Source('Kerala State Council for Science, Technology and Environment (KSCSTE)', 'https://kscste.kerala.gov.in', context_limit=100_000, fields=SCIENCE, kind='subnational_govt', programmes=(
         Programme('KSCSTE Science Research Scheme', '/science-research-scheme/'),
         Programme('KSCSTE Ecology and Environment Programme', '/ecology-and-environment-programme/'),
     ), content='.entry-content'),
@@ -404,5 +407,8 @@ def adapters(sources=SOURCES):
             'listings': source.listings, 'programmes': source.programmes, 'schemes': source.schemes,
             'content': source.content, 'empty_message': source.empty_message, 'attachment_hosts': source.attachment_hosts, 'rendered': source.rendered,
             'fields': source.fields, 'field_rules': source.field_rules,
+            'browser_ready': source.browser_ready,
+            'context_limit': source.context_limit,
+            'attachment_include': source.attachment_include,
             'attachment_exclude': '|'.join(filter(None, (source.adapter.attachment_exclude, source.attachment_exclude))),
         })

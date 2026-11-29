@@ -2,11 +2,44 @@
 import html
 import json
 import re
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
 from .indian import A, E, H, M, N, S, SCIENCE, Source
 from .listing import Listing, ListingAdapter, Programme, absolute
+
+
+class NationalMSAdapter(ListingAdapter):
+    """Keep the handbook's shared policies and the two programmes we discover."""
+
+    def to_text(self, body, content_type, url=''):
+        text = super().to_text(body, content_type, url)
+        if 'Policies and Procedures:' not in text[:300] or 'National Multiple Sclerosis Society' not in text[:500]:
+            return text
+        pages = re.findall(r'(--- Page \d+ ---\n)(.*?)(?=--- Page \d+ ---|\Z)', text, re.S)
+        headings = {'INTRODUCTION', 'RESEARCH GRANTS', 'REQUESTS FOR APPLICATIONS (RFA)'}
+        selected = [(marker, page) for marker, page in pages
+                    if page.strip().split('\n', 1)[0].strip() in headings]
+        # Fail open if a revised handbook no longer has the expected sections.
+        if not all(any(page.strip().startswith(heading + '\n') for _, page in selected)
+                   for heading in headings):
+            return text
+        return '\n'.join(marker + page for marker, page in pages[:1] + selected)
+
+
+class NantesAdapter(ListingAdapter):
+    """Repair the CMS's front-controller prefix on same-origin attachment URLs."""
+
+    def page(self, url):
+        soup, final = super().page(url)
+        for link in soup.select('a[href]'):
+            match = re.search(r'/index(?:\.|%2e)php/(https?)(?::|%3a)//(.+)', link['href'], re.I)
+            if match:
+                target = f'{match[1]}://{match[2]}'
+                if urlsplit(target).hostname == urlsplit(self.base_url).hostname:
+                    link['href'] = target
+        return soup, final
 
 
 class CEPIAdapter(ListingAdapter):
@@ -80,10 +113,10 @@ SOURCES = {
     'maxweber': Source('Max Weber Foundation', 'https://www.maxweberstiftung.de', fields=(H, S), kind='research_institute', country='DE', listings=(
         # The linked application portal has full eligibility; internal notices are duplicates.
         Listing('/en/careers/scholarship-job-portal.html', '.news-list-view .article', link='a.more[href*="karriere.maxweberstiftung.de/jobposting/"]', title='h4', include=r'Scholarship.*South Asia.*MWF Delhi'),
-    ), content='main'),
-    'damonrunyon': Source('Damon Runyon Cancer Research Foundation', 'https://www.damonrunyon.org', fields=(M, 'biological-sciences'), kind='private_foundation', country='US', programmes=(
+    ), content='main, .__bjp-cnt'),
+    'damonrunyon': Source('Damon Runyon Cancer Research Foundation', 'https://www.damonrunyon.org', context_limit=100_000, fields=(M, 'biological-sciences'), kind='private_foundation', country='US', programmes=(
         Programme('Damon Runyon Fellowship Award', '/for-scientists/application-guidelines/fellowship'),
-    ), content='main'),
+    ), content='#content'),
     'ari': Source('Asia Research Institute, National University of Singapore', 'https://ari.nus.edu.sg', fields=(H, S), kind='university', country='SG', programmes=(
         Programme('ARI-Luce Southeast Asian Studies Collaboratory', '/ari-luce-application/'),
     ), content='body'),
@@ -93,10 +126,10 @@ SOURCES = {
     'swgc': Source('Wenner-Gren Foundations (Sweden)', 'https://www.swgc.org', kind='private_foundation', country='SE', programmes=(
         Programme('Wenner-Gren Postdoctoral Fellowships for Training in Sweden', '/postdoktorsstipendier-sverige'),
     ), content='body'),
-    'volkswagen': Source('Volkswagen Foundation', 'https://www.volkswagenstiftung.de', kind='private_foundation', country='DE', programmes=(
+    'volkswagen': Source('Volkswagen Foundation', 'https://www.volkswagenstiftung.de', context_limit=100_000, kind='private_foundation', country='DE', programmes=(
         Programme('Volkswagen Foundation Change! Fellowships', '/en/funding/funding-offer/change-fellowships'),
     ), content='main'),
-    'nms': Source('National Multiple Sclerosis Society', 'https://www.nationalmssociety.org', fields=(M, 'biological-sciences'), kind='private_foundation', country='US', rendered=True, programmes=(
+    'nms': Source('National Multiple Sclerosis Society', 'https://www.nationalmssociety.org', adapter=NationalMSAdapter, context_limit=120_000, fields=(M, 'biological-sciences'), kind='private_foundation', country='US', rendered=True, programmes=(
         Programme('National MS Society Research Grants', '/for-professionals/for-researchers/research-funding-opportunities/grants', ('https://ntlms.org/policies-procedures-research',)),
         Programme('National MS Society Targeted Research Calls', '/for-professionals/for-researchers/research-funding-opportunities/request-for-applications', ('https://ntlms.org/policies-procedures-research',)),
     ), content='main'),
@@ -160,7 +193,7 @@ SOURCES = {
     'otf': Source('Open Technology Fund', 'https://www.opentech.fund', fields=('computer-and-information-sciences', S), kind='private_foundation', country='US', programmes=(
         Programme('Information Controls Research Program', '/research-2/icrp/'),
     ), content='article'),
-    'maitri': Source('Centre for Australia-India Relations', 'https://www.australiaindiacentre.org.au', fields=(S,), kind='national_govt', country='AU', programmes=(
+    'maitri': Source('Centre for Australia-India Relations', 'https://www.australiaindiacentre.org.au', fields=(S,), context_limit=100_000, kind='national_govt', country='AU', programmes=(
         # The Australian host applies for an incoming Indian policy researcher.
         Programme('Maitri Fellowships', '/our-programs/maitri-fellowships'),
     ), content='main'),
@@ -197,7 +230,7 @@ SOURCES = {
     'kavliprize': Source('The Kavli Prize', 'https://www.kavliprize.org', fields=('physical-sciences', 'nanotechnology', 'basic-medicine'), kind='private_foundation', country='NO', programmes=(
         Programme('The Kavli Prize', '/about'),
     ), content='main'),
-    'rsc': Source('Royal Society of Chemistry (RSC)', 'https://www.rsc.org', fields=('chemical-sciences',), kind='society', country='GB', programmes=(
+    'rsc': Source('Royal Society of Chemistry (RSC)', 'https://www.rsc.org', fields=('chemical-sciences',), context_limit=100_000, kind='society', country='GB', programmes=(
         Programme('RSC Research Fund', '/funding-and-support/funding/research-fund'),
         Programme('RSC Researcher Collaborations Grants', '/funding-and-support/funding/researcher-collaborations-grants'),
         Programme('RSC Researcher Development and Travel Grant', '/funding-and-support/funding/researcher-development-and-travel-grant'),
@@ -205,7 +238,7 @@ SOURCES = {
     'leverhulme': Source('The Leverhulme Trust', 'https://www.leverhulme.ac.uk', kind='private_foundation', country='GB', programmes=(
         Programme('Leverhulme Visiting Professorships', '/visiting-professorships'),
     ), content='article.grant-scheme'),
-    'michaeljfox': Source('The Michael J. Fox Foundation for Parkinson’s Research', 'https://www.michaeljfox.org', fields=(M, 'biological-sciences'), kind='private_foundation', country='US', adapter=MichaelJFoxAdapter, programmes=(
+    'michaeljfox': Source('The Michael J. Fox Foundation for Parkinson’s Research', 'https://www.michaeljfox.org', context_limit=160_000, fields=(M, 'biological-sciences'), kind='private_foundation', country='US', adapter=MichaelJFoxAdapter, programmes=(
         Programme('Edmond J. Safra Fellowship in Movement Disorders', '/grant/edmond-j-safra-fellowship-movement-disorders'),
     ), content='main'),
     'isth': Source('International Society on Thrombosis and Haemostasis (ISTH)', 'https://www.isth.org', fields=(M,), kind='society', country='', programmes=(
@@ -216,11 +249,15 @@ SOURCES = {
     'als': Source('The ALS Association', 'https://www.als.org', fields=(M, 'biological-sciences'), kind='private_foundation', country='US', listings=(
         Listing('/research/researchers/research-funding-opportunities', 'main a[href]', include=r'Assistive Technology Grants|Seed Grant|Starter Grant|Research Grant', exclude=r'Applicants|Awardees|How We Fund'),
     ), content='main', empty_message='No matching ALS research calls are currently listed.'),
-    'agu': Source('American Geophysical Union (AGU)', 'https://www.agu.org', fields=('earth-and-related-environmental-sciences',), kind='society', country='US', programmes=(
-        Programme('AGU Research Grants', '/honors/research-grants'),
-        Programme('AGU Scholarships', '/honors/scholarships'),
-        Programme('AGU Travel Grants', '/honors/travel-grants'),
-    ), content='main'),
+    'agu': Source('American Geophysical Union (AGU)', 'https://www.agu.org', fields=('earth-and-related-environmental-sciences',), kind='society', country='US', listings=(
+        Listing('/honors/research-grants', '.searchResultItem a.heading'),
+        Listing('/honors/scholarships', '.searchResultItem a.heading'),
+        Listing('/honors/travel-grants', '.searchResultItem a.heading'),
+    ), content='main', rendered=True, browser_ready=(
+        (r'/honors/research-grants$', 'input[data-index="award_type"][value="Research Grant"]:checked'),
+        (r'/honors/scholarships$', 'input[data-index="award_type"][value="Scholarship"]:checked'),
+        (r'/honors/travel-grants$', 'input[data-index="award_type"][value="Travel Grant"]:checked'),
+    )),
     'iasprinceton': Source('Institute for Advanced Study, Princeton', 'https://www.ias.edu', fields=(H, S), kind='research_institute', country='US', programmes=(
         Programme('IAS School of Historical Studies Membership', '/hs/mem_announcement'),
     ), content='main'),
@@ -256,28 +293,28 @@ SOURCES = {
     'spie': Source('SPIE — The International Society for Optics and Photonics', 'https://spie.org', fields=('physical-sciences', 'electrical-electronic-and-information-engineering'), kind='society', country='', programmes=(
         Programme('SPIE Optics and Photonics Education Scholarships', '/membership/student-hub/scholarships/optics-and-photonics-education-scholarships'),
     ), content='body'),
-    'hfsp': Source('Human Frontier Science Program (HFSP)', 'https://www.hfsp.org', fields=('biological-sciences',), kind='intergovernmental', country='', programmes=(
+    'hfsp': Source('Human Frontier Science Program (HFSP)', 'https://www.hfsp.org', fields=('biological-sciences',), context_limit=160_000, kind='intergovernmental', country='', programmes=(
         Programme('HFSP Research Grants', '/funding/hfsp-funding/research-grants'),
         Programme('HFSP Postdoctoral Fellowships', '/funding/hfsp-funding/postdoctoral-fellowships'),
     ), content='.main-col'),
-    'wellcome': Source('Wellcome', 'https://wellcome.org', kind='private_foundation', country='GB', rendered=True, listings=(
+    'wellcome': Source('Wellcome', 'https://wellcome.org', context_limit=120_000, kind='private_foundation', country='GB', rendered=True, listings=(
         Listing('/research-funding/schemes', 'main a[href*="/research-funding/schemes/"]',
                 exclude=r'Accelerator|PhD Fellowships for Health|Springboard|Starter Grants'),
     ), content='#page-sections'),
     'gcgh': Source('Gates Foundation — Grand Challenges', 'https://gcgh.grandchallenges.org', fields=(M, A, 'biological-sciences'), kind='private_foundation', country='US', rendered=True, listings=(
         Listing('/grant-opportunities', 'main a[href*="/challenge/"], main a[href*="/grants/"]', exclude=r'^grants awarded$'),
     ), empty_message='No open Grand Challenges grant opportunities.'),
-    'embo': Source('European Molecular Biology Organization (EMBO)', 'https://www.embo.org', fields=('biological-sciences',), kind='intergovernmental', country='', programmes=(
+    'embo': Source('European Molecular Biology Organization (EMBO)', 'https://www.embo.org', fields=('biological-sciences',), context_limit=180_000, kind='intergovernmental', country='', programmes=(
         Programme('EMBO Global Investigator Network', '/funding/fellowships-grants-and-career-support/global-investigator-network/'),
         Programme('EMBO Postdoctoral Fellowships', '/funding/fellowships-grants-and-career-support/postdoctoral-fellowships/'),
         Programme('EMBO Scientific Exchange Grants', '/funding/fellowships-grants-and-career-support/scientific-exchange-grants/'),
         Programme('EMBO Global Lecture Courses', '/funding/funding-for-conferences-and-training/global-lecture-courses/'),
     ), content='#content'),
-    'icgeb': Source('International Centre for Genetic Engineering and Biotechnology (ICGEB)', 'https://www.icgeb.org', fields=('biological-sciences', 'medical-biotechnology', 'agricultural-biotechnology', 'industrial-biotechnology'), kind='intergovernmental', country='', listings=(
+    'icgeb': Source('International Centre for Genetic Engineering and Biotechnology (ICGEB)', 'https://www.icgeb.org', context_limit=100_000, fields=('biological-sciences', 'medical-biotechnology', 'agricultural-biotechnology', 'industrial-biotechnology'), kind='intergovernmental', country='', listings=(
         Listing('/grants/', 'a[href*="/grants/icgeb-"]', include=r'^ICGEB Research Grants'),
         Listing('/fellowship/', 'a[href*="/fellowships/"]', include=r'^Arturo Falaschi|ICGEB-JNU'),
     )),
-    'humboldt': Source('Alexander von Humboldt Foundation', 'https://www.humboldt-foundation.de', kind='private_foundation', country='DE', programmes=(
+    'humboldt': Source('Alexander von Humboldt Foundation', 'https://www.humboldt-foundation.de', context_limit=120_000, kind='private_foundation', country='DE', programmes=(
         Programme('Humboldt Research Fellowship', '/en/apply/sponsorship-programmes/humboldt-research-fellowship'),
         Programme('German Chancellor Fellowship', '/en/apply/sponsorship-programmes/german-chancellor-fellowship'),
     ), content='main'),
@@ -304,7 +341,7 @@ SOURCES = {
     'cscuk': Source('Commonwealth Scholarship Commission in the UK (CSC)', 'https://cscuk.fcdo.gov.uk', country='GB', programmes=(
         Programme('Commonwealth Startup Fellowships', '/scholarships/commonwealth-startup-fellowship-information-for-candidates/'),
     )),
-    'royalsociety': Source('The Royal Society', 'https://royalsociety.org', fields=(N, E), kind='academy', country='GB', programmes=(
+    'royalsociety': Source('The Royal Society', 'https://royalsociety.org', context_limit=180_000, fields=(N, E), kind='academy', country='GB', programmes=(
         Programme('Royal Society International Exchanges', '/grants/international-exchanges/'),
         Programme('Royal Society Newton International Fellowships', '/grants/newton-international/'),
         Programme('Royal Society Wolfson Fellowship', '/grants/royal-society-wolfson-fellowship/'),
@@ -379,7 +416,7 @@ SOURCES = {
     ), content='main'),
     'bsa': Source('Botanical Society of America (BSA)', 'https://botany.org', fields=('biological-sciences',), kind='academy', country='US', programmes=(
         Programme('BSA Graduate Student Research Awards', '/home/awards/awards-for-students/bsagraduatestudentresearchawards.html'),
-    ), content='.z-content-page', attachment_exclude=r'Winner_Proposal'),
+    ), content='.z-content-page table:has(h3)', attachment_exclude=r'Winner_Proposal'),
     'aos': Source('American Ornithological Society (AOS)', 'https://americanornithology.org', fields=('biological-sciences',), kind='academy', country='US', programmes=(
         Programme('AOS Student and Postdoctoral Research Grants', '/awards-grants/research-grants/student-research-grants/'),
     ), content='main'),
@@ -481,7 +518,7 @@ SOURCES = {
     'ltff': Source('EA Funds — Long-Term Future Fund', 'https://funds.effectivealtruism.org', kind='private_foundation', country='US', programmes=(
         Programme('Long-Term Future Fund Grants', '/funds/far-future'),
     ), content='#__next'),
-    'mq': Source('MQ Mental Health Research', 'https://www.mqmentalhealth.org', fields=('psychology-and-cognitive-sciences', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
+    'mq': Source('MQ Mental Health Research', 'https://www.mqmentalhealth.org', context_limit=180_000, fields=('psychology-and-cognitive-sciences', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
         Programme('MQ Schizophrenia Research Fellowship', '/schizophrenia-research-fellowship/'),
     )),
     'simons': Source('Simons Foundation', 'https://www.simonsfoundation.org', fields=('mathematics', 'physical-sciences', 'computer-and-information-sciences'), kind='private_foundation', country='US', programmes=(
@@ -489,7 +526,7 @@ SOURCES = {
     )),
     'sony': Source('Sony Group Corporation', 'https://www.sony.com', fields=(E, N), kind='corporate', country='JP', programmes=(
         Programme('Sony Research Award Program', '/en/SonyInfo/research-award-program/'),
-    ), content='#tmpl_main', rendered=True, attachment_exclude=r'sat-score'),
+    ), content='#anchor1, #anchor2-1-1-2, #tabpanel2-1-2, #tabpanel2-1-3, #tabpanel2-1-4, #tabpanel2-1-5', rendered=True, attachment_exclude=r'sat-score'),
     'spencer': Source('Spencer Foundation', 'https://www.spencer.org', fields=('education',), kind='private_foundation', country='US', programmes=(
         Programme('Spencer Vision Grants', '/grant_types/vision-grants'),
         Programme('Spencer Small Research Grants on Education', '/grant_types/small-research-grant'),
@@ -579,7 +616,7 @@ SOURCES = {
     'embl': Source('European Molecular Biology Laboratory (EMBL)', 'https://www.embl.org', fields=('biological-sciences',), kind='intergovernmental', country='', programmes=(
         Programme('EMBL EIPOD-LinC Postdoctoral Fellowships', '/about/info/postdoctoral-programme/eipod-linc-exploring-life-in-context/',
                   ('/about/info/postdoctoral-programme/eipod-linc-exploring-life-in-context/eipod-linc-application/',)),
-    ), content='.vf-tabs-content, main', attachment_exclude=r'Privacy|Reference_Letter'),
+    ), content='.vf-tabs__section:not(#vf-tabs__section-embl-hosts), main', attachment_exclude=r'Privacy|Reference_Letter'),
     'ictp': Source('Abdus Salam International Centre for Theoretical Physics (ICTP)', 'https://www.ictp.it', fields=('physical-sciences', 'mathematics', 'earth-and-related-environmental-sciences'), kind='intergovernmental', country='', programmes=(
         Programme('ICTP Junior Associates', '/opportunity/junior-associates'),
         Programme('ICTP Regular Associates', '/opportunity/regular-associates'),
@@ -595,7 +632,7 @@ SOURCES = {
         # Other schemes are for LDC/lagging-country nationals, or bring foreigners to India.
         Listing('/opportunities/deadlines', 'main .views-field-title a[href*="/opportunity/"]', exclude=r'LDC|Visiting Expert|DBT|CSIR|SN Bose|Exile'),
     ), content='.region-content'),
-    'oead': Source("OeAD – Austria's Agency for Education and Internationalisation", 'https://oead.at', kind='national_govt', country='AT', programmes=(
+    'oead': Source("OeAD – Austria's Agency for Education and Internationalisation", 'https://oead.at', context_limit=120_000, kind='national_govt', country='AT', programmes=(
         Programme('Ernst Mach Grant – worldwide', '/en/study-research-teaching/overview-grants-and-scholarships/ernst-mach-grant',
                   ('/en/study-research-teaching/overview-grants-and-scholarships/ernst-mach-grant/faq-ernst-mach-grant-worldwide',)),
     ), content='main'),
@@ -645,7 +682,7 @@ SOURCES = {
     'kaw': Source('Knut and Alice Wallenberg Foundation', 'https://kaw.wallenberg.org', fields=('mathematics',), kind='private_foundation', country='SE', programmes=(
         Programme('Wallenberg Postdoctoral Scholarship Program in Mathematics for Researchers from Outside Sweden', '/en/postdoctoral-scholarship-program-mathematics-researchers-outside-sweden'),
     ), content='article'),
-    'scas': Source('Swedish Collegium for Advanced Study (SCAS)', 'https://www.swedishcollegium.se', fields=(H, S), field_rules=((r'Health', ('health-sciences', S)),), kind='research_institute', country='SE', programmes=(
+    'scas': Source('Swedish Collegium for Advanced Study (SCAS)', 'https://www.swedishcollegium.se', fields=(H, S), field_rules=((r'Health', ('health-sciences', S)),), context_limit=100_000, kind='research_institute', country='SE', programmes=(
         Programme('SCAS General Fellowship Programme', '/fellowships/general-fellowship-programme'),
         Programme('SCAS Barbro Klein Fellowship Programme', '/fellowships/barbro-klein-fellowship-programme'),
         Programme('SCAS Human Past Fellowship Programme', '/fellowships/human-past-fellowship-programme'),
@@ -659,7 +696,7 @@ SOURCES = {
     'fias': Source('French Institutes for Advanced Study (FIAS) Fellowship Programme', 'https://fias-fp.eu', fields=(S, H), kind='research_institute', country='FR', listings=(
         Listing('/fellowships', 'a[href*="/fellowships/call-applications"]', name='FIAS Fellowship Programme'),
     ), content='.page-content', attachment_hosts=('api.fias-fp.eu',)),
-    'ieanantes': Source("Institut d'études avancées de Nantes", 'https://www.iea-nantes.fr', fields=(S, H), kind='research_institute', country='FR', listings=(
+    'ieanantes': Source("Institut d'études avancées de Nantes", 'https://www.iea-nantes.fr', fields=(S, H), kind='research_institute', country='FR', adapter=NantesAdapter, listings=(
         Listing('/en/residences/calls-applications', 'main a[href*="/calls-applications/call"], main a[href*="/appels-candidature/call"]', exclude=r'FIAS'),
     ), content='main'),
     'mpil': Source('Max Planck Institute for Comparative Public Law and International Law (MPIL)', 'https://www.mpil.de', fields=('law',), kind='research_institute', country='DE', programmes=(
@@ -750,7 +787,7 @@ SOURCES = {
     'aacr': Source('American Association for Cancer Research (AACR)', 'https://www.aacr.org', fields=('clinical-medicine', 'basic-medicine'), kind='academy', country='US', listings=(
         Listing('/professionals/research-funding/current-funding-opportunities/', '.award-item h3 a[href*="/grants/"]', heading='h1'),
     ), content='.content.container'),
-    'mra': Source('Melanoma Research Alliance (MRA)', 'https://www.curemelanoma.org', fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='US', programmes=(
+    'mra': Source('Melanoma Research Alliance (MRA)', 'https://www.curemelanoma.org', fields=('clinical-medicine', 'basic-medicine'), context_limit=120_000, kind='private_foundation', country='US', programmes=(
         Programme('MRA Request for Proposals (Young Investigator, Pilot, Established Investigator and Team Science Awards)', '/research/request-for-proposals/mra-general-rfp'),
         Programme('MRA Next Steps Program', '/research/request-for-proposals/next-steps-program'),
     ), content='.left-width-70pct', attachment_hosts=('cdn.prod.website-files.com',)),
@@ -810,7 +847,7 @@ SOURCES = {
         Programme('PCF Challenge Awards', '/our-impact/the-work-we-fund/challenge-awards/', ('/our-impact/science-rfas-rfps/',)),
         Programme('PCF TACTICAL Awards', '/our-impact/the-work-we-fund/tactical-awards/', ('/our-impact/science-rfas-rfps/',)),
     )),
-    'cureepilepsy': Source('CURE Epilepsy', 'https://www.cureepilepsy.org', fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='US', programmes=(
+    'cureepilepsy': Source('CURE Epilepsy', 'https://www.cureepilepsy.org', context_limit=100_000, fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='US', programmes=(
         Programme('CURE Epilepsy Taking Flight Award', '/for-researchers/grants-program/', key='takingflight'),
         Programme('CURE Epilepsy Catalyst Award', '/for-researchers/grants-program/', key='catalyst'),
     ), content='section.p10-block', attachment_exclude=r'Sample'),
@@ -966,9 +1003,18 @@ SOURCES = {
         Programme('IBRO Member Awards to SfN Annual Meeting', '/meetings/meeting-awards/ibro-member-awards-to-sfn-annual-meeting'),
         Programme('Peter and Patricia Gruber International Research Award', '/careers/awards/early-career/peter-and-patricia-gruber-international-research-award'),
     ), content='.page-content'),
-    'esmo': Source('European Society for Medical Oncology (ESMO)', 'https://www.esmo.org', fields=('clinical-medicine',), kind='academy', country='CH', rendered=True, listings=(
-        Listing('/career-development/oncology-fellowships/esmo-fellowship-programme', 'a[href*="/esmo-fellowship-programme/"]'),
-    ), content='.esmo-main-content-container'),
+    'esmo': Source('European Society for Medical Oncology (ESMO)', 'https://www.esmo.org', fields=('clinical-medicine',), kind='academy', country='CH', rendered=True,
+        browser_ready=((r'/esmo-fellowship-programme/', '.esmo-main-content-container p'),), programmes=(
+        # The overview removes links from closed cards; the official sitemap retains these programme pages.
+        Programme('ESMO Clinical Unit Visits', '/career-development/oncology-fellowships/esmo-fellowship-programme/clinical-unit-visits',
+                  ('https://apply.internationalcancerfoundation.org/fellowship/cuv-2027-2028/',)),
+        Programme('ESMO Artificial Intelligence Fellowship', '/career-development/oncology-fellowships/esmo-fellowship-programme/esmo-artificial-intelligence-ai-fellowship'),
+        Programme('ESMO Digital and Computational Pathology Fellowship', '/career-development/oncology-fellowships/esmo-fellowship-programme/esmo-digital-and-computational-pathology-fellowship'),
+        Programme('ESMO Leadership and Career Development Award', '/career-development/oncology-fellowships/esmo-fellowship-programme/esmo-leadership-and-career-development-award'),
+        Programme('ESMO José Baselga Fellowship for Clinician-Scientists', '/career-development/oncology-fellowships/esmo-fellowship-programme/jose-baselga-fellowship-for-clinician-scientists'),
+        Programme('ESMO Palliative Care Fellowship', '/career-development/oncology-fellowships/esmo-fellowship-programme/palliative-care'),
+        Programme('ESMO Translational Unit Visits', '/career-development/oncology-fellowships/esmo-fellowship-programme/translational-unit-visits'),
+    ), content='.esmo-main-content-container', attachment_hosts=('dam.esmo.org',), attachment_include=r'application.instructions'),
     'microbiologysoc': Source('Microbiology Society', 'https://microbiologysociety.org', fields=('biological-sciences', 'basic-medicine'), kind='academy', country='GB', programmes=(
         Programme('Microbiology Society Research Visit Grant', '/grants-prizes/all-grants/research-visit-grant.html'),
         Programme('Microbiology Society External Event Grant', '/grants-prizes/all-grants/external-event-grant.html'),
@@ -980,7 +1026,7 @@ SOURCES = {
         Programme('SIGCHI Gary Marsden Travel Awards', '/resources/gary-marsden-travel-awards/'),
         Programme('SIGCHI Development Fund', '/resources/sigchi-development-fund/'),
     )),
-    'fwf': Source('Austrian Science Fund (FWF)', 'https://www.fwf.ac.at', kind='national_govt', country='AT', programmes=(
+    'fwf': Source('Austrian Science Fund (FWF)', 'https://www.fwf.ac.at', context_limit=120_000, kind='national_govt', country='AT', programmes=(
         Programme('FWF ESPRIT Programme', '/en/funding/portfolio/careers/esprit'),
     ), content='main', attachment_exclude=r'phasing_out|career_break|scientific_disciplines|pr_summaries|project_number_limit|unterstuetzungserklaerung|mentoringhandbuch|dmp_guidelines|fwf_regulations|pi_publication'),
     'ihes': Source('Institut des Hautes Études Scientifiques (IHES)', 'https://www.ihes.fr', fields=('mathematics', 'physical-sciences'), kind='research_institute', country='FR', programmes=(
@@ -1083,7 +1129,7 @@ SOURCES = {
     'rscf': Source('Russian Science Foundation (RSF)', 'https://rscf.ru', kind='national_govt', country='RU', listings=(
         # Calls have no pages of their own; each row links its announcement PDF.
         Listing('/en/contests/?status=acceptance', '.classification-table-row', 'a.contest-link', '.contest-name', include=r'India|Department of Science and Technology'),
-    )),
+    ), empty_message='No open Russian Science Foundation calls with India.'),
     'mbzfund': Source('The Mohamed bin Zayed Species Conservation Fund', 'https://www.speciesconservation.org', fields=('biological-sciences',), kind='private_foundation', country='AE', programmes=(
         Programme('Mohamed bin Zayed Species Conservation Fund Grants', '/biodiversity-nature-people/conservation-philanthropy/grants/',
                   ('/biodiversity-nature-people/conservation-philanthropy/grants/application-criteria/',)),
@@ -1138,11 +1184,12 @@ SOURCES = {
         Programme('Thrasher Early Career Award', '/early-career-award?lang=eng'),
     ), content='[class*="Article_content"]', attachment_exclude=r'Review%20Form|Video'),
     'hdfoundation': Source('Hereditary Disease Foundation (HDF)', 'https://hdfoundation.org', fields=('basic-medicine', 'biological-sciences'), kind='private_foundation', country='US', programmes=(
-        Programme('HDF Research Grants and Postdoctoral Fellowships', '/grant-and-postdoctoral-fellowship-application/'),
+        Programme('HDF Research Grants', '/grant-and-postdoctoral-fellowship-application/'),
+        Programme('HDF Postdoctoral Fellowships', '/grant-and-postdoctoral-fellowship-application/', key='postdoctoral'),
         Programme("HDF Huntington's Disease Career Advancement Grant (HD-CAG)", '/hdcag-application/'),
         Programme('HDF Transformative Research Awards', '/tra-application/'),
     ), content='.entry-content'),
-    'brightfocus': Source('BrightFocus Foundation', 'https://www.brightfocus.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', programmes=(
+    'brightfocus': Source('BrightFocus Foundation', 'https://www.brightfocus.org', context_limit=180_000, fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', programmes=(
         Programme("BrightFocus Alzheimer's Disease Research Grants", '/about/for-scientists/apply-for-a-research-grant/alzheimers-disease-research-request-for-proposals/'),
         Programme('BrightFocus Macular Degeneration Research Grants', '/about/for-scientists/apply-for-a-research-grant/macular-degeneration-research-request-for-proposals/'),
         Programme('BrightFocus National Glaucoma Research Grants', '/about/for-scientists/apply-for-a-research-grant/glaucoma-apply-for-grant/'),
@@ -1189,7 +1236,7 @@ SOURCES = {
         Listing('/en/funding', '.paragraph--type--text-block:has(h2:-soup-contains("Open calls")) ~ .paragraph--type--embed-views .views-field-title a, '
                 'h2:-soup-contains("Open calls")', exclude=r'John G\. Bene'),
     ), content='main', empty_message='No open IDRC calls.'),
-    'grandchallengesca': Source('Grand Challenges Canada', 'https://www.grandchallenges.ca', fields=('health-sciences', 'clinical-medicine'), kind='national_govt', country='CA', listings=(
+    'grandchallengesca': Source('Grand Challenges Canada', 'https://www.grandchallenges.ca', context_limit=100_000, fields=('health-sciences', 'clinical-medicine'), kind='national_govt', country='CA', listings=(
         Listing('/apply-for-funding/', 'h2:-soup-contains("Current Opportunities") ~ .wp-block-group:not(h2:-soup-contains("Past Opportunities") ~ *), '
                 'h2:-soup-contains("Current Opportunities")', 'a.wp-block-button__link', 'h3'),
     ), content='main', attachment_exclude=r'/FR[-_]|candidat', empty_message='No current Grand Challenges Canada funding opportunities.'),
@@ -1198,7 +1245,7 @@ SOURCES = {
                 'article .field--name-body .featured a, article .field--name-body li:has(> .status.open) > a:first-child',
                 exclude=r'Membership Development'),
     ), content='article .field--name-body'),
-    'fapesp': Source('São Paulo Research Foundation (FAPESP)', 'https://fapesp.br', kind='subnational_govt', country='BR', listings=(
+    'fapesp': Source('São Paulo Research Foundation (FAPESP)', 'https://fapesp.br', context_limit=120_000, kind='subnational_govt', country='BR', listings=(
         Listing('/calls', 'main a[href^="https://fapesp.br/1"]', include=r'International Researchers|Developing Countr'),
     ), content='main', rendered=True),
     'imucdc': Source('International Mathematical Union — Commission for Developing Countries (IMU CDC)', 'https://www.mathunion.org', fields=('mathematics',), kind='academy', country='', programmes=(

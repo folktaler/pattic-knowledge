@@ -85,6 +85,9 @@ class Command(BaseCommand):
                     record = Extraction.objects.get(pk=pk, status='needs_source')
                     call = replay_call(original.adapter, record)
                     docs = list(record.documents.all())
+                    # M2M retrieval does not preserve the original fetch order.
+                    # Closed-call checks apply to the call page, not attachments.
+                    docs.sort(key=lambda doc: doc.url != call.official_url)
                     if not record.raw_output or not docs:
                         raise ValueError('Missing original output or source documents.')
                     if Extraction.objects.filter(status='applied', output__slug=call.slug,

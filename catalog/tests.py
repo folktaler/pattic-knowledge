@@ -13,6 +13,33 @@ from .models import Extraction, FetchedDocument, Job, Organization, PipelineSett
 
 
 class TextCleanupTests(SimpleTestCase):
+    def test_ms_handbook_keeps_shared_policies_and_discovered_programmes(self):
+        from .adapters.international import NationalMSAdapter
+        pages = ['Policies and Procedures:\nNational Multiple Sclerosis Society',
+                 'INTRODUCTION\nInternational eligibility', 'RESEARCH GRANTS\nGrant terms',
+                 'REQUESTS FOR APPLICATIONS (RFA)\nTargeted call terms',
+                 'POSTDOCTORAL RESEARCH FELLOWSHIPS\nUnrelated stipend']
+        source = '\n'.join(f'--- Page {i} ---\n{page}\n' for i, page in enumerate(pages, 1))
+        with patch('catalog.adapters.base.Adapter.to_text', return_value=source):
+            result = NationalMSAdapter(None).to_text(b'', 'application/pdf')
+        self.assertIn('International eligibility', result)
+        self.assertIn('Grant terms', result)
+        self.assertIn('Targeted call terms', result)
+        self.assertNotIn('Unrelated stipend', result)
+        changed = source.replace('RESEARCH GRANTS\n', 'NEW PROGRAMME\n')
+        with patch('catalog.adapters.base.Adapter.to_text', return_value=changed):
+            self.assertEqual(NationalMSAdapter(None).to_text(b'', 'application/pdf'), changed)
+
+    def test_cookie_consent_overlays_are_not_funding_evidence(self):
+        from .text import html_to_text
+        body = ('<body><div id="CybotCookiebotDialog">Marketing trackers expire after 180 days</div>'
+                '<div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk">Consent settings</div></div>'
+                '<main>Research grants provide £5,000 for six months.</main></body>')
+        text = html_to_text(body, 'https://example.org/grant', content='body')
+        self.assertIn('Research grants provide £5,000 for six months.', text)
+        self.assertNotIn('trackers', text)
+        self.assertNotIn('Consent', text)
+
     def test_prose_and_markdown_structure(self):
         from .text import clean_text
         self.assertEqual(clean_text('\ufeffApply   for\u200b funding\u00ad.  \r\n  \r\n\r\nNext\rline'),
@@ -104,6 +131,36 @@ class TextCleanupTests(SimpleTestCase):
         with patch('catalog.text.VERSION', 'next-version'):
             self.assertEqual(old, llm.prompt_version('prompt', {}))
 
+    def test_source_budget_can_retain_a_complete_long_rfp(self):
+        from .text import within_budget
+        page = FetchedDocument(url='https://example.org/call', text='p' * 6000)
+        rfp = FetchedDocument(url='https://example.org/call-rfp.pdf', text='r' * 73000)
+        self.assertEqual(within_budget([page, rfp])[1], [rfp])
+        self.assertEqual(within_budget([page, rfp], limit=100000), ([page, rfp], []))
+        with self.assertRaises(ValueError):
+            within_budget([page, rfp], limit=1000000)
+
+    def test_budget_keeps_rfa_before_forms_and_general_faq(self):
+        from .text import within_budget
+        page = FetchedDocument(url='https://example.org/call', text='p' * 60)
+        faq = FetchedDocument(url='https://example.org/grants-faq.pdf', text='f' * 200)
+        form = FetchedDocument(url='https://example.org/template.docx', text='t' * 40)
+        rfa = FetchedDocument(url='https://example.org/program-rfa-2027.pdf', text='r' * 330)
+        duplicate = FetchedDocument(url='https://example.org/program-rfa-2026.pdf', text=rfa.text)
+        with patch('catalog.text.MAX_CONTEXT', 450):
+            kept, dropped = within_budget([page, faq, form, rfa, duplicate])
+        self.assertEqual(kept, [page, form, rfa, duplicate])
+        self.assertEqual(dropped, [faq])
+        rfa.url = 'https://example.org/EIPOD-Guide-For-Applicants-2026.pdf'
+        with patch('catalog.text.MAX_CONTEXT', 450):
+            self.assertIn(rfa, within_budget([page, faq, form, rfa])[0])
+        rfa.url = 'https://example.org/2027%20RFA%20Overview.pdf'
+        with patch('catalog.text.MAX_CONTEXT', 450):
+            self.assertIn(rfa, within_budget([page, faq, form, rfa])[0])
+        rfa.url = 'https://example.org/JF-NichibunkenFW_Instructions.pdf'
+        with patch('catalog.text.MAX_CONTEXT', 450):
+            self.assertIn(rfa, within_budget([page, faq, form, rfa])[0])
+
 
 class PublicationTests(TestCase):
     def setUp(self):
@@ -117,6 +174,17 @@ class PublicationTests(TestCase):
 
     def apply(self, fields=None, docs=None, version='v1'):
         return pipeline.apply(self.org, self.call, docs or [self.doc], fields or self.fields, {}, self.settings, version)
+
+    def test_explicitly_retired_call_is_withheld_before_extraction(self):
+        adapter = ANRF(Job.objects.create(adapter='anrf'))
+        with patch.object(adapter, 'documents', return_value=[self.doc]):
+            for text in ('This scheme is discontinued.', 'This Honor Has Been Retired',
+                         'This programme has been discontinued.', 'This program has been discontinued.'):
+                self.doc.text = text
+                with self.subTest(text=text), self.assertRaises(pipeline.WithdrawnCall):
+                    pipeline.prepare(adapter, self.call, 'v1')
+            self.doc.text = 'Applications are closed for this round. Retired researchers may apply next year.'
+            self.assertEqual(pipeline.prepare(adapter, self.call, 'v1'), ([self.doc], None))
 
     def test_locked_scheme_is_rejected_before_fetching(self):
         self.apply()
@@ -317,6 +385,17 @@ class SystemSettingsTests(TestCase):
 
 
 class ListingTests(TestCase):
+    def test_nantes_repairs_same_origin_attachment_links(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['ieanantes'](None)
+        broken = '/index%2ephp/https%3A//www.iea-nantes.fr/files/call%20details.pdf'
+        foreign = '/index.php/https://untrusted.example/guide.pdf'
+        body = f'<main><a href="{broken}">Call</a><a href="{foreign}">Other</a><a href="/normal">Normal</a></main>'.encode()
+        with patch.object(adapter, 'download', return_value=(body, {}, adapter.base_url)):
+            soup, _ = adapter.page('/call')
+        self.assertEqual([a['href'] for a in soup.select('a')],
+                         ['https://www.iea-nantes.fr/files/call%20details.pdf', foreign, '/normal'])
+
     def test_michael_j_fox_feed_decoding_filtering_and_deduplication(self):
         import json
         from .adapters.international import MichaelJFoxAdapter
@@ -566,8 +645,16 @@ class BrowserFallbackTests(TestCase):
         self.assertTrue(challenged(b'', {'cf-mitigated': 'challenge'}))
         self.assertTrue(challenged(b'<form id="challenge-form"></form>', {'Content-Type': 'text/html'}))
         self.assertTrue(challenged(b'<title>Pardon Our Interruption</title>', {'Content-Type': 'text/html'}))
+        f5 = b'<script src="/TSPD/challenge?type=10"></script><noscript>Please enable JavaScript to view the page content. Your support ID is: 12345.</noscript>'
+        self.assertTrue(challenged(f5, {'Content-Type': 'text/html'}))
+        self.assertFalse(challenged(f5 + b'<main>Research grants and eligibility.</main>', {'Content-Type': 'text/html'}))
         self.assertTrue(challenged(b'', {'x-amzn-waf-action': 'challenge'}))
         self.assertTrue(challenged(b'<iframe src="/_Incapsula_Resource?abc"></iframe>', {'Content-Type': 'text/html'}))
+        script = b'<script src="/_Incapsula_Resource?abc"></script>'
+        self.assertTrue(challenged(b'<html><head>' + script + b'</head><body> </body></html>',
+                                  {'Content-Type': 'text/html'}))
+        self.assertFalse(challenged(script + b'<main>Grant eligibility and application details.</main>',
+                                   {'Content-Type': 'text/html'}))
 
     def test_browser_404_does_not_suppress_the_host(self):
         from urllib.error import HTTPError
@@ -634,7 +721,9 @@ class BrowserFallbackTests(TestCase):
                 page.wait_for_timeout.side_effect = lambda _: page.on.call_args.args[1](next(responses))
                 page.content.side_effect = ['<title>Just a moment...</title>'] * 2 + ['<main>Grant</main>' if clears else '<title>Just a moment...</title>'] * 13
                 if clears:
-                    self.assertEqual(browser.fetch(url, '/unused'), (b'<main>Grant</main>', {'Content-Type': 'text/html'}, url))
+                    self.assertEqual(browser.fetch(url, '/unused', ready_selector='#loaded'),
+                                     (b'<main>Grant</main>', {'Content-Type': 'text/html'}, url))
+                    page.wait_for_selector.assert_called_once_with('#loaded', state='attached', timeout=30000)
                 else:
                     with self.assertRaises(browser.SourceBlocked):
                         browser.fetch(url, '/unused')
@@ -662,6 +751,21 @@ class BrowserFallbackTests(TestCase):
 
 
 class EvidenceTests(TestCase):
+    def test_currency_qualified_million_abbreviations(self):
+        from .evidence import present, contradicts
+        self.assertTrue(present('amount_min', 250000, 'Award Amount: Between $250K-$2M.'))
+        self.assertTrue(present('amount_max', 2000000, 'Award Amount: Between $250K-$2M.'))
+        self.assertTrue(present('amount_max', 2500000, 'USD 2.5M'))
+        self.assertTrue(present('amount_max', 1000000000, 'EUR 1B'))
+        self.assertFalse(present('amount_max', 2000000, 'Distance: 2 m'))
+        self.assertTrue(contradicts('amount_max', 5000000, 'upwards of $5M'))
+
+    def test_french_months_support_source_dates(self):
+        from .evidence import present
+        self.assertTrue(present('ends_at', '2024-05-31T23:59:59+02:00', '15 mars - 31 mai 2024'))
+        self.assertTrue(present('ends_at', '2027-02-19T23:59:59+01:00', '19 février 2027'))
+        self.assertFalse(present('ends_at', '2027-06-19T23:59:59+02:00', '19 juillet 2027'))
+
     def doc(self, text, pk=1):
         from types import SimpleNamespace
         return SimpleNamespace(pk=pk, url=f'https://example.org/{pk}', text=text)
@@ -715,6 +819,15 @@ class EvidenceTests(TestCase):
         self.assertEqual(date_precision('2026-01-26T00:00:00+05:30', 'Opens in late January 2026'), 'month')
         self.assertEqual(date_precision('2026-02-10T00:00:00+05:30', 'Last date is 10th Februrary 2026'), 'day')
         self.assertIsNone(date_precision('2027-04-15T00:00:00+05:30', 'Applications close in March 2027'))
+
+    def test_shared_year_in_month_range(self):
+        from .evidence import date_precision
+        for separator in ('–', '-', '—', 'to'):
+            source = f'A call was made during September {separator} October 2024.'
+            self.assertEqual(date_precision('2024-09-01T00:00:00+05:30', source), 'month')
+            self.assertEqual(date_precision('2024-10-31T23:59:59+05:30', source), 'month')
+            self.assertIsNone(date_precision('2025-09-01T00:00:00+05:30', source))
+        self.assertIsNone(date_precision('2024-12-01T00:00:00+05:30', 'December – January 2024'))
 
     def test_values_outside_the_quote_are_inferred_and_absent_values_rejected(self):
         from .evidence import check
@@ -787,6 +900,33 @@ class EvidenceTests(TestCase):
         self.assertFalse(present('starts_at', '2026-12-01T00:00:00+05:30', quote))
         self.assertFalse(present('starts_at', '2027-11-01T00:00:00+05:30', quote))
 
+    def test_closed_undated_calls_cannot_be_published_as_rolling(self):
+        from .evidence import check
+        data = {name: {'value': None, 'quote': ''} for name in llm.QUOTED}
+        for notice in ('Applications Closed', '## Applications are now closed.', 'Application window is closed',
+                       '- Applications are closed for the Adobe India AI Research Fellowship',
+                       '**Application deadline:** Closed', '| Online application | Currently closed |',
+                       'ADDF has closed this round and are no longer accepting unsolicited applications.',
+                       'Not Currently Accepting Nominations.', 'This grant has now closed for 2026.',
+                       '## The 2026 Barakat Trust Grant Cycle Has Closed',
+                       'Proposals no longer being accepted for 2027.',
+                       'Applications for the 2027 Residency Program are now closed.',
+                       'Grant application submissions are currently closed.', 'Not accepting applications at this time',
+                       'STATUS:\n\nClosed'):
+            with self.subTest(notice=notice):
+                _, records, _ = check(data, [self.doc(notice)])
+                self.assertEqual(records['ends_at']['status'], 'rejected')
+        _, records, _ = check(data, [self.doc('Applications accepted year-round.'), self.doc('Applications Closed', 2)])
+        self.assertEqual(records['ends_at']['status'], 'unspecified')
+        dated = {**data, 'ends_at': {'value': '2025-01-31T23:59:59+00:00', 'quote': 'Deadline: 31 January 2025'}}
+        _, records, _ = check(dated, [self.doc('Applications Closed\nDeadline: 31 January 2025')])
+        self.assertEqual(records['ends_at']['status'], 'supported')
+        reopening = {**data, 'starts_at': {'value': '2999-01-01T00:00:00+00:00', 'quote': 'Reopens 1 January 2999.'}}
+        _, records, _ = check(reopening, [self.doc('Applications closed. Reopens 1 January 2999.')])
+        self.assertEqual(records['ends_at']['status'], 'unspecified')
+        _, records, _ = check(data, [self.doc('The museum is temporarily closed. Changes are no longer possible after submission.')])
+        self.assertEqual(records['ends_at']['status'], 'unspecified')
+
     def test_exclusive_age_bounds_and_amount_bound_direction(self):
         from .evidence import contradicts, present
         self.assertTrue(present('age_max', 39, 'Applicants must be under 40 years of age.'))
@@ -825,6 +965,18 @@ class EvidenceTests(TestCase):
             self.assertEqual(adapter.documents(call), ['primary'])
         self.assertEqual(request.call_count, 2)
         self.assertIn('Optional attachment unavailable', adapter.job.log)
+
+    def test_source_can_retain_application_instructions_bundled_with_terms(self):
+        from .adapters.listing import ListingAdapter
+        adapter = ListingAdapter(None)
+        adapter.organization = {'slug': 'example'}
+        adapter.attachment_include = r'application.instructions'
+        call = adapter.make_call('Grant', 'https://example.org/grant', '')
+        body = (b'<main><a href="/instructions.pdf">Application Instructions and Terms and Conditions</a>'
+                b'<a href="/terms.pdf">Terms and Conditions</a>'
+                b'<a href="https://untrusted.example/instructions.pdf">Application Instructions</a></main>')
+        with patch.object(adapter, 'download', return_value=(body, {'Content-Type': 'text/html'}, call.official_url)), patch.object(adapter, 'fetch', side_effect=lambda url: url):
+            self.assertEqual(adapter.documents(call), [call.official_url, 'https://example.org/instructions.pdf'])
 
     def test_rejected_deadline_evidence_does_not_publish(self):
         org = Organization.objects.create(**ANRF.organization)

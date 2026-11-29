@@ -5,12 +5,12 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-VERSION = 'text-4'
+VERSION = 'text-6'
 # Source characters per call; llm.complete also bounds the full UTF-8 request.
 MAX_CONTEXT = 60_000
 
@@ -104,19 +104,23 @@ def document_context(documents):
                        for text, urls in groups.items())
 
 
-def within_budget(documents):
-    """(kept, dropped): the call page, then guidelines before other attachments that fit MAX_CONTEXT, in their original order."""
+def within_budget(documents, limit=None):
+    """Keep the call page, then whole guidelines before other attachments within a bounded source budget."""
+    limit = MAX_CONTEXT if limit is None else limit
+    if not 0 < limit <= 180_000:
+        raise ValueError('Source context limit must be between 1 and 180,000 characters.')
     if not documents:
         return documents, []
-    if len(documents[0].text) > MAX_CONTEXT:
-        raise ValueError(f'Call page has {len(documents[0].text):,} chars, over the {MAX_CONTEXT:,} LLM input budget.')
+    if len(documents[0].text) > limit:
+        raise ValueError(f'Call page has {len(documents[0].text):,} chars, over the {limit:,} LLM input budget.')
     kept, size, seen = {0}, len(documents[0].text), {documents[0].text}
     def priority(item):
         doc = item[1]
-        guidelines = re.search(r'guideline|eligibility|call.for.proposal|funding.opportunity', doc.url, re.I)
+        guidelines = re.search(r'guideline|guide.for.applicants|applicant.guide|instructions?|eligibility|call.for.proposal|funding.opportunity|'
+                               r'(?:^|[\s/_.-])rf[ap](?:[\s/_.-]|$)', unquote(doc.url), re.I)
         return (not bool(guidelines), len(doc.text))
     for i, doc in sorted(enumerate(documents[1:], 1), key=priority):
-        if doc.text in seen or size + len(doc.text) <= MAX_CONTEXT:
+        if doc.text in seen or size + len(doc.text) <= limit:
             size += 0 if doc.text in seen else len(doc.text)
             seen.add(doc.text)
             kept.add(i)
@@ -142,6 +146,9 @@ def html_to_text(html, url='', content=''):
     soup = BeautifulSoup(html, 'html.parser')
     for node in soup.find_all(SKIP):
         node.decompose()
+    for node in soup.select('#CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay, #onetrust-consent-sdk, #onetrust-banner-sdk'):
+        if node.parent is not None:
+            node.decompose()
     if content:
         roots = soup.select(content)
         # Keep outermost matches only: main > article must not duplicate the article.

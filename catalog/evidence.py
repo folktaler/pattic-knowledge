@@ -9,7 +9,7 @@ import unicodedata
 from datetime import datetime
 from decimal import Decimal
 
-VERSION = 'evidence-6'
+VERSION = 'evidence-13'
 SCALES = {'lakh': 100000, 'lac': 100000, 'crore': 10000000, 'cr': 10000000,
           'thousand': 1000, 'million': 1000000, 'billion': 1000000000}
 NUMBER = r'\d+(?:,\d{2,3})*(?:\.\d+)?'
@@ -42,6 +42,9 @@ def canonical(text):
     text = re.sub(r'\b(' + '|'.join(WORDS) + r')\b', lambda m: str(WORDS[m[0]]), text)
     text = re.sub(r'(?<=\d)[ \u00a0\u202f](?=\d{3}\b)', '', text)
     text = re.sub(r'\b(\d+(?:\.\d+)?) k\b', lambda m: str(Decimal(m[1]) * 1000), text)
+    # Currency-qualified M/B are monetary units; bare "2 m" may mean metres.
+    text = re.sub(rf'([$€£₹]|\b(?:usd|eur|gbp|inr|cad|aud|chf|sgd)\s*)({NUMBER})\s*(m|bn|b)\b',
+                  lambda m: m[1] + str(Decimal(m[2].replace(',', '')) * (1000000 if m[3] == 'm' else 1000000000)), text)
     text = re.sub(rf'\b({NUMBER})\s*(?:to|-)\s*({NUMBER})\s*(lakhs?|lacs?|crores?|cr|million|thousand|billion)\b',
                   lambda m: f'{m[1]} {m[3]} to {m[2]} {m[3]}', text)
     text = MONEY.sub(lambda m: str(Decimal(m[1].replace(',', '')) * SCALES[m[2].rstrip('.').rstrip('s')]), text)
@@ -109,6 +112,9 @@ def recover(name, value, quote, documents):
 def dates(text):
     """{(year or None, month, day or None)} for every date written in common formats."""
     text = re.sub(r'(\d)(?:st|nd|rd|th)\b', r'\1', text.casefold())
+    french = dict(zip('janvier février fevrier mars avril mai juin juillet août aout septembre octobre novembre décembre decembre'.split(),
+                      'jan feb feb mar apr may jun jul aug aug sep oct nov dec dec'.split()))
+    text = re.sub(r'\b(' + '|'.join(french) + r')\b', lambda match: french[match[0]], text)
     month = lambda m: 'jan feb mar apr may jun jul aug sep oct nov dec'.split().index(m[:3]) + 1
     year = lambda y: int(y) + (2000 if len(y) == 2 else 0) if y else None
     found = set()
@@ -118,6 +124,11 @@ def dates(text):
         found.add((year(y), month(m), int(d)))
     for m, y in re.findall(rf'\b{MONTHS},?\s+(\d{{4}})\b', text):
         found.add((int(y), month(m), None))
+    # A shared year applies to both ends of a same-year month range.
+    # Do not guess the opening year for a range crossing New Year.
+    for first, last, y in re.findall(rf'\b{MONTHS}\s*(?:[-–—]|to)\s*{MONTHS},?\s+(\d{{4}})\b', text):
+        if month(first) <= month(last):
+            found.add((int(y), month(first), None))
     for a, b, y in re.findall(r'\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})\b', text):
         found |= {(year(y), int(b), int(a)), (year(y), int(a), int(b))}  # Day-first or month-first.
     for y, m, d in re.findall(r'\b(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b', text):
@@ -173,7 +184,7 @@ def contradicts(name, value, quote):
     """Explicit contradictions in the quote itself."""
     text = canonical(quote)
     if name in ('amount_min', 'amount_max'):
-        lower = re.search(r'\bminimum\b|at least|not less than|>=', text)
+        lower = re.search(r'\bminimum\b|at least|not less than|upwards of|>=', text)
         upper = re.search(r'\bmaximum\b|up to|upto|not exceed|not more than|<=', text)
         if name == 'amount_max' and lower and not upper:
             return 'the quote states a lower bound, not a maximum'
@@ -241,4 +252,24 @@ def check(data, documents):
         if len(mentioned) == 1 and '$' not in mentioned:
             fields['currency'] = mentioned.pop()
             evidence['currency'].update(value=fields['currency'], status='inferred', inference='the only currency in the source documents')
+    # An absent deadline is displayed as rolling. A closed heading on the call
+    # page must not silently become a rolling call; attachments may describe old
+    # rounds, so only inspect the primary document for this explicit notice.
+    closed = re.search(
+        r'\b(?:applications?|nominations?|proposals?)(?: (?:window|round|period|deadline|submissions))?'
+        r'(?: for[^\n.!?]+?)?[\s:*|]+(?:(?:are|is|now|currently)\s+)*closed\b'
+        r'|\b(?:not|no longer)\s+(?:currently\s+)?accepting\s+(?:unsolicited\s+)?(?:applications?|nominations?|proposals?)\b'
+        r'|\b(?:applications?|nominations?|proposals?)\s+no longer (?:being )?accepted\b'
+        r'|\b(?:this grant|grant cycle)\s+has (?:now )?closed\b'
+        r'|^[ \t|]*Online application[\s|]+Currently closed\b'
+        r'|^[ \t#*]*(?:Application )?Status[\s:*]+Closed\b',
+        documents[0].text, re.I | re.M) if documents else None
+    future_start = (fields['starts_at'] and
+                    datetime.fromisoformat(fields['starts_at']).date() > datetime.now().astimezone().date())
+    if fields['ends_at'] is None and closed and not future_start:
+        quote = closed[0].strip(' \t#*_')
+        reason = 'the call page says applications are closed but no supported deadline is available'
+        evidence['ends_at'].update(status='rejected', reason=reason, quote=quote,
+                                   document=documents[0].pk, url=documents[0].url)
+        notes.append(f'evidence rejected ends_at: {reason}')
     return fields, evidence, notes

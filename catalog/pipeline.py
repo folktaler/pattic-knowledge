@@ -133,11 +133,13 @@ def prepare(adapter, call, version):
         raise ValueError('Scheme is locked, unpublished, or has draft changes; resolve it in Wagtail before scraping.')
     last = scheme.extractions.filter(status=c.ExtractionStatus.APPLIED).first() if scheme else None
     docs = list({doc.pk: doc for doc in adapter.documents(call)}.values())
-    docs, dropped = within_budget(docs)
+    docs, dropped = within_budget(docs, limit=adapter.context_limit)
     for doc in dropped:
         adapter.job.write(f'{call.slug}: left out {doc.url} ({len(doc.text):,} chars) to stay within the LLM input budget')
-    if any(re.search(r'\bthis scheme is discontinued\b', doc.text, re.I) for doc in docs):
-        raise WithdrawnCall('The source explicitly says this scheme is discontinued.')
+    withdrawn = (r'\bthis (?:scheme|program(?:me)?|award|honou?r|fellowship|grant) '
+                 r'(?:is discontinued|has been (?:retired|discontinued))\b')
+    if any(re.search(withdrawn, doc.text, re.I) for doc in docs):
+        raise WithdrawnCall('The source explicitly says this programme is discontinued or retired.')
     if not docs or not any(doc.text.strip() for doc in docs):
         raise ValueError('Call has no document text.')
     facts = call.facts
