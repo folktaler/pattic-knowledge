@@ -218,9 +218,12 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 
 .institution-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-10);
+  gap: var(--space-6) var(--space-10);
+
+  > div { flex: 1; min-width: 0; }
+  > p { flex-basis: 100%; margin: 0; }
 }
 
 .institution-logo { max-height: 4.5rem; max-width: 40%; }

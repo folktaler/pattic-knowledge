@@ -16,15 +16,14 @@
         <p class="meta mb-2">{{ scheme.get_grant_type_display }}</p>
         <h1>{{ scheme.name }}</h1>
         {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
-
-        <p class="hstack gap-2 mt-6">
-          {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Apply</a>{% endif %}
-          {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
-          {% if org.url %}<a class="button" data-variant="secondary" href="{{ org.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
-          {% include 'web/includes/record-tools.html' %}
-        </p>
       </div>
       {% if org.logo %}<img class="institution-logo" src="{{ org.logo.file.url }}" alt="{{ org.name }} logo">{% endif %}
+      <p class="hstack gap-2">
+        {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Apply</a>{% endif %}
+        {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
+        {% if org.url %}<a class="button" data-variant="secondary" href="{{ org.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
+        {% include 'web/includes/record-tools.html' %}
+      </p>
     </div>
 
     <dl class="row mt-8">
