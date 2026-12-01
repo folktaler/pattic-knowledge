@@ -16,6 +16,7 @@ from wagtail import hooks
 from wagtail.admin import messages
 from wagtail.admin.filters import WagtailFilterSet
 from wagtail.admin.menu import Menu, MenuItem, SubmenuMenuItem
+from wagtail.admin.search import admin_search_areas
 from wagtail.admin.ui.tables import Column
 from wagtail.admin.widgets import AdminDateInput
 from wagtail.snippets.models import register_snippet
@@ -328,7 +329,7 @@ class PipelineViewSetGroup(SnippetViewSetGroup):
     submenu_hook = 'register_pipeline_menu_item'
     menu_label = 'Pipeline'
     menu_icon = 'cogs'
-    menu_order = 120
+    menu_order = 130
     items = (JobViewSet, SourceResourceViewSet, FetchedDocumentViewSet, ExtractionViewSet)
 
 
@@ -340,7 +341,7 @@ class SuggestionViewSet(SnippetViewSet):
     icon = 'mail'
     menu_label = 'Suggestions'
     add_to_admin_menu = True
-    menu_order = 130
+    menu_order = 120
     inspect_view_enabled = True
     list_per_page = 50
     list_display = ['__str__', FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('organization'),
@@ -353,6 +354,23 @@ class SuggestionViewSet(SnippetViewSet):
 
 
 register_snippet(SuggestionViewSet)
+
+
+# Hide the sidebar search: it is only shown when search areas are registered.
+admin_search_areas.registered_search_areas = []
+
+
+@hooks.register('construct_main_menu')
+def tidy_main_menu(request, menu_items):
+    menu_items[:] = [item for item in menu_items if item.name not in ('documents', 'images', 'snippets', 'help')]
+    for item in menu_items:
+        if item.name == 'explorer':
+            item.order = 115
+
+
+@hooks.register('construct_settings_menu')
+def tidy_settings_menu(request, menu_items):
+    menu_items[:] = [item for item in menu_items if item.name != 'exchange-rates']
 
 
 @hooks.register('construct_homepage_panels')
