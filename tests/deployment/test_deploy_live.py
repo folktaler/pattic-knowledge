@@ -74,6 +74,7 @@ class DeploymentTests(unittest.TestCase):
         self.health = patch.object(deploy_live, 'request')
         self.request = self.health.start()
         self.request.return_value.__enter__.return_value.status = 200
+        self.request.return_value.__enter__.return_value.read.return_value = b'ok'
         self.addCleanup(self.health.stop)
 
     def test_image_update_preserves_database_resources_and_templates(self):
@@ -151,6 +152,21 @@ class DeploymentTests(unittest.TestCase):
         for name in deploy_live.SCHEDULES:
             self.assertFalse(nomad.jobs[name]['Periodic']['Enabled'])
             self.assertEqual(nomad.jobs[name]['Periodic']['Specs'], ['0 4 * * *'])
+
+    def test_health_response_must_come_from_application(self):
+        self.request.return_value.__enter__.return_value.read.return_value = b'<html>challenge</html>'
+        nomad = FakeNomad()
+        with self.assertRaises(deploy_live.DeploymentError):
+            deploy_live.deploy(nomad, IMAGE)
+        self.assertEqual([name for name, _ in nomad.writes], ['indiagrants'])
+        headers = self.request.call_args.args[1]
+        self.assertTrue(headers['User-Agent'].startswith('IndiaGrants-Deployment/'))
+
+    def test_retry_same_image_does_not_redeploy_web(self):
+        nomad = FakeNomad()
+        nomad.jobs['indiagrants'] = deploy_live.image_update(nomad.jobs['indiagrants'], IMAGE)
+        deploy_live.deploy(nomad, IMAGE)
+        self.assertNotIn('indiagrants', [name for name, _ in nomad.writes])
 
     def test_enabled_schedules_pause_before_web_and_resume_last(self):
         nomad = FakeNomad(True)

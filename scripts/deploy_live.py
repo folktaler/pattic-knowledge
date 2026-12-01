@@ -234,8 +234,11 @@ def deploy(nomad, image, dry_run=False):
             current = nomad.api('job/indiagrants/deployment')
             if not current or current['Status'] != 'successful':
                 raise DeploymentError('The selected web image is already registered but is not healthy.')
-        with request('https://indiagrants.org/health/', {}) as response:
-            if response.status != 200:
+        # Cloudflare's browser-integrity check rejects urllib's default user agent.
+        health_headers = {'User-Agent': 'IndiaGrants-Deployment/1.0 (+https://indiagrants.org)',
+                          'Accept': 'text/plain'}
+        with request('https://indiagrants.org/health/', health_headers) as response:
+            if response.status != 200 or response.read().strip() != b'ok':
                 raise DeploymentError('Public web health check failed.')
         print('Web deployment is healthy.', flush=True)
         # Any subsequent failure also requires an explicit retry; never undo migrations.
