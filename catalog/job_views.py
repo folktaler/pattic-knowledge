@@ -21,7 +21,12 @@ def retry(request, pk):
     except ValueError as error:
         messages.error(request, str(error))
         return redirect('wagtailsnippets_catalog_job:list')
-    messages.success(request, f'Job #{job.pk} queued.' if created else f'Job #{job.pk} is already queued or running.')
+    if job.status == 'running':
+        message = f'Job #{job.pk} is already running; no duplicate was queued.'
+    else:
+        eligible = timezone.localtime(job.available_at).strftime('%d %b %Y %H:%M %Z')
+        message = f'Job #{job.pk} {"queued" if created else "already queued"}. Waiting for a scraper; eligible from {eligible}. Queuing does not start a scraper.'
+    messages.success(request, message)
     return redirect('wagtailsnippets_catalog_job:inspect', job.pk)
 
 
@@ -49,7 +54,7 @@ def maintenance(request):
                 queued = [jobs.enqueue(key, llm_only=form.cleaned_data['mode'] == 'llm')
                           for key in form.cleaned_data['adapters']]
             created = sum(created for _, created in queued)
-            messages.success(request, f'{created} job(s) queued; {len(queued) - created} already queued or running.')
+            messages.success(request, f'{created} job(s) queued; {len(queued) - created} already queued or running. New jobs wait for a scraper; queuing does not start one.')
         except ValueError as error:
             messages.error(request, str(error))
     return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
@@ -59,7 +64,7 @@ def maintenance(request):
 @permission_required(['catalog.change_pipelinesettings', 'catalog.retry_job'], raise_exception=True)
 def retry_failed(request):
     count = jobs.retry_failed()
-    messages.success(request, f'{count} retry job(s) queued.')
+    messages.success(request, f'{count} retry job(s) queued. Waiting for a scraper; queuing does not start one.')
     return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
 
 
@@ -67,7 +72,7 @@ def retry_failed(request):
 @permission_required(['catalog.change_pipelinesettings', 'catalog.retry_job'], raise_exception=True)
 def queue_pending(request):
     count = jobs.queue_pending()
-    messages.success(request, f'{count} pending adapter job(s) queued.')
+    messages.success(request, f'{count} pending adapter job(s) queued. Waiting for a scraper; queuing does not start one.')
     return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
 
 
@@ -85,19 +90,3 @@ def clear_history(request):
         except ValueError as error:
             messages.error(request, str(error))
     return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
-
-
-@require_POST
-@permission_required(['catalog.change_jobserversettings', 'catalog.retry_job'], raise_exception=True)
-def jobserver_run(request):
-    from .jobserver import queue_all
-    messages.success(request, f'{queue_all()} job(s) queued for the job server.')
-    return redirect('wagtailsettings:edit', 'catalog', 'jobserversettings')
-
-
-@require_POST
-@permission_required(['catalog.change_jobserversettings', 'catalog.retry_job'], raise_exception=True)
-def jobserver_stop(request):
-    from .jobserver import stop
-    messages.success(request, f'{stop()} queued job(s) cancelled. Running jobs finish, then the droplet is destroyed.')
-    return redirect('wagtailsettings:edit', 'catalog', 'jobserversettings')

@@ -16,4 +16,22 @@ docker compose exec web python manage.py createsuperuser
 - Compose runs a `scraper` worker (`scrape --queued --watch --concurrency 8`) and refreshes exchange rates (`update_exchange_rates`) every 12 hours.
 - Tests: `docker compose exec web python manage.py test catalog web`.
 
-Production: build the `production` stage of `docker/Dockerfile` and run `docker/init.sh` once per release (migrates and runs `setup_catalog`). Then run the default command (`docker/serve.sh`), a supervised `scrape --queued --watch` worker, and a cron job that runs `update_exchange_rates` twice a day.
+## Production
+
+Push a `v*` tag (e.g. `v0.1.0`) to build and publish
+`git.samagata.org/mosaic/india-grants:<tag>`. Enable Gitea Actions and provide
+repository secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (`write:package`).
+The repository runner uses the `indiagrants-build` label and provides Git, Node.js and Docker.
+CI only builds and pushes; deployment is manual.
+
+Nomad jobs live in `aws-infra/deployments/indiagrants/`. They run migrations before
+starting Granian, persist Postgres and media, and refresh exchange rates every 12 hours.
+Nomad schedules independent `full` (weekly) and `partial` (daily) queue checks.
+`python manage.py scrape --mode full --prepare` queues enabled sources and checks
+for ready work; `--mode partial --prepare` checks existing work only. Both exit 3
+when nothing is ready, without scraping. A small infrastructure task on the web node
+dispatches the large worker only when needed; the worker runs
+`python manage.py scrape --mode partial --concurrency 8` and exits when the ready
+queue is drained. Partial batches include manual jobs and due automatic retries.
+Wagtail actions queue work; they do not start a worker. Scheduling belongs to Nomad;
+the app does not provision machines.

@@ -113,6 +113,20 @@ def execute_next(job_id=None):
             cursor.execute('SELECT pg_advisory_unlock_shared(%s)', [RUN_LOCK])
 
 
+def prepare(mode):
+    """Prepare a batch without executing adapters; return whether work is ready."""
+    if mode not in ('full', 'partial'):
+        raise ValueError('Expected full or partial mode.')
+    with queue_lock():
+        reap_stale()
+        if mode == 'full':
+            for adapter in PipelineSettings.load().adapters:
+                if adapter in ADAPTERS:
+                    enqueue(adapter)
+        active = Job.objects.filter(status=c.JobStatus.RUNNING).values('adapter')
+        return Job.objects.filter(status=c.JobStatus.QUEUED, available_at__lte=timezone.now()).exclude(adapter__in=active).exists()
+
+
 def schedule_recovery(job):
     """At most two delayed retries for transient source failures; never retry evidence/LLM failures."""
     errors = job.health.get('errors', [])

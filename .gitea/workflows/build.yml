@@ -1,0 +1,26 @@
+name: build
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  image:
+    runs-on: indiagrants-build
+    timeout-minutes: 60
+    env:
+      IMAGE: git.samagata.org/mosaic/india-grants
+      TAG: ${{ gitea.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login git.samagata.org -u "$REGISTRY_USER" --password-stdin
+      - name: Build and push
+        run: |
+          docker build -f docker/Dockerfile --target production -t "$IMAGE:$TAG" .
+          docker push "$IMAGE:$TAG"
+      - name: Log out
+        if: always()
+        run: docker logout git.samagata.org

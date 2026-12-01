@@ -17,7 +17,7 @@ from wagtail.fields import StreamField
 from wagtail.models import DraftStateMixin, LockableMixin, Orderable, Page, RevisionMixin, WorkflowMixin
 from wagtail.search import index
 
-from . import choices as c, cron
+from . import choices as c
 from .countries import COUNTRIES
 from .fields import ChoiceArrayField, EncryptedField, LinesArrayField
 from .llm import DEFAULT_PROMPT, PROVIDERS
@@ -585,97 +585,6 @@ class PipelineSettings(BaseGenericSetting):
         for key in self.adapters:
             ensure_organization(key)
 
-
-class JobServerPanel(HelpPanel):
-    class BoundPanel(HelpPanel.BoundPanel):
-        def get_context_data(self, parent_context=None):
-            from django.middleware.csrf import get_token
-            context = super().get_context_data(parent_context)
-            context['csrf_token'] = get_token(self.request)
-            context['runs'] = WorkerRun.objects.all()[:10]
-            return context
-
-
-class JobServerSettingsForm(SecretsForm):
-    SECRETS = ('do_token',)
-
-
-@register_setting(icon='desktop')
-class JobServerSettings(BaseGenericSetting):
-    """A temporary DigitalOcean droplet that runs queued jobs; `manage.py jobserver` manages its lifecycle."""
-    enabled = models.BooleanField(default=False, help_text='Run queued jobs on a temporary droplet. Turning this '
-                                                           'off drains and destroys a running one.')
-    do_token = EncryptedField('DigitalOcean API token', blank=True,
-                              help_text='Scoped to droplets and tags. Leave empty to keep the saved token.')
-    region = models.CharField(max_length=20, default='blr1', help_text='Same region as this server.')
-    size = models.CharField(max_length=50, default='c-8', help_text='Droplet size slug, eg: c-8, c-16.')
-    vpc_uuid = models.CharField('VPC UUID', max_length=36, blank=True, help_text="This server's VPC.")
-    ssh_key = models.CharField('SSH key', max_length=100, blank=True,
-                               help_text='Optional fingerprint or ID of a DigitalOcean SSH key, for debugging.')
-    db_host = models.CharField('Database host', max_length=100,
-                               help_text="This server's private IP, where Postgres is published (POSTGRES_PUBLISH).")
-    repository = models.URLField(max_length=500, default='https://gitea.samagata.org/mosaic/india-grants.git',
-                                 help_text="Cloned with .env's GITEA_HTTPS_TOKEN at this server's commit.")
-    concurrency = models.PositiveSmallIntegerField(default=8, validators=[MinValueValidator(1), MaxValueValidator(16)],
-                                                   help_text='Concurrent sources on the droplet (1–16).')
-    max_hours = models.PositiveSmallIntegerField('Maximum hours', default=6, validators=[MinValueValidator(1)],
-                                                 help_text='The droplet is destroyed after this, finished or not.')
-    schedule = models.CharField(max_length=100, blank=True, validators=[cron.validate],
-                                help_text='Cron expression in site time for queuing every enabled adapter, '
-                                          'eg: 0 2 * * 1 (Mondays 02:00). Empty for manual runs only.')
-    schedule_checked_at = models.DateTimeField(null=True, editable=False)
-
-    base_form_class = JobServerSettingsForm
-    edit_handler = TabbedInterface([
-        ObjectList([JobServerPanel(template='catalog/jobserver.html')], heading='Status'),
-        ObjectList([FieldPanel('enabled'), FieldPanel('do_token'), FieldPanel('region'), FieldPanel('size'),
-                    FieldPanel('vpc_uuid'), FieldPanel('ssh_key'), FieldPanel('db_host'), FieldPanel('repository'),
-                    FieldPanel('concurrency'), FieldPanel('max_hours'), FieldPanel('schedule')], heading='Settings'),
-    ])
-
-    class Meta:
-        verbose_name = 'job server'
-
-    def clean(self):
-        if self.enabled and not self.do_token:
-            raise ValidationError({'do_token': 'Required to enable the job server.'})
-
-
-class WorkerRun(models.Model):
-    """One job server droplet, from creation to confirmed destruction."""
-    status = models.CharField(max_length=16, choices=c.WorkerStatus.choices, default=c.WorkerStatus.STARTING)
-    failed = models.BooleanField(default=False)
-    revision = models.CharField(max_length=40, help_text='Commit the droplet runs.')
-    ip = models.GenericIPAddressField('IP', null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
-    heartbeat_at = models.DateTimeField(null=True, blank=True)
-    finished_at = models.DateTimeField(null=True, blank=True)
-    log = models.TextField(blank=True)
-
-    class Meta:
-        ordering = ['-created_at']
-
-    @property
-    def name(self):
-        """Droplet name, which ties a droplet to its run even if its creation was never recorded."""
-        return f'grants-worker-{self.pk}'
-
-    def write(self, message):
-        self.log += f'{timezone.localtime():%Y-%m-%d %H:%M:%S} {message}\n'
-        type(self).objects.filter(pk=self.pk).update(log=self.log)
-        print(f'{self.name}: {message}', flush=True)
-
-    def advance(self, status, message, failed=False):
-        """Move on only from the status last read, so the controller and the worker never overwrite each other."""
-        fields = {'status': status, 'failed': self.failed or failed}
-        if status == c.WorkerStatus.DONE:
-            fields['finished_at'] = timezone.now()
-        if not type(self).objects.filter(pk=self.pk, status=self.status).update(**fields):
-            return False
-        for key, value in fields.items():
-            setattr(self, key, value)
-        self.write(message)
-        return True
 
 
 class Job(models.Model):

@@ -1,0 +1,8 @@
+*
+!manage.py
+!pyproject.toml
+!uv.lock
+!docker/
+!grants/
+!catalog/
+!web/

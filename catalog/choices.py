@@ -158,11 +158,3 @@ class SuggestionStatus(models.TextChoices):
     NEW = 'new', 'New'
     ACCEPTED = 'accepted', 'Accepted'
     REJECTED = 'rejected', 'Rejected'
-
-
-class WorkerStatus(models.TextChoices):
-    STARTING = 'starting', 'Starting'
-    RUNNING = 'running', 'Running'
-    STOPPING = 'stopping', 'Stopping'
-    DESTROYING = 'destroying', 'Destroying'
-    DONE = 'done', 'Done'

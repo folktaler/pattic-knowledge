@@ -234,8 +234,6 @@ def job_urls():
             path('pipeline/maintenance/retry-failed/', job_views.retry_failed, name='catalog_retry_failed'),
             path('pipeline/maintenance/clear-history/', job_views.clear_history, name='catalog_clear_history'),
             path('pipeline/maintenance/', job_views.maintenance, name='catalog_maintenance'),
-            path('pipeline/jobserver/run/', job_views.jobserver_run, name='catalog_jobserver_run'),
-            path('pipeline/jobserver/stop/', job_views.jobserver_stop, name='catalog_jobserver_stop'),
             path('pipeline/jobs/<int:pk>/retry/', job_views.retry, name='catalog_job_retry'),
             path('pipeline/jobs/<int:pk>/cancel/', job_views.cancel, name='catalog_job_cancel')]
 

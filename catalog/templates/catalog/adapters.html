@@ -4,6 +4,7 @@
 {% block content %}
   {% include "wagtailadmin/shared/header.html" with title="Adapters" icon="cogs" %}
   <div class="nice-padding">
+    <p>Queued jobs wait for a scheduled batch, or an active scraper may pick them up. Queuing a retry does not start a scraper.</p>
     <p>Enabled adapters. Repeated issues on live checks at least 12 hours apart need attention. Live checks become overdue after 10 days (weekly runs plus grace). LLM-only runs do not refresh source health. Extraction failures and editorial holds do not affect adapter health. Statistics use retained history.</p>
   </div>
   <div class="w-tabs" data-controller="w-tabs" data-action="popstate@window->w-tabs#select" data-w-tabs-use-location-value="true">
@@ -25,7 +26,7 @@
                 <td>
                   <strong>{{ row.state }}</strong>
                   {% if row.stale %}<p>No completed live check in the last 10 days. Check scheduling and the worker.</p>{% endif %}
-                  {% if not row.latest %}<p>No completed live run. Enable a full run in System settings to establish health.</p>{% endif %}
+                  {% if not row.latest %}<p>No completed live run. Queue a fetch-and-extract job in System settings to establish health.</p>{% endif %}
                   {% for reason in row.reasons|slice:":3" %}
                     <p><strong>{{ reason.stage|capfirst }}:</strong> {{ reason.action }}<br><small>{{ reason.checks }} spaced check{{ reason.checks|pluralize }} · since {{ reason.since|date:"d M Y" }}{% if reason.url %} · <a href="{{ reason.url }}" rel="noreferrer">Affected source</a>{% endif %}</small></p><p><code>{{ reason.message }}</code></p>
                   {% endfor %}
@@ -41,7 +42,7 @@
                   {% if row.latest.health.listing_items %}<br>{{ row.latest.health.listing_items }} listing items matched{% endif %}
                   {% if perms.catalog.retry_job and not row.active and row.unhealthy %}
                     {% if row.latest.status == 'failed' or row.latest.status == 'partial' %}
-                      <form method="post" action="{% url 'catalog_job_retry' row.latest.pk %}">{% csrf_token %}<button class="button button-small button-secondary" type="submit">Retry</button></form>
+                      <form method="post" action="{% url 'catalog_job_retry' row.latest.pk %}">{% csrf_token %}<button class="button button-small button-secondary" type="submit">Queue retry</button></form>
                     {% endif %}
                   {% endif %}
                 {% else %}—{% endif %}</td>

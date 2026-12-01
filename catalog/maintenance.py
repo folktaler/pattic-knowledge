@@ -12,7 +12,7 @@ from wagtail.admin.widgets import AdminDateInput
 class MaintenanceForm(forms.Form):
     adapters = forms.MultipleChoiceField(widget=forms.CheckboxSelectMultiple(
         attrs={'form': 'maintenance-jobs'}))
-    mode = forms.ChoiceField(choices=[('full', 'Full pipeline'), ('llm', 'LLM only')])
+    mode = forms.ChoiceField(choices=[('full', 'Fetch and extract'), ('llm', 'LLM only')])
 
     def __init__(self, *args, enabled, **kwargs):
         from .models import adapter_choices

@@ -1176,6 +1176,62 @@ class JobControlTests(TestCase):
         with self.assertRaises(CommandError):
             call_command('scrape', watch=True)
 
+    def test_enqueue_command_deduplicates_without_running_adapters(self):
+        from django.core.management import call_command, CommandError
+        with patch.object(ANRF, 'run') as run:
+            call_command('scrape', 'anrf', enqueue=True)
+            call_command('scrape', 'anrf', enqueue=True)
+        run.assert_not_called()
+        self.assertEqual(Job.objects.filter(adapter='anrf', status='queued').count(), 1)
+        with self.assertRaises(CommandError):
+            call_command('scrape', enqueue=True, queued=True)
+        with self.assertRaises(CommandError):
+            call_command('scrape', enqueue=True, discover=True)
+
+    def test_full_preparation_queues_sources_without_scraping(self):
+        from django.core.management import call_command
+        with patch.object(ANRF, 'run') as run:
+            call_command('scrape', mode='full', prepare=True)
+            call_command('scrape', mode='full', prepare=True)
+        run.assert_not_called()
+        self.assertEqual(Job.objects.filter(status='queued').count(), 1)
+
+    def test_partial_preparation_skips_empty_and_delayed_work(self):
+        from datetime import timedelta
+        from django.core.management import call_command, CommandError
+        from django.utils import timezone
+        from .jobs import enqueue
+        with self.assertRaises(CommandError) as error:
+            call_command('scrape', mode='partial', prepare=True)
+        self.assertEqual(error.exception.returncode, 3)
+        self.assertEqual(Job.objects.count(), 1)
+        job, _ = enqueue('anrf', self.original)
+        job.available_at = timezone.now() + timedelta(hours=12)
+        job.save()
+        with self.assertRaises(CommandError) as error:
+            call_command('scrape', mode='partial', prepare=True)
+        self.assertEqual(error.exception.returncode, 3)
+        job.available_at = timezone.now()
+        job.save()
+        call_command('scrape', mode='partial', prepare=True)
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'queued')
+
+    def test_partial_mode_never_enqueues_sources(self):
+        from django.core.management import call_command
+        with patch.object(ANRF, 'run') as run:
+            call_command('scrape', mode='partial')
+        run.assert_not_called()
+        self.assertEqual(Job.objects.count(), 1)
+
+    def test_invalid_mode_options_do_not_change_queue(self):
+        from django.core.management import call_command, CommandError
+        for options in ({'prepare': True}, {'mode': 'full', 'queued': True},
+                        {'mode': 'full', 'concurrency': 0}, {'mode': 'partial', 'watch': True}):
+            with self.subTest(options=options), self.assertRaises(CommandError):
+                call_command('scrape', **options)
+        self.assertEqual(Job.objects.count(), 1)
+
     def test_log_is_persisted_immediately(self):
         self.original.write('Fetching source')
         self.assertIn('Fetching source', Job.objects.get(pk=self.original.pk).log)
