@@ -141,6 +141,11 @@ class Nomad:
         current = self.job(before['ID'])
         if current['JobModifyIndex'] != result['JobModifyIndex']:
             raise DeploymentError('Job changed concurrently; inspect Nomad before retrying.')
+        # Parent definitions are registered without scheduling an allocation/evaluation.
+        if not result.get('EvalID'):
+            if after.get('Periodic') or after.get('ParameterizedJob'):
+                return current, result
+            raise DeploymentError('Nomad did not return a web evaluation.')
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             evaluation = self.api('evaluation/' + result['EvalID'])

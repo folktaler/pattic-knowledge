@@ -134,6 +134,17 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaises(deploy_live.DeploymentError):
                 nomad.register(fixture()['indiagrants'], fixture()['indiagrants'])
 
+    def test_parent_registration_does_not_require_a_scheduling_evaluation(self):
+        nomad = deploy_live.Nomad('http://nomad', 'token')
+        for job in [fixture()['indiagrants-schedule-full'], fixture()['indiagrants-scrape']]:
+            if job['ID'] == 'indiagrants-scrape':
+                job['ParameterizedJob'] = {'Payload': 'forbidden'}
+            current = copy.deepcopy(job)
+            current['JobModifyIndex'] = 11
+            with patch.object(nomad, 'api', side_effect=[{'EvalID': '', 'JobModifyIndex': 11}, current]) as api:
+                nomad.register(job, deploy_live.image_update(job, IMAGE))
+                self.assertEqual(api.call_count, 2)
+
     def test_disabled_schedules_stay_disabled(self):
         nomad = FakeNomad()
         deploy_live.deploy(nomad, IMAGE)
