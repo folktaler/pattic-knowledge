@@ -1,7 +1,7 @@
 name: grants
 services:
   postgres:
-    image: postgres:19
+    image: postgres:18
     env_file: .env
     volumes:
       - postgres-data:/var/lib/postgresql
