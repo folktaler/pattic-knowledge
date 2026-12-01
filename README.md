@@ -22,7 +22,11 @@ Push a `v*` tag (e.g. `v0.1.0`) to build and publish
 `git.samagata.org/mosaic/india-grants:<tag>`. Enable Gitea Actions and provide
 repository secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (`write:package`).
 The repository runner uses the `indiagrants-build` label and provides Git, Node.js and Docker.
-CI only builds and pushes; deployment is manual.
+Tag pushes only build and publish. To deploy a published version, open Gitea
+**Actions → Deploy live → Run workflow**, keep the workflow branch on **master**,
+and enter the tag (for example `v0.1.1`). Select **Validate only** for a read-only
+check; leave it unchecked to deploy. Deployment requires the repository secret
+`NOMAD_DEPLOY_TOKEN`, provisioned by the infrastructure repository.
 
 Nomad jobs live in `aws-infra/deployments/indiagrants/`. They run migrations before
 starting Granian, persist Postgres and media, and refresh exchange rates every 12 hours.
@@ -35,3 +39,38 @@ dispatches the large worker only when needed; the worker runs
 queue is drained. Partial batches include manual jobs and due automatic retries.
 Wagtail actions queue work; they do not start a worker. Scheduling belongs to Nomad;
 the app does not provision machines.
+
+
+### Manual live deployment
+
+`Deploy live` checks that the requested tag's latest build succeeded for its exact
+commit, resolves the published registry image to an immutable digest, and updates
+only application images in the existing `mosaic` Nomad jobs. It does not rebuild
+images or fetch deployment templates from a second repository. Infrastructure
+changes still belong in `aws-infra`; its release variable must be updated before
+manually reapplying templates to avoid reverting the selected CI release.
+
+The dedicated `indiagrants-build` runner has capacity one, so builds and deployments
+run sequentially. Keep that constraint when changing runner configuration. Only
+trusted maintainers should edit workflows or run releases: the runner has Docker
+access and the deployment token can submit jobs throughout `mosaic`.
+
+A deployment refuses active scraper/queue-check jobs and competing web deployments.
+It pauses enabled schedules, rechecks for active work, deploys web and waits for
+Nomad and public health, then updates the worker and both schedule definitions.
+It preserves cron settings and restores the prior enabled/disabled states. The
+worker definition is registered without dispatching a scrape or arming the AWS pool.
+Do not manually dispatch scrapes or edit these jobs during a deployment.
+
+The current single web allocation includes Postgres, so deployment briefly stops
+both. Migrations run before web starts. On failure after web submission, schedules
+not yet resumed remain paused; inspect Nomad before retrying. The schedule metadata
+`ci_deploy_resume_enabled=true` remembers which schedules should resume after a
+successful retry. Cancelling a run can also leave schedules paused. A previous image
+is deployable through the same workflow, but database migrations are not rolled back.
+
+Run the deployment safeguards locally without Docker or credentials:
+
+```sh
+python3 -m unittest discover -s tests/deployment -v
+```

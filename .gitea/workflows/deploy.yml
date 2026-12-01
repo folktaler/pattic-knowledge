@@ -1,0 +1,43 @@
+name: Deploy live
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Published release tag, e.g. v0.2.0'
+        required: true
+        type: string
+      dry_run:
+        description: 'Validate only (do not deploy)'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  deploy:
+    # Use the current deployment code, not an old release's workflow.
+    if: gitea.ref == 'refs/heads/master'
+    # This repository has one dedicated runner with capacity 1, serializing releases.
+    runs-on: indiagrants-build
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          persist-credentials: false
+      - name: Test deployment safeguards
+        run: python3 -m unittest discover -s tests/deployment -v
+      - name: Deploy selected release
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GITEA_TOKEN: ${{ gitea.token }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          NOMAD_ADDR: http://10.42.1.235:4646
+          NOMAD_TOKEN: ${{ secrets.NOMAD_DEPLOY_TOKEN }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 scripts/deploy_live.py "$RELEASE_VERSION" --dry-run
+          else
+            python3 scripts/deploy_live.py "$RELEASE_VERSION"
+          fi
