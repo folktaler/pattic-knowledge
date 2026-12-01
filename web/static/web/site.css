@@ -152,7 +152,7 @@ th[aria-sort] > a {
   font-size: var(--text-6);
   white-space: nowrap;
 
-  img { display: block; }
+  svg { display: block; }
 }
 
 .theme-switch { color: var(--muted-foreground); margin-inline-start: auto; }
