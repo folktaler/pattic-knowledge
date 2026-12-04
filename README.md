@@ -74,3 +74,9 @@ Run the deployment safeguards locally without Docker or credentials:
 ```sh
 python3 -m unittest discover -s tests/deployment -v
 ```
+
+Production Postgres runs as a standalone Nomad job in the `infrastructure`
+namespace, separate from web releases. The application uses its own `grants`
+database and non-superuser login at node1's private `10.42.1.63:25432` endpoint.
+The deploy workflow updates application images only; database infrastructure and
+backups are managed in `samagata/aws-infra` under `deployments/postgres/`.

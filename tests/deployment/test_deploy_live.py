@@ -26,7 +26,6 @@ def fixture(enabled=False):
         }
         if name in deploy_live.SCHEDULES:
             result[name]['Periodic'] = {'Enabled': enabled, 'Specs': ['0 4 * * *'], 'TimeZone': 'Asia/Kolkata'}
-    result['indiagrants']['TaskGroups'][0]['Tasks'].append({'Name': 'postgres', 'Config': {'image': 'postgres:18'}})
     return result
 
 
@@ -77,11 +76,10 @@ class DeploymentTests(unittest.TestCase):
         self.request.return_value.__enter__.return_value.read.return_value = b'ok'
         self.addCleanup(self.health.stop)
 
-    def test_image_update_preserves_database_resources_and_templates(self):
+    def test_image_update_preserves_resources_and_templates(self):
         before = fixture()['indiagrants']
         after = deploy_live.image_update(before, IMAGE)
-        self.assertEqual(before['TaskGroups'][0]['Tasks'][-1], after['TaskGroups'][0]['Tasks'][-1])
-        for old, new in zip(before['TaskGroups'][0]['Tasks'][:-1], after['TaskGroups'][0]['Tasks'][:-1]):
+        for old, new in zip(before['TaskGroups'][0]['Tasks'], after['TaskGroups'][0]['Tasks']):
             self.assertEqual(new['Config']['image'], IMAGE)
             self.assertEqual(old['Resources'], new['Resources'])
             self.assertEqual(old['Templates'], new['Templates'])
