@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 64 Indian sources in addition to ANRF; `international.py` registers 312
+`indian.py` registers 78 Indian sources in addition to ANRF; `international.py` registers 320
 foreign and multinational institutions open to researchers in India. Settings → System → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
@@ -37,6 +37,47 @@ The existing schema treats a missing deadline as rolling, so review undated
 programme extractions before enabling unattended publication. A reused programme
 URL updates the same scheme; distinct announcement URLs retain separate rounds.
 
+## Directory review additions, 4 December 2026
+
+Added 22 opt-in sources from the Aalok Thakkar and IndiaBioscience directory review.
+All use `Source` / `ListingAdapter`; no source-specific transport or extraction classes.
+
+| Sources | Live discovery and document parsing |
+| --- | --- |
+| `ccamp`, `syngene`, `murty`, `tnq`, `ncbs`, `fastindia`, `icpr`, `iarcs`, `wct`, `habitatstrust`, `iiasshimla`, `culture`, `mssrf` | Passed, including linked application documents. |
+| `cwit`, `rowland`, `cshl`, `clay`, `mfo`, `britishacademy`, `schmidtsciences` | Passed, including linked application documents. |
+| `nbhm` | All three programmes fetched and parsed after applying the shared certificate-error policy. |
+| `nihr` | Global Advanced Fellowship URL discovered; AWS WAF presents an interactive CAPTCHA locally. Keep disabled until document fetching succeeds from the deployment environment. |
+
+The local check discovered 37 calls and fetched/parsed documents for 36, across
+21 sources. Discovery alone does not verify static programme URLs. No LLM
+extraction, scheme publication, or adapter enabling was performed.
+
+NCBS's Anubis and MSSRF's Sucuri challenges clear through the shared bounded
+browser fallback. Challenge detection now recognizes these pages and lets an
+HTML WAF challenge with HTTP 405 finish before checking the final status.
+Retry limits, POST non-replay, and failure reporting are unchanged.
+
+Culture discovers the CCRT Senior/Junior application notice rather than downloading
+historical payment lists from the scheme overview. Tagore's programme page supplies
+its official guidelines and current announcement. FAST India discovers dated rounds
+from its navigation, including closed rounds. MSSRF retains its dated 2026 announcement
+after removal from the careers index and also checks that index for new rounds.
+Murty, Clay, Polymaths and AI2050 include nomination/invitation-based programmes;
+the official documents must determine application eligibility. The British Academy
+source covers humanities/social sciences, separate from the Royal Society science call.
+
+Official logo provenance is recorded in `logos/sources.json`. To attach these assets
+as native Wagtail images after deployment:
+
+```sh
+docker compose exec -T web python manage.py shell < scripts/import_adapter_logos.py
+```
+
+This idempotent import creates missing organization records, fills only missing
+logo/icon fields, preserves existing images, and does not enable adapters or publish
+schemes.
+
 ## Repair verification, 25 November 2026
 
 Live discovery/document/extraction runs followed the initial 43-adapter sync. Source access
@@ -46,13 +87,13 @@ held as `needs_source` by the evidence checks. Jobs retain these reasons.
 | Source | Repair / current behaviour |
 | --- | --- |
 | DST | ASEAN content selectors; explicitly discontinued schemes are logged and skipped. |
-| DBT | Current `dbt.gov.in` call listing; verified Chromium transport for incomplete certificate chains. |
+| DBT | Current `dbt.gov.in` call listing; Chromium transport for JavaScript and transport fallback. |
 | BIRAC | Broken automatically discovered attachments are logged; required call documents still fail. |
 | BIRAC, ICMR | Malformed structured LLM responses receive one bounded retry; extra JSON is never silently discarded. |
 | ISRO | Current paths; malformed HTML head no longer causes the cleaner to discard the main content. |
 | DRDO | Portal resets persist. The official common ER/RB-01 application explicitly covers all five configured programmes and their submission routes. |
 | MoES | Official extramural guidelines PDF replaces the empty old web route. |
-| IGSTC | Chromium builds the certificate chain and downloads PDFs through its own verified browser connection. |
+| IGSTC | Chromium downloads PDFs through its browser connection. |
 | ICAR | Correct `icar.org.in` domain; current NASF page contains no call links. |
 | MeitY | Innovation-grant discovery and exact-title resolution of internal links to central-document PDFs. |
 | TNSCST | Result/beneficiary attachments excluded from programme documents. |
@@ -64,7 +105,9 @@ held as `needs_source` by the evidence checks. Jobs retain these reasons.
 
 Empty results are allowed only for explicitly configured sources whose page selectors
 still succeed. Missing selectors, error pages, required-document failures and unresolved
-access challenges remain errors. TLS verification is never disabled.
+access challenges remain errors. All adapter HTTP and Chromium requests ignore TLS certificate errors, including
+expired certificates, untrusted chains, and hostname mismatches. This policy applies
+only to source fetching; HTTPS no longer authenticates the source server.
 
 ## Shared browser fallback
 
@@ -79,15 +122,15 @@ Browser fallback also handles explicit rendering for JavaScript sources. JSON an
 downloads retain their bytes; rendered HTML drops origin cache validators.
 
 Live verification covered Cloudflare checkbox clearance (including Kluge), corrected
-404 URLs, JavaScript listings, and PDF downloads through verified browser TLS.
+404 URLs, JavaScript listings, and PDF downloads through browser TLS.
 GET transport failures fall back after the normal retries; POSTs are never replayed.
 Each browser process has a 120-second deadline, including CDP evaluation and cleanup.
 
 The source review added 52 disabled international adapters and resolved every row
 and exclusion in the former pending list. Discontinued programmes, duplicate sources,
 and programmes without a verified India eligibility route were omitted.
-Primate Conservation's expired TLS certificate and persistent access challenges
-on ARI and Bloomberg remain source-side fetch failures, not successful empty results.
+Persistent access challenges on ARI and Bloomberg remain source-side fetch
+failures, not successful empty results.
 
 An unresolved challenge fails the call, leaves stored grants unchanged, and
 suppresses further browser attempts on that host for the current adapter run.

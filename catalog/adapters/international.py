@@ -107,6 +107,39 @@ class MichaelJFoxAdapter(ListingAdapter):
 
 
 SOURCES = {
+    'cwit': Source('Charles Wallace India Trust', 'https://www.charleswallaceindiatrust.com', fields=(H,), kind='private_foundation', country='GB', programmes=(
+        Programme('Charles Wallace India Trust Research Grants', '/research'),
+        Programme('Charles Wallace India Trust Visiting Fellowships', '/visiting-fellowships'),
+    ), attachment_hosts=('www.britishcouncil.in',)),
+    'rowland': Source('Rowland Institute at Harvard', 'https://www.rowland.harvard.edu', fields=(N, E), kind='research_institute', country='US', programmes=(
+        Programme('Rowland Fellowship', '/fellowships'),
+    ), content='article'),
+    'cshl': Source('Cold Spring Harbor Laboratory', 'https://www.cshl.edu', fields=('history-and-archaeology', 'biological-sciences'), kind='research_institute', country='US', programmes=(
+        Programme('Sydney Brenner Research Fellowship', '/education/center-for-humanities/grants-fellowships/sydney-brenner-research-fellowship/'),
+    ), content='.entry-content'),
+    'clay': Source('Clay Mathematics Institute', 'https://www.claymath.org', fields=('mathematics',), kind='private_foundation', country='US', programmes=(
+        Programme('Clay Research Fellowship', '/fellowship-nominations/'),
+    ), content='article'),
+    'mfo': Source('Mathematisches Forschungsinstitut Oberwolfach (MFO)', 'https://www.mfo.de', fields=('mathematics',), kind='research_institute', country='DE', programmes=(
+        Programme('Oberwolfach Research Fellows', '/scientific-program/longer-term/oberwolfach-research-fellows'),
+        Programme('Oberwolfach Leibniz Fellows', '/scientific-program/longer-term/oberwolfach-leibniz-fellows'),
+    ), content='article', attachment_exclude=r'poster-'),
+    'nihr': Source('National Institute for Health and Care Research (NIHR)', 'https://www.nihr.ac.uk', fields=(M,), kind='national_govt', country='GB', programmes=(
+        Programme('NIHR Global Advanced Fellowship', '/career-development/research-career-funding-programmes/postdoctoral/global-advanced-fellowship'),
+    ), content='main'),
+    'britishacademy': Source('The British Academy', 'https://www.thebritishacademy.ac.uk', fields=(H, S), kind='academy', country='GB', programmes=(
+        # Humanities/social sciences; the Royal Society adapter owns the science scheme.
+        Programme('British Academy International Fellowships', '/funding/schemes/international-fellowships/'),
+    ), content='main'),
+    'schmidtsciences': Source('Schmidt Sciences', 'https://www.schmidtsciences.org', fields=(N, E), kind='private_foundation', country='US', field_rules=(
+        (r'AI2050', ('computer-and-information-sciences',)),
+        (r'Carbon Cycle', ('earth-and-related-environmental-sciences',)),
+    ), programmes=(
+        Programme('Schmidt Science Polymaths', '/schmidt-science-polymaths/'),
+        Programme('Schmidt Sciences AI2050 Fellowships', 'https://ai2050.schmidtsciences.org/about/'),
+        Programme('Schmidt Sciences Virtual Institute for the Carbon Cycle', '/vicc/'),
+    ), content='main'),
+
     'fogarty': Source('Fogarty International Center, NIH', 'https://www.fic.nih.gov', fields=(M, 'biological-sciences'), kind='national_govt', country='US', programmes=(
         Programme('Global Brain Disorders Research', '/Programs/Pages/brain-disorders.aspx'),
     ), content='main'),

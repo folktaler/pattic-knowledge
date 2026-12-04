@@ -385,6 +385,25 @@ class SystemSettingsTests(TestCase):
 
 
 class ListingTests(TestCase):
+    def test_culture_discovers_application_notices_not_payment_lists(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['culture'](None)
+        body = b'''<a href="/notice/fellowships-2027/">Advertisement for Senior/Junior Fellowships 2027</a>
+            <a href="/notice/fellowships-2027/">Advertisement for Senior/Junior Fellowships 2027</a>
+            <a href="/notice/results/">Selected Senior/Junior Fellowships</a>
+            <a href="/uploads/Fellowship-2022-23.pdf">Fellowship payments</a>
+            <a href="/notice/artists/">Advertisement for Young Artists</a>'''
+        with patch.object(adapter, 'download', return_value=(body, {}, 'https://ccrtindia.gov.in/')):
+            calls = list(adapter.calls())
+        self.assertEqual(len(calls), 2)  # Tagore programme and one CCRT application notice.
+        call = calls[1]
+        self.assertEqual(call.official_url, 'https://ccrtindia.gov.in/notice/fellowships-2027/')
+        notice = b'''<nav><a href="/annual-report.pdf">Annual report</a></nav>
+            <section class="inner-pages"><a href="/instructions.pdf">Instructions</a></section>'''
+        with patch.object(adapter, 'download', return_value=(notice, {'Content-Type': 'text/html'}, call.official_url)), \
+                patch.object(adapter, 'fetch', side_effect=lambda url: url):
+            self.assertEqual(adapter.documents(call), [call.official_url, 'https://ccrtindia.gov.in/instructions.pdf'])
+
     def test_nantes_repairs_same_origin_attachment_links(self):
         from .adapters import ADAPTERS
         adapter = ADAPTERS['ieanantes'](None)
@@ -561,12 +580,24 @@ class BrowserFallbackTests(TestCase):
             port = next(arg for arg in args if arg.startswith('--remote-debugging-port='))
             self.assertNotEqual(port, '--remote-debugging-port=0')
             self.assertNotIn('--enable-automation', args)
+            self.assertIn('--ignore-certificate-errors', args)
             self.assertEqual(timer.call_args.args[0], 120)
             timer.return_value.start.assert_called_once()
             timer.return_value.cancel.assert_called_once()
             process.wait.assert_called_once_with(timeout=10)
             kill.assert_any_call(process.pid, browser.signal.SIGTERM)
             kill.assert_any_call(process.pid, browser.signal.SIGKILL)
+
+    def test_adapter_http_disables_certificate_verification_for_get_and_post(self):
+        import ssl
+        for data in (None, b'query=grant'):
+            with self.subTest(data=data):
+                response = self.response(b'Grant', 'text/plain')
+                with patch('urllib.request.urlopen', return_value=response) as request:
+                    self.assertEqual(ANRF(None).download(response.url, data=data)[0], b'Grant')
+                context = request.call_args.kwargs['context']
+                self.assertEqual(context.verify_mode, ssl.CERT_NONE)
+                self.assertFalse(context.check_hostname)
 
     def test_gzip_response_is_decoded_before_challenge_detection(self):
         import gzip
@@ -629,6 +660,24 @@ class BrowserFallbackTests(TestCase):
                 adapter.download('https://example.org')
         render.assert_not_called()
 
+    def test_challenge_http_statuses_use_browser_without_replaying_posts(self):
+        from urllib.error import HTTPError
+        url = 'https://example.org/call'
+        for status, headers in [(307, {'X-Sucuri-ID': '18002'}),
+                                (405, {'x-amzn-waf-action': 'challenge'})]:
+            for data in (None, b'{}'):
+                adapter = ANRF(None)
+                with self.subTest(status=status, data=data), \
+                        patch('urllib.request.urlopen', side_effect=HTTPError(url, status, 'Challenge', headers, None)), \
+                        patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, url)) as render:
+                    if data is None:
+                        self.assertEqual(adapter.download(url)[0], b'Grant')
+                        render.assert_called_once_with(url)
+                    else:
+                        with self.assertRaises(HTTPError):
+                            adapter.download(url, data=data)
+                        render.assert_not_called()
+
     def test_failed_browser_does_not_save_a_document(self):
         from urllib.error import HTTPError
         from .adapters.browser import SourceBlocked
@@ -649,6 +698,12 @@ class BrowserFallbackTests(TestCase):
         self.assertTrue(challenged(f5, {'Content-Type': 'text/html'}))
         self.assertFalse(challenged(f5 + b'<main>Research grants and eligibility.</main>', {'Content-Type': 'text/html'}))
         self.assertTrue(challenged(b'', {'x-amzn-waf-action': 'challenge'}))
+        self.assertTrue(challenged(b'<script id="anubis_challenge" type="application/json">{}</script>',
+                                  {'Content-Type': 'text/html'}))
+        self.assertTrue(challenged(b'<title>You are being redirected...</title><script>var sucuri_cloudproxy_js="";</script>',
+                                  {'Content-Type': 'text/html'}))
+        self.assertFalse(challenged(b'<title>Research</title><main>Anubis and sucuri_cloudproxy_js are discussed here.</main>',
+                                   {'Content-Type': 'text/html'}))
         self.assertTrue(challenged(b'<iframe src="/_Incapsula_Resource?abc"></iframe>', {'Content-Type': 'text/html'}))
         script = b'<script src="/_Incapsula_Resource?abc"></script>'
         self.assertTrue(challenged(b'<html><head>' + script + b'</head><body> </body></html>',
@@ -697,6 +752,12 @@ class BrowserFallbackTests(TestCase):
         page.mouse.click.assert_not_called()
 
     def test_challenge_click_requires_a_successful_document(self):
+        self.check_challenge_flow(403, {'Content-Type': 'text/html', 'cf-mitigated': 'challenge'})
+
+    def test_405_waf_challenge_requires_a_successful_document(self):
+        self.check_challenge_flow(405, {'Content-Type': 'text/html', 'x-amzn-waf-action': 'challenge'})
+
+    def check_challenge_flow(self, status, headers):
         from .adapters import browser
         url = 'https://example.org/call'
         context, page = Mock(), Mock()
@@ -711,7 +772,7 @@ class BrowserFallbackTests(TestCase):
             result.frame = page.main_frame
             return result
 
-        challenge = response(403, {'Content-Type': 'text/html', 'cf-mitigated': 'challenge'})
+        challenge = response(status, headers)
         success = response(200, {'Content-Type': 'text/html'})
         page.goto.side_effect = lambda *a, **kw: page.on.call_args.args[1](challenge)
         for clears in (True, False):
@@ -1054,16 +1115,6 @@ class EvidenceTests(TestCase):
         request.assert_called_once_with('https://example.org')
         self.assertEqual(doc.parser_version, adapter.parser_version)
         self.assertIn('Valid grant text', doc.text)
-
-    def test_certificate_chain_fallback_still_requires_browser_verification(self):
-        import ssl
-        from urllib.error import URLError
-        from .adapters.browser import SourceBlocked
-        adapter = ANRF(None)
-        with patch('urllib.request.urlopen', side_effect=URLError(ssl.SSLCertVerificationError('incomplete chain'))), patch.object(adapter, 'browser_download', side_effect=SourceBlocked('Hostname mismatch')):
-            with self.assertRaises(SourceBlocked):
-                adapter.download('https://example.org/grant')
-        self.assertFalse(adapter._responses)
 
     def test_amount_ranges_share_units(self):
         from .evidence import canonical, present

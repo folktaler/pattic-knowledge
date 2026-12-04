@@ -392,6 +392,65 @@ SOURCES = {
         # The grants page body is empty; each open grant is a menu entry.
         Listing('/grants/', 'nav a[href*="grant"], .menu a[href*="grant"]', exclude=r'^grants$'),
     ), content='.wrapper_inner'),
+    'ccamp': Source('Centre for Cellular and Molecular Platforms (C-CAMP)', 'https://www.ccamp.res.in', fields=BIOTECH, kind='research_institute', programmes=(
+        Programme('C-CAMP DIA Research Translation Accelerator', '/dia-academic-innovators'),
+        Programme('C-CAMP National Bio Entrepreneurship Competition', '/brec-nbec'),
+    ), content='#block-system-main'),
+    'syngene': Source('Syngene International', 'https://www.syngeneintl.com', fields=('biological-sciences', M), kind='corporate', listings=(
+        Listing('/about-us/corporate-social-responsibility/research-scholarships/',
+                'a[href*="/syngene-early-career-research-awards-"]', include=r'early career'),
+    ), content='[data-elementor-type="wp-page"]', attachment_hosts=('cdn.syngeneintl.com',)),
+    'murty': Source('Murty Trust', 'https://www.murtytrust.org', fields=(N, E), kind='private_foundation', programmes=(
+        Programme('Murty Science Fellowship', '/msf-brochure/'),
+    ), content='section.hero, section.about, section.support, section.selection, section.eligibility'),
+    'tnq': Source('TNQ Foundation', 'https://www.tnqinspiringscienceawards.org', fields=('biological-sciences',), kind='private_foundation', programmes=(
+        Programme('TNQ Inspiring Science Awards', '/'),
+    )),
+    'ncbs': Source('National Centre for Biological Sciences (NCBS)', 'https://www.ncbs.res.in', fields=('biological-sciences', M, 'history-and-archaeology'), kind='research_institute', field_rules=(
+        (r'Archiving', ('history-and-archaeology',)),
+        (r'Brain and Mind', ('basic-medicine', 'psychology-and-cognitive-sciences')),
+    ), programmes=(
+        Programme('NCBS Program for the Archiving of Science and Technology (PAST)', 'https://archives.ncbs.res.in/past'),
+        Programme('NCBS Centre for Brain and Mind Seed Grants', '/cbm/funding-opportunities'),
+    ), content='article, .node__content, .node'),
+    'fastindia': Source('Foundation for Advancing Science and Technology (FAST India)', 'https://www.fast-india.org', fields=('media-and-communications', N, E), kind='private_foundation', listings=(
+        Listing('/', 'a[href]', include=r'^India Science Book Fellowship 20'),
+    ), content='main', attachment_include=r'Terms_Conditions_FAST'),
+    'nbhm': Source('National Board for Higher Mathematics (NBHM)', 'https://nbhm.dae.gov.in', fields=('mathematics',), programmes=(
+        Programme('NBHM Research Project Grants', '/research.html'),
+        Programme('NBHM Postdoctoral Fellowship', '/postdoct.html'),
+        Programme('NBHM Travel Grants', '/travel.html'),
+    ), content='body'),
+    'icpr': Source('Indian Council of Philosophical Research (ICPR)', 'https://icpr.ac.in', fields=('philosophy-ethics-and-religion',), programmes=(
+        Programme('ICPR Research Fellowships', '/fellowships/'),
+        Programme('ICPR Research Project Grants', '/projects/'),
+        Programme('ICPR Seminar, Conference and Workshop Grants', '/seminars-workshops/'),
+    ), content='.entry-content', attachment_exclude=r'Expenditure|Arrangement-Format'),
+    'iarcs': Source('Indian Association for Research in Computing Science (IARCS)', 'https://www.iarcs.org.in', fields=('computer-and-information-sciences',), kind='academy', programmes=(
+        Programme('ACM India-IARCS Travel Grants', '/activities/grants.php'),
+    ), content='#cont'),
+    'wct': Source('Wildlife Conservation Trust', 'https://www.wildlifeconservationtrust.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences', S), kind='private_foundation', programmes=(
+        Programme('WCT-BEES Research Grants', '/our-work/wct-bees-grants/'),
+    ), content='.entry-content'),
+    'habitatstrust': Source('The Habitats Trust', 'https://www.thehabitatstrust.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='private_foundation', programmes=(
+        Programme('The Habitats Trust Research Grant', '/grants/research-grant'),
+        Programme('The Habitats Trust Seed Grant', '/grants/seed-grant'),
+    ), content='main'),
+    'iiasshimla': Source('Indian Institute of Advanced Study, Shimla', 'https://iias.ac.in', fields=(H, S), kind='research_institute', programmes=(
+        Programme('IIAS Shimla Research Fellowship', '/award-of-fellowship/', ('/how-to-apply/', '/general-terms-and-conditions-of-fellowship/')),
+    ), content='.entry-content'),
+    'culture': Source('Ministry of Culture', 'https://culture.gov.in', fields=(H,), listings=(
+        # The scheme page links payment lists; only the application notice has call documents.
+        Listing('https://ccrtindia.gov.in/', 'a[href*="/notice/"]', include=r'Advertisement.*Senior/Junior Fellowships'),
+    ), programmes=(
+        Programme('Tagore National Fellowship for Cultural Research', '/offering/schemes-services/tagore-national-fellowship-cultural-research'),
+    ), content='.inner-pages, article', attachment_exclude=r'Advertisement_for_20_21'),
+    'mssrf': Source('M. S. Swaminathan Research Foundation (MSSRF)', 'https://www.mssrf.org', fields=(A, 'biological-sciences', 'earth-and-related-environmental-sciences', S, 'health-sciences'), kind='research_institute', listings=(
+        Listing('/careers', 'a[href]', include=r'M[.\s]*S[.\s]*Swaminathan Fellowship'),
+    ), programmes=(
+        # Closed rounds leave the careers index; retain the official announcement and discover new rounds above.
+        Programme('M. S. Swaminathan Fellowship 2026', '/careers/ms-swaminathan-fellowship-2026'),
+    ), content='#content'),
     'hscsit': Source('Haryana State Council for Science, Innovation and Technology (HSCSIT)', 'https://dst.highereduhry.ac.in', fields=SCIENCE, kind='subnational_govt', listings=(
         Listing('/', 'a[href*="Docs/"]', include=r'fellowship|research|project', exclude=r'scholarship'),
     ), content='body'),

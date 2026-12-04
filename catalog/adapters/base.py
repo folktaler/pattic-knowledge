@@ -173,7 +173,7 @@ class Adapter(ABC):
             retry_headers = None
             try:
                 request = urllib.request.Request(url, data=data, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **headers})
-                with urllib.request.urlopen(request, timeout=60) as response:
+                with urllib.request.urlopen(request, timeout=60, context=ssl._create_unverified_context()) as response:
                     body = response.read(30 * 1024 * 1024 + 1)
                     info = response.headers
                     if info.get('Content-Encoding', '').lower() == 'gzip':
@@ -193,13 +193,14 @@ class Adapter(ABC):
                 retry_headers = error.headers
                 if error.code == 429 or error.code >= 500:
                     cooldown(url, retry_delay(attempt, retry_headers))
-                if error.code == 403 and data is None:
+                if data is None and (error.code == 403 or browser.challenged(b'', error.headers)
+                                     or (error.code == 307 and error.headers.get('X-Sucuri-ID'))):
                     return *self.browser_download(url), True
                 if error.code == 304 or (error.code != 429 and error.code < 500) or attempt == 2:
                     raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-                if data is None and (attempt == 2 or isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError)):
-                    # Chromium verifies TLS itself and can recover from HTTP-stack failures.
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                if data is None and attempt == 2:
+                    # Chromium can recover from HTTP-stack failures.
                     result = self.browser_download(url)
                     self._browser_hosts.add(host)
                     return *result, True

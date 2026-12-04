@@ -1,0 +1,90 @@
+{
+  "britishacademy": {
+    "icon": "https://www.thebritishacademy.ac.uk/static/favicon/apple-touch-icon.808ea26449ba.png",
+    "logo": "https://www.thebritishacademy.ac.uk/"
+  },
+  "ccamp": {
+    "icon": "https://www.ccamp.res.in/sites/default/files/ccamp_0_1_0.png",
+    "logo": "https://www.ccamp.res.in/sites/default/files/CCAMP.png"
+  },
+  "clay": {
+    "icon": "https://www.claymath.org/apple-touch-icon.png",
+    "logo": "https://www.claymath.org/wp-content/uploads/2022/03/logo-2-colour.png"
+  },
+  "cshl": {
+    "icon": "https://www.cshl.edu/wp-content/themes/cshl-coresite/favicons/apple-touch-icon.png",
+    "logo": "https://www.cshl.edu/wp-content/uploads/2018/07/cshllogo_standard_RGB.png"
+  },
+  "culture": {
+    "icon": "https://culture.gov.in/offering/schemes-services/tagore-national-fellowship-cultural-research",
+    "logo": "https://culture.gov.in/offering/schemes-services/tagore-national-fellowship-cultural-research"
+  },
+  "cwit": {
+    "icon": "https://images.squarespace-cdn.com/content/v1/5def939067a5b420e8546d7d/1575983060122-9WM88UMNLSX4AE8N8KOG/favicon.ico?format=100w",
+    "logo": "https://images.squarespace-cdn.com/content/v1/5def939067a5b420e8546d7d/1575997710858-B54Z1FJICR6VXIXTZ7S9/Logo+2.png"
+  },
+  "fastindia": {
+    "icon": "https://www.fast-india.org/wp-content/uploads/2022/12/favicon.png",
+    "logo": "https://www.fast-india.org/wp-content/uploads/2022/12/m.png"
+  },
+  "habitatstrust": {
+    "icon": "https://www.thehabitatstrust.org/apple-touch-icon.png",
+    "logo": "https://www.thehabitatstrust.org/images/logos/tht-logo-green.svg"
+  },
+  "iarcs": {
+    "icon": "https://www.iarcs.org.in/images/iarcs-logo.png",
+    "logo": "https://www.iarcs.org.in/images/iarcs-logo.png"
+  },
+  "icpr": {
+    "icon": "https://icpr.ac.in/wp-content/uploads/2025/06/cropped-IMG-20250617-WA0016-60x59.jpg",
+    "logo": "https://icpr.ac.in/wp-content/uploads/2025/06/cropped-IMG-20250617-WA0016-60x59.jpg"
+  },
+  "iiasshimla": {
+    "icon": "https://iias.ac.in/wp-content/uploads/2022/07/IIASLogonew.jpg",
+    "logo": "https://iias.ac.in/wp-content/uploads/2022/07/IIASLogonew.jpg"
+  },
+  "mfo": {
+    "icon": "https://www.mfo.de/MFO/++theme++mfo-theme/icons/apple-touch-icon.png",
+    "logo": "https://www.mfo.de/@@site-logo/mfo.png"
+  },
+  "mssrf": {
+    "icon": "https://www.mssrf.org/sites/default/files/Untitled-1-01.ico",
+    "logo": "https://www.mssrf.org/sites/default/files/mssrf-logo.svg"
+  },
+  "murty": {
+    "icon": "https://www.murtytrust.org/wp-content/uploads/2025/04/murty-trust.svg",
+    "logo": "https://www.murtytrust.org/wp-content/uploads/2025/04/murty-trust.svg"
+  },
+  "nbhm": {
+    "icon": "https://www.imsc.res.in/~nbhm/ST_current/poster.pdf",
+    "logo": "https://www.imsc.res.in/~nbhm/ST_current/poster.pdf"
+  },
+  "ncbs": {
+    "icon": "https://www.ncbs.res.in/sites/default/files/favicon_0.png",
+    "logo": "https://www.ncbs.res.in/sites/default/files/NCBS-logo.png"
+  },
+  "nihr": {
+    "icon": "https://fundingawards.nihr.ac.uk/favicon.svg",
+    "logo": "https://fundingawards.nihr.ac.uk/img/NIHR_Core_Logo_Horizontal_CMYK.svg"
+  },
+  "rowland": {
+    "icon": "https://www.rowland.harvard.edu/profiles/hwp_dstan/themes/hwp_hyard/favicon.ico",
+    "logo": "https://www.rowland.harvard.edu/sites/g/files/omnuum13181/files/hwp_hyard/logo/Rowland_Logo-Blue.svg"
+  },
+  "schmidtsciences": {
+    "icon": "https://www.schmidtsciences.org/wp-content/uploads/2024/11/favicon.png",
+    "logo": "https://www.schmidtsciences.org/wp-content/themes/schmidt-sciences/src/images/logo.svg"
+  },
+  "syngene": {
+    "icon": "https://www.syngeneintl.com/wp-content/uploads/2023/08/Syngene-favicon.png",
+    "logo": "https://www.syngeneintl.com/wp-content/uploads/2020/08/syngene-logo-1.svg"
+  },
+  "tnq": {
+    "icon": "https://www.tnqinspiringscienceawards.org/Fav-Icon.png",
+    "logo": "https://www.tnqinspiringscienceawards.org/images/tnq-isa-logo.svg"
+  },
+  "wct": {
+    "icon": "https://www.wildlifeconservationtrust.org/wp-content/uploads/2020/04/cropped-041320a-Wildlife-Conservation-Trust-favicon-192x192.jpg",
+    "logo": "https://www.wildlifeconservationtrust.org/wp-content/uploads/2018/08/Wildlife_Conservation_Trust_Website_Logo.png"
+  }
+}

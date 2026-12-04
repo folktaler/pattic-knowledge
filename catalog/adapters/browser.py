@@ -44,7 +44,8 @@ def challenged(body, headers):
     soup = BeautifulSoup(body, 'html.parser')
     title = soup.title.get_text(' ', strip=True) if soup.title else ''
     return bool(re.search(r'^(just a moment|attention required|access denied|request rejected|error 403|403 forbidden|verify you are human|pardon our interruption)\b', title, re.I)
-                or soup.select_one('#challenge-form, #cf-challenge-running, #aws-waf-captcha-container, iframe[src*="/_Incapsula_Resource?"]')
+                or (title == 'You are being redirected...' and b'sucuri_cloudproxy_js' in body)
+                or soup.select_one('#challenge-form, #cf-challenge-running, #aws-waf-captcha-container, script#anubis_challenge, iframe[src*="/_Incapsula_Resource?"]')
                 or (soup.select_one('script[src*="/_Incapsula_Resource?"]') and not soup.get_text(strip=True))
                 or (soup.select_one('script[src*="/TSPD/"]') and
                     (not soup.get_text(strip=True) or re.fullmatch(
@@ -71,7 +72,7 @@ def chromium_context(playwright, profile):
         port = sock.getsockname()[1]
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen([
-            'chromium', '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-extensions',
+            'chromium', '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-extensions', '--ignore-certificate-errors',
             f'--user-data-dir={profile}', f'--remote-debugging-port={port}', '--window-size=1440,1000',
             f'--user-agent={chromium_user_agent()}', 'about:blank',
         ], start_new_session=True, stdout=subprocess.DEVNULL, stderr=log,
@@ -166,13 +167,13 @@ def check_status(url, status, headers):
 
 def binary_document(context, target):
     # PDF viewers replace the navigation body. Fetch bytes in the origin context
-    # so Chromium's verified certificate chain and session cookies are reused.
+    # so Chromium's certificate policy and session cookies are reused.
     origin = urlsplit(target)
     page = context.new_page()
     try:
         # A local blank document supplies the origin without running homepage
         # scripts that can navigate away during fetch. The document request
-        # below still uses Chromium's normal TLS verification and cookies.
+        # below uses the same certificate policy and cookies as navigation.
         root = f'{origin.scheme}://{origin.netloc}/'
         page.route(root, lambda route: route.fulfill(content_type='text/html', body='<html></html>'), times=1)
         page.goto(root, wait_until='domcontentloaded', timeout=30000)
@@ -234,7 +235,8 @@ def fetch(url, profile, *, ready_selector=''):
                     headers = Message()
                     for key, value in response.headers.items():
                         headers[key] = value
-                    if response.status != 403:
+                    # WAF challenges can return 405; inspect HTML before rejecting it.
+                    if response.status == 429 or response.status >= 500:
                         check_status(response.url, response.status, headers)
                     if 'html' in headers.get('Content-Type', '').lower():
                         try:
