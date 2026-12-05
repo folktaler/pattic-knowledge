@@ -193,17 +193,22 @@ PERIODS = {c.AmountPeriod.PER_MONTH: ' / month', c.AmountPeriod.PER_YEAR: ' / ye
 
 
 @register.filter
-def amount(scheme):
+def amount(scheme, *, show_bounds=True):
     """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to $50,000"."""
     lo, hi, cur = scheme.amount_min, scheme.amount_max, scheme.currency
     if lo is None and hi is None:
         return ''
     if lo is not None and hi is not None and lo != hi:
-        text = f'{format_amount(lo, cur)} – {format_amount(hi, cur, show_currency=False)}'
+        low, high = format_amount(lo, cur), format_amount(hi, cur, show_currency=False)
+        for unit in (' crore', ' lakh'):
+            if low.endswith(unit) and high.endswith(unit):
+                low = low.removesuffix(unit)
+                break
+        text = f'{low} – {high}'
     elif hi is not None:
-        text = format_amount(hi, cur) if lo == hi else f'Up to {format_amount(hi, cur)}'
+        text = format_amount(hi, cur) if lo == hi or not show_bounds else f'Up to {format_amount(hi, cur)}'
     else:
-        text = f'From {format_amount(lo, cur)}'
+        text = f'From {format_amount(lo, cur)}' if show_bounds else format_amount(lo, cur)
     return text + PERIODS.get(scheme.amount_period, '')
 
 
@@ -223,7 +228,7 @@ def inr_amount(scheme, exchange_rates):
     return amount(SimpleNamespace(
         amount_min=scheme.amount_min * rate if scheme.amount_min is not None else None,
         amount_max=scheme.amount_max * rate if scheme.amount_max is not None else None,
-        currency=c.Currency.INR, amount_period=scheme.amount_period))
+        currency=c.Currency.INR, amount_period=scheme.amount_period), show_bounds=False)
 
 
 @register.filter
