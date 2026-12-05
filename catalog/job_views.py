@@ -57,7 +57,7 @@ def maintenance(request):
             messages.success(request, f'{created} job(s) queued; {len(queued) - created} already queued or running. New jobs wait for a scraper; queuing does not start one.')
         except ValueError as error:
             messages.error(request, str(error))
-    return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+    return redirect('catalog_adapter_settings')
 
 
 @require_POST
@@ -65,7 +65,7 @@ def maintenance(request):
 def retry_failed(request):
     count = jobs.retry_failed()
     messages.success(request, f'{count} retry job(s) queued. Waiting for a scraper; queuing does not start one.')
-    return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+    return redirect('catalog_adapter_settings')
 
 
 @require_POST
@@ -73,7 +73,7 @@ def retry_failed(request):
 def queue_pending(request):
     count = jobs.queue_pending()
     messages.success(request, f'{count} pending adapter job(s) queued. Waiting for a scraper; queuing does not start one.')
-    return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+    return redirect('catalog_adapter_settings')
 
 
 @require_POST
@@ -89,4 +89,4 @@ def clear_history(request):
             messages.success(request, 'Cleared ' + ', '.join(f'{n} {label}' for label, n in counts.items()) + '.')
         except ValueError as error:
             messages.error(request, str(error))
-    return redirect('wagtailsettings:edit', 'catalog', 'pipelinesettings')
+    return redirect('catalog_adapter_settings')

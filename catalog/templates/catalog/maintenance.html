@@ -1,70 +1,80 @@
 {% load wagtailadmin_tags %}
 {% if can_retry_jobs %}
-{% panel id='maintenance-run' heading='Queue adapter jobs' %}
-<p>Select enabled adapters below. Save settings changes before queuing work. Queuing does not start a scraper; work waits for a scheduled batch, or an active scraper may pick it up.</p>
-<div style="height: 18rem; overflow-y: auto;" aria-label="Adapters">
-  {{ maintenance_form.adapters }}
+{% panel id='maintenance-run' heading='Queue adapter jobs' classname='w-mb-12' %}
+<p class="w-mb-4">Select enabled adapters below. Save settings changes before queuing work. Queuing does not start a scraper; work waits for a scheduled batch, or an active scraper may pick it up.</p>
+<div class="w-h-52 w-overflow-auto w-p-4 w-mb-8" role="region" aria-label="Adapters" tabindex="0">
+  {% include 'wagtailadmin/shared/field.html' with field=maintenance_form.adapters %}
 </div>
-<p>Fetch-and-extract jobs fetch sources and reuse unchanged extractions. LLM-only jobs use cached sources and documents, and always re-run extraction. Missing cached data is reported in the job log.</p>
-<p>
+<p class="w-mb-4">Fetch-and-extract jobs fetch sources and reuse unchanged extractions. LLM-only jobs use cached sources and documents, and always re-run extraction. Missing cached data is reported in the job log.</p>
+<div class="w-flex w-flex-wrap w-gap-4 w-mb-4">
   {% dialog_toggle dialog_id='maintenance-full' text='Queue fetch and extraction' classname='button' %}
   {% dialog_toggle dialog_id='maintenance-llm' text='Queue LLM extraction' classname='button button-secondary' %}
-</p>
-<p><a href="{% url 'wagtailsnippets_catalog_job:list' %}">View jobs, logs, retries and cancellation</a></p>
+</div>
+<p class="w-mb-4"><a href="{% url 'wagtailsnippets_catalog_job:list' %}">View jobs, logs, retries and cancellation</a></p>
 <template data-controller="w-teleport">
   <form id="maintenance-jobs" method="post" action="{% url 'catalog_maintenance' %}">{% csrf_token %}</form>
 </template>
 {% dialog id='maintenance-full' title='Queue fetch and extraction?' icon_name='warning' %}
-  <p>Queue a fetch-and-extract job for each selected adapter? When processed, this fetches remote sources and may update published schemes. Existing queued or running jobs are kept.</p>
-  <button type="submit" form="maintenance-jobs" name="mode" value="full" class="button">Queue fetch and extraction</button>
-  <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+  <p class="w-mb-4">Queue a fetch-and-extract job for each selected adapter? When processed, this fetches remote sources and may update published schemes. Existing queued or running jobs are kept.</p>
+    <div class="w-flex w-flex-wrap w-gap-4 w-mt-6">
+      <button type="submit" form="maintenance-jobs" name="mode" value="full" class="button">Queue fetch and extraction</button>
+      <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    </div>
 {% enddialog %}
 {% dialog id='maintenance-llm' title='Queue LLM extraction?' icon_name='warning' %}
-  <p>Queue fresh LLM extraction for each selected adapter using cached data? No source websites will be fetched. When processed, this makes LLM API requests and may update published schemes. Existing queued or running jobs are kept.</p>
-  <button type="submit" form="maintenance-jobs" name="mode" value="llm" class="button">Queue LLM extraction</button>
-  <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+  <p class="w-mb-4">Queue fresh LLM extraction for each selected adapter using cached data? No source websites will be fetched. When processed, this makes LLM API requests and may update published schemes. Existing queued or running jobs are kept.</p>
+    <div class="w-flex w-flex-wrap w-gap-4 w-mt-6">
+      <button type="submit" form="maintenance-jobs" name="mode" value="llm" class="button">Queue LLM extraction</button>
+      <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    </div>
 {% enddialog %}
 {% endpanel %}
 
-{% panel id='maintenance-pending' heading='Pending adapters' %}
-<p>Queue enabled adapters that have never run, or whose latest run failed, partially failed, or was cancelled. Successful and active adapters are skipped. Save provider, key, model and concurrency settings first.</p>
+{% panel id='maintenance-pending' heading='Pending adapters' classname='w-mb-12' %}
+<p class="w-mb-4">Queue enabled adapters that have never run, or whose latest run failed, partially failed, or was cancelled. Successful and active adapters are skipped. Save provider, key, model and concurrency settings first.</p>
 {% dialog_toggle dialog_id='maintenance-pending' text='Queue pending adapters' classname='button' %}
 {% dialog id='maintenance-pending' title='Queue pending adapters?' icon_name='warning' %}
-  <p>Queue all pending enabled adapters? New and cancelled adapters get fetch-and-extract jobs; failed jobs retain their original pipeline mode. Runs may update published schemes.</p>
+  <p class="w-mb-4">Queue all pending enabled adapters? New and cancelled adapters get fetch-and-extract jobs; failed jobs retain their original pipeline mode. Runs may update published schemes.</p>
   <form method="post" action="{% url 'catalog_queue_pending' %}">
     {% csrf_token %}
-    <button type="submit" class="button">Queue pending adapters</button>
-    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    <div class="w-flex w-flex-wrap w-gap-4 w-mt-6">
+      <button type="submit" class="button">Queue pending adapters</button>
+      <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    </div>
   </form>
 {% enddialog %}
 {% endpanel %}
 
-{% panel id='maintenance-retry' heading='Queue retries for failed jobs' %}
-<p>Queue retries for enabled adapters whose latest job failed or partially failed. Each retry preserves the original pipeline mode. Adapters with newer successful, queued, or running jobs are skipped.</p>
+{% panel id='maintenance-retry' heading='Queue retries for failed jobs' classname='w-mb-12' %}
+<p class="w-mb-4">Queue retries for enabled adapters whose latest job failed or partially failed. Each retry preserves the original pipeline mode. Adapters with newer successful, queued, or running jobs are skipped.</p>
 {% dialog_toggle dialog_id='maintenance-retry' text='Queue retries for failed jobs' classname='button button-secondary' %}
 {% dialog id='maintenance-retry' title='Queue retries for failed jobs?' icon_name='warning' %}
-  <p>Queue retries for the latest failed or partially failed job of every enabled adapter?</p>
+  <p class="w-mb-4">Queue retries for the latest failed or partially failed job of every enabled adapter?</p>
   <form method="post" action="{% url 'catalog_retry_failed' %}">
     {% csrf_token %}
-    <button type="submit" class="button">Queue retries for failed jobs</button>
-    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    <div class="w-flex w-flex-wrap w-gap-4 w-mt-6">
+      <button type="submit" class="button">Queue retries for failed jobs</button>
+      <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    </div>
   </form>
 {% enddialog %}
 {% endpanel %}
 {% endif %}
 
 {% if can_clear_history %}
-{% panel id='maintenance-cleanup' heading='History cleanup' %}
+{% panel id='maintenance-cleanup' heading='History cleanup' classname='w-mb-12' %}
 {{ cleanup_form.media }}
 {% include 'wagtailadmin/shared/field.html' with field=cleanup_form.before %}
-<p>Deletes completed jobs and their logs, old extraction history, unused document text, and cached source responses before midnight on the selected date (site time). Current applied extractions and their evidence, schemes, editorial revisions, and queued jobs are retained. Cleanup is unavailable while a pipeline is running. Cleared caches require a fetch-and-extract job before LLM-only jobs can use them again.</p>
+<p class="w-mb-4">Deletes completed jobs and their logs, old extraction history, unused document text, and cached source responses before midnight on the selected date (site time). Current applied extractions and their evidence, schemes, editorial revisions, and queued jobs are retained. Cleanup is unavailable while a pipeline is running. Cleared caches require a fetch-and-extract job before LLM-only jobs can use them again.</p>
 {% dialog_toggle dialog_id='maintenance-clear' text='Clear' classname='button serious' %}
 {% dialog id='maintenance-clear' title='Clear old pipeline history?' icon_name='warning' %}
-  <p>Permanently delete history and caches older than the selected date? This cannot be undone.</p>
+  <p class="w-mb-4">Permanently delete history and caches older than the selected date? This cannot be undone.</p>
   <form id="maintenance-cleanup" method="post" action="{% url 'catalog_clear_history' %}">
     {% csrf_token %}
-    <button type="submit" class="button serious">Clear</button>
-    <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    <div class="w-flex w-flex-wrap w-gap-4 w-mt-6">
+      <button type="submit" class="button serious">Clear</button>
+      <button type="button" class="button button-secondary" data-action="w-dialog#hide">Cancel</button>
+    </div>
   </form>
 {% enddialog %}
 {% endpanel %}

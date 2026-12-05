@@ -1,6 +1,6 @@
 """Structured extraction of Scheme fields from document text with OpenAI (Responses API), Anthropic (Messages API), or Gemini (generateContent API).
 
-Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → System holds the
+Field rules live in the schema's descriptions, next to the fields; the prompt in Settings → Portal holds the
 general instructions.
 """
 import hashlib

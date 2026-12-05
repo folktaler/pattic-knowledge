@@ -28,7 +28,7 @@
       {% if organization.logo %}<img class="institution-logo" src="{{ organization.logo.file.url }}" alt="{{ organization.name }} logo">{% endif %}
       {% if organization.url or edit_url or turnstile_site_key %}
         <p class="hstack gap-2">
-          {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/external-icon.html' %}Homepage</a>{% endif %}
+          {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Homepage</a>{% endif %}
           {% include 'web/includes/record-tools.html' %}
         </p>
       {% endif %}

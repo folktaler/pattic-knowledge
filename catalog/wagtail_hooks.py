@@ -383,3 +383,19 @@ def catalog_dashboard(request, panels):
 @hooks.register('insert_global_admin_css')
 def editor_css():
     return format_html('<link rel="stylesheet" href="{}">', static('catalog/editor.css'))
+
+
+class AdapterSettingsMenuItem(MenuItem):
+    def is_shown(self, request):
+        return request.user.has_perm('catalog.change_pipelinesettings')
+
+
+@hooks.register('register_settings_menu_item')
+def adapter_settings_menu():
+    return AdapterSettingsMenuItem('Adapters', reverse('catalog_adapter_settings'), icon_name='cogs')
+
+
+@hooks.register('register_admin_urls')
+def adapter_settings_urls():
+    from .settings_views import AdapterSettingsView
+    return [path('settings/adapters/', AdapterSettingsView.as_view(), name='catalog_adapter_settings')]

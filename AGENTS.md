@@ -14,7 +14,7 @@ Discovery platform for research funding (grants, fellowships, awards) open to re
 
 ## Adapters (`catalog/adapters/`)
 
-- One adapter per funding source. The registry is `ADAPTERS` in `catalog/adapters/__init__.py`, keyed by source slug; Settings → System → Adapters and the `scrape` command both read it.
+- One adapter per funding source. The registry is `ADAPTERS` in `catalog/adapters/__init__.py`, keyed by source slug; Settings → Adapters and the `scrape` command both read it.
 - Most sources are declarative `Source(...)` entries in the `SOURCES` dict in `indian.py` (Indian bodies) or `international.py` (foreign/multinational bodies open to Indian researchers). Prefer adding an entry there over writing a new class.
 - Base classes: `base.Adapter` (fetching, caching, retries, extraction/publication), `listing.ListingAdapter` (HTML selectors, pagination, attachments), `ministry.MinistryAdapter` (WordPress feeds), `browser.py` (Chromium rendering fallback). Write a custom subclass only for sources those can't handle (see `CSIRAdapter`, `IndiaAllianceAdapter`, `anrf.py`).
 - A custom adapter implements `calls()` and yields `Call` objects with stable, source-prefixed slugs and timezone-aware dates.

@@ -140,7 +140,7 @@ class CatalogDashboardPanel(Component):
             enabled = set(PipelineSettings.load().adapters) & ADAPTERS.keys()
             groups['Pipeline'].append({'label': 'Adapters enabled', 'value': f'{len(enabled)} / {len(ADAPTERS)}',
                              'note': 'Enabled sources / registered adapters',
-                             'url': reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings'])
+                             'url': reverse('catalog_adapter_settings')
                              if user.has_perm('catalog.change_pipelinesettings') else ''})
             # A batch is a kind's pending jobs plus those finished since the oldest was queued
             # (a queued job's started_at is its queue time until it runs).
@@ -215,5 +215,5 @@ class CatalogDashboardPanel(Component):
                 cache.append({'label': label, **data, 'url': listing(model._meta.model_name),
                               'old_url': listing(model._meta.model_name, **{f'{field}__lt': since.isoformat()})})
         return {'groups': [{'heading': heading, 'tiles': tiles} for heading, tiles in groups.items() if tiles], 'adapters': rows, 'cache': cache, 'tokens': tokens,
-                'maintenance_url': reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings']) + '#tab-maintenance'
+                'maintenance_url': reverse('catalog_adapter_settings') + '#tab-maintenance'
                 if user.has_perm('catalog.change_pipelinesettings') else ''}

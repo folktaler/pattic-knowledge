@@ -14,7 +14,7 @@ from catalog.jobs import enqueue, execute_next, prepare
 
 
 class Command(BaseCommand):
-    help = 'Run the adapters enabled in Settings → System (for cron). Each run is recorded as a Job.'
+    help = 'Run the adapters enabled in Settings → Adapters (for cron). Each run is recorded as a Job.'
 
     def add_arguments(self, parser):
         parser.add_argument('adapters', nargs='*', help='Adapter keys (must be enabled unless discovering).')
@@ -89,7 +89,7 @@ class Command(BaseCommand):
             return
         enabled = list(ADAPTERS) if options['discover'] else PipelineSettings.load().adapters
         if unknown := set(adapters) - set(enabled):
-            raise CommandError(f'Not enabled in Settings → System: {", ".join(sorted(unknown))}')
+            raise CommandError(f'Not enabled in Settings → Adapters: {", ".join(sorted(unknown))}')
         if options['enqueue']:
             if options['discover']:
                 raise CommandError('--enqueue cannot be combined with --discover')

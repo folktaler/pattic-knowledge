@@ -20,7 +20,7 @@ class MaintenanceTests(TestCase):
             codename__in=['access_admin', 'change_pipelinesettings', 'view_job', 'retry_job']))
         self.client.force_login(self.user)
         self.url = reverse('catalog_maintenance')
-        self.settings_url = reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings'])
+        self.settings_url = reverse('catalog_adapter_settings')
 
     def test_queue_modes_and_retry(self):
         page = self.client.get(self.settings_url, follow=True)
@@ -167,7 +167,7 @@ class HistoryAndRetryTests(TestCase):
         cleanup_url = reverse('catalog_clear_history')
         retry_url = reverse('catalog_retry_failed')
         pending_url = reverse('catalog_queue_pending')
-        settings_url = reverse('wagtailsettings:edit', args=['catalog', 'pipelinesettings'])
+        settings_url = reverse('catalog_adapter_settings')
         self.assertNotContains(client.get(settings_url, follow=True), 'History cleanup')
         for url in (cleanup_url, retry_url, pending_url):
             self.assertEqual(client.get(url).status_code, 405)

@@ -28,7 +28,7 @@ def queue_lock():
 def enqueue(adapter, retry_of=None, *, llm_only=False):
     with queue_lock():
         if adapter not in ADAPTERS or adapter not in PipelineSettings.load().adapters:
-            raise ValueError('Enable this adapter in Settings → System before running it.')
+            raise ValueError('Enable this adapter in Settings → Adapters before running it.')
         if retry_of and retry_of.status not in (c.JobStatus.FAILED, c.JobStatus.PARTIAL):
             raise ValueError('Only failed or partially failed jobs can be retried.')
         active = Job.objects.filter(adapter=adapter, status__in=[c.JobStatus.QUEUED, c.JobStatus.RUNNING]).first()

@@ -21,7 +21,6 @@ from . import choices as c
 from .countries import COUNTRIES
 from .fields import ChoiceArrayField, EncryptedField, LinesArrayField
 from .llm import DEFAULT_PROMPT, PROVIDERS
-from .maintenance import MaintenancePanel
 
 validate_slug = RegexValidator(r'^[a-z0-9]+(?:-[a-z0-9]+)*\Z',
                                'Use lowercase Latin letters, digits and single hyphens, eg: anrf-arg-2026.')
@@ -478,15 +477,7 @@ class SecretsForm(WagtailAdminModelForm):
         return data
 
 
-class PipelineSettingsForm(SecretsForm):
-    for key, name in adapter_choices():
-        locals()[f'{key}_enabled'] = forms.BooleanField(required=False, label='Enabled')
-        locals()[f'{key}_prompt'] = forms.CharField(
-            required=False, label='LLM prompt', widget=forms.Textarea(attrs={'rows': 5}),
-            help_text='Optional. Appended to the default prompt unless overridden below.')
-        locals()[f'{key}_override'] = forms.BooleanField(required=False, label='Override default prompt?')
-    del key, name
-
+class PortalSettingsForm(SecretsForm):
     SECRETS = ('llm_secret', 'turnstile_secret_key')
 
     def __init__(self, *args, **kwargs):
@@ -495,6 +486,19 @@ class PipelineSettingsForm(SecretsForm):
             self.fields['llm_concurrency'].help_text = (
                 'Maximum extraction/categorization tasks across all concurrent sources in one worker (1–32). '
                 'Lower this if the provider reports rate limits. Changes apply as new jobs start.')
+
+
+class PipelineSettingsForm(PortalSettingsForm):
+    for key, name in adapter_choices():
+        locals()[f'{key}_enabled'] = forms.BooleanField(required=False, label='Enabled')
+        locals()[f'{key}_prompt'] = forms.CharField(
+            required=False, label='LLM prompt', widget=forms.Textarea(attrs={'rows': 5}),
+            help_text='Optional. Appended to the default prompt unless overridden below.')
+        locals()[f'{key}_override'] = forms.BooleanField(required=False, label='Override default prompt?')
+    del key, name
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         for key, _ in adapter_choices():
             config = self.instance.adapter_prompts.get(key, {})
             self.initial[f'{key}_enabled'] = key in self.instance.adapters
@@ -547,7 +551,7 @@ class PipelineSettings(BaseGenericSetting):
         ('url', blocks.CharBlock(label='URL', help_text='eg: /grants/')),
     ], icon='link'))], blank=True)
 
-    base_form_class = PipelineSettingsForm
+    base_form_class = PortalSettingsForm
     edit_handler = TabbedInterface([
         ObjectList([MultiFieldPanel([FieldPanel('turnstile_site_key'), FieldPanel('turnstile_secret_key')],
                                     heading='Spam protection'),
@@ -556,17 +560,10 @@ class PipelineSettings(BaseGenericSetting):
                     FieldPanel('navigation')], heading='Website'),
         ObjectList([FieldPanel('llm_provider'), FieldPanel('llm_secret'), FieldPanel('model'), FieldPanel('llm_concurrency'),
                     FieldPanel('extraction_prompt', heading='Default prompt')], heading='LLM'),
-        ObjectList([
-            MultiFieldPanel([FieldPanel(f'{key}_enabled'), FieldPanel(f'{key}_prompt'),
-                             FieldPanel(f'{key}_override')], heading=name)
-            for key, name in adapter_choices()
-        ], heading='Adapters'),
-        ObjectList([MaintenancePanel(template='catalog/maintenance.html')],
-                   heading='Maintenance'),
     ])
 
     class Meta:
-        verbose_name = 'system'
+        verbose_name = 'portal'
 
     @property
     def turnstile_enabled(self):

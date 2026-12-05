@@ -2,6 +2,6 @@
   <ol class="unstyled hstack gap-2">
     <li><a href="{% url 'home' %}">Home</a></li>
     <li aria-hidden="true">/</li>
-    <li>{% if icon %}{% include 'web/includes/org-icon.html' with org=icon %}{% endif %}<a href="{{ url }}">{{ label }}</a></li>
+    <li>{% if icon %}{% include 'web/includes/org-icon.html' with org=icon %}{% endif %}<a href="{{ url }}">{{ label }}</a>{% if suffix %} <span class="text-light">· {{ suffix }}</span>{% endif %}</li>
   </ol>
 </nav>

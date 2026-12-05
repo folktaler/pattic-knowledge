@@ -212,6 +212,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   h1 { max-width: 32em; text-wrap: balance; }
 }
 
+.home-stage { padding-block-start: 10vh; }
+
 @media (min-width: 901px) {
   .stage { padding-block-start: 10vh; }
 }

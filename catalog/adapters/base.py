@@ -313,7 +313,7 @@ class Adapter(ABC):
             settings = PipelineSettings.load()
             workers = settings.llm_concurrency
             if not settings.llm_secret:
-                raise RuntimeError('No LLM API key in Settings → System.')
+                raise RuntimeError('No LLM API key in Settings → Portal.')
             job.organization = pipeline.ensure_organization(job.adapter)
             schema = llm.schema()
             prompt = settings.prompt_for(job.adapter)

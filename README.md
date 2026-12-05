@@ -11,7 +11,7 @@ docker compose exec web python manage.py createsuperuser
 ```
 
 - Site: http://localhost:8000/. Admin: http://localhost:8000/admin/. API: `/api/`. MCP: `/mcp/`.
-- Settings → System: enable adapters and set the LLM provider (OpenAI, Anthropic or Gemini), API key and model.
+- Settings → Adapters: enable adapters and run maintenance. Settings → Portal: set the LLM provider (OpenAI, Anthropic or Gemini), API key and model.
 - Scrape: `python manage.py scrape` (all enabled adapters) or `python manage.py scrape <slug>`. Add `--discover` to list calls without LLM requests or database writes. Jobs are logged under Pipeline → Jobs.
 - Compose runs a `scraper` worker (`scrape --queued --watch --concurrency 8`) and refreshes exchange rates (`update_exchange_rates`) every 12 hours.
 - Tests: `docker compose exec web python manage.py test catalog web`.

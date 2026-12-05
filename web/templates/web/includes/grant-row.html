@@ -15,7 +15,14 @@
         {% include 'web/includes/deadline.html' %}
         {% include 'web/includes/days-left.html' %}
       </div>
-      {% with value=scheme|amount %}{% if value %}<strong>{{ value }}</strong>{% endif %}{% endwith %}
+      {% with value=scheme|amount %}{% if value %}
+      <div class="vstack gap-1">
+        <strong>{{ value }}</strong>
+        {% with converted=scheme|inr_amount:exchange_rates %}{% if converted %}
+        <small class="text-light">Approx. {{ converted }}</small>
+        {% endif %}{% endwith %}
+      </div>
+      {% endif %}{% endwith %}
     </div>
   </article>
 </li>

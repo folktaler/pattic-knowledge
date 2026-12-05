@@ -258,6 +258,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
         'statuses': [(k, label, status_counts[k]) for k, label in STATUSES if k in {'open', 'upcoming', 'closed'}],
         'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
         'currency': currency,
+        'exchange_rates': ExchangeRates.load(),
         'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
         'filtered': any(f.selected for f in facets) or query or selected != {'open', 'upcoming'} or min_amount or max_amount,
         'feed_url': feeds.feed_url(request),
@@ -279,6 +280,7 @@ def home(request):
     stage_counts = array_counts('career_stages', c.CareerStage, wildcard=c.CareerStage.ANY)(live.filter(open_q))
     return render(request, 'web/home.html', {
         'closing': closing,
+        'exchange_rates': ExchangeRates.load(),
         'upcoming': live.filter(starts_at__gt=now).select_related('organization__icon').order_by('starts_at')[:5],
         'counts': {'open': live.filter(open_q).count(), 'upcoming': live.filter(starts_at__gt=now).count(),
                    'institutions': Organization.objects.filter(live=True).count()},
