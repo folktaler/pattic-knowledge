@@ -1,7 +1,7 @@
 {% load web %}<li>
   <article class="row">
     <div class="col-9">
-      <h3 class="title{% if compact %} clamp{% endif %}"><a class="unstyled" href="{% url 'grant' scheme.slug %}">{{ scheme.name }}</a></h3>
+      <h3 class="title{% if compact %} clamp{% endif %}"><a class="unstyled" href="{{ scheme.get_absolute_url }}">{{ scheme.name }}</a></h3>
       <div class="meta hstack gap-2 mb-2">
         <span>{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}" title="{{ scheme.organization.name }}">{{ scheme.organization.name|short_name }}</a></span>
         <span><span aria-hidden="true">· </span>{{ scheme.get_grant_type_display }}</span>

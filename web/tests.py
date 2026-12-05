@@ -9,12 +9,52 @@ from catalog.adapters.anrf import ANRF
 from catalog.models import Organization, PipelineSettings, Scheme, Suggestion
 
 
+class GrantURLTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name='Research Council', slug='council')
+        self.scheme = Scheme.objects.create(name='Core Research Grant!', slug='source-opaque', organization=self.org)
+
+    def test_canonical_url_and_redirect(self):
+        url = f'/grants/council/{self.scheme.pk}/core-research-grant/'
+        self.assertEqual(self.scheme.get_absolute_url(), url)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertRedirects(self.client.get(f'/grants/wrong/{self.scheme.pk}/wrong/'), url, status_code=301)
+
+    def test_renames_redirect_without_changing_source_identity(self):
+        old_url = self.scheme.get_absolute_url()
+        self.scheme.name = 'New title'
+        self.scheme.save()
+        self.org.slug = 'renamed-council'
+        self.org.save()
+        self.assertRedirects(self.client.get(old_url), self.scheme.get_absolute_url(), status_code=301)
+        self.scheme.refresh_from_db()
+        self.assertEqual(self.scheme.slug, 'source-opaque')
+
+    def test_duplicate_titles_and_empty_slug(self):
+        other = Scheme.objects.create(name=self.scheme.name, slug='another-source', organization=self.org)
+        self.assertNotEqual(other.get_absolute_url(), self.scheme.get_absolute_url())
+        self.assertEqual(self.client.get(other.get_absolute_url()).status_code, 200)
+        self.scheme.name = '研究'
+        self.scheme.save()
+        self.assertEqual(self.scheme.get_absolute_url(), f'/grants/council/{self.scheme.pk}/grant/')
+        self.assertEqual(self.client.get(self.scheme.get_absolute_url()).status_code, 200)
+
+    def test_unpublished_and_missing_records_are_not_redirected(self):
+        self.assertEqual(self.client.get('/grants/council/0/missing/').status_code, 404)
+        for model, obj in [(Scheme, self.scheme), (Organization, self.org)]:
+            model.objects.filter(pk=obj.pk).update(live=False)
+            for url in [self.scheme.get_absolute_url(),
+                        f'/grants/wrong/{self.scheme.pk}/wrong/']:
+                self.assertEqual(self.client.get(url).status_code, 404)
+            model.objects.filter(pk=obj.pk).update(live=True)
+
+
 class RecordToolsTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(**ANRF.organization)
         self.scheme = Scheme.objects.create(name='Research grant', slug='anrf-test', organization=self.org)
         self.settings = PipelineSettings.objects.create(notification_emails=['editors@example.com'])
-        self.grant_url = reverse('grant', args=[self.scheme.slug])
+        self.grant_url = self.scheme.get_absolute_url()
         self.correction_url = reverse('grant-correction', args=[self.scheme.slug])
 
     def enable_turnstile(self):

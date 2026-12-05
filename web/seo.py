@@ -65,7 +65,7 @@ def grant(request, scheme):
     org = scheme.organization
     data = {
         '@context': 'https://schema.org', '@type': 'MonetaryGrant',
-        'name': scheme.name, 'url': _url(request, 'grant', scheme.slug),
+        'name': scheme.name, 'url': request.build_absolute_uri(scheme.get_absolute_url()),
         'funder': {'@type': ORG_TYPES.get(org.type, 'Organization'), 'name': org.name,
                    'url': _url(request, 'institution', org.slug)},
     }

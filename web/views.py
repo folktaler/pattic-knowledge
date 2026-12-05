@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 from django.core.paginator import Paginator
 from django.http import HttpResponseBadRequest
 from django.db.models import Case, CharField, Count, F, Q, Value, When
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
@@ -303,18 +303,22 @@ def record_tools(request, obj):
     }
 
 
-def grant(request, slug):
+def grant(request, org_slug, pk, slug):
     scheme = get_object_or_404(
-        Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'organization__logo', 'previous'), slug=slug)
+        Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon', 'organization__logo', 'previous__organization'),
+        pk=pk)
+    canonical_url = scheme.get_absolute_url()
+    if request.path != canonical_url:
+        return redirect(canonical_url, permanent=True)
     org = scheme.organization
     return render(request, 'web/grant.html', {
         'scheme': scheme,
         'exchange_rates': ExchangeRates.load() if scheme.currency != c.Currency.INR else None,
         'ld': seo.grant(request, scheme),
-        'breadcrumbs': seo.breadcrumbs(request, (org.name, 'institution', org.slug), (scheme.name, 'grant', scheme.slug)),
+        'breadcrumbs': seo.breadcrumbs(request, (org.name, 'institution', org.slug), (scheme.name, 'grant', org.slug, scheme.pk, scheme.url_slug)),
         'categories': scheme.categories.select_related('parent'),
         'documents': scheme.documents.select_related('document'),
-        'next_rounds': scheme.next_rounds.filter(live=True),
+        'next_rounds': scheme.next_rounds.filter(live=True).select_related('organization'),
         'previous': scheme.previous if scheme.previous and scheme.previous.live else None,
         **record_tools(request, scheme),
     })

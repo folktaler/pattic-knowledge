@@ -23,6 +23,7 @@ class PublicAPITests(TestCase):
         detail = self.client.get('/api/grants/fellowship/').json()
         self.assertEqual(detail['amount_max'], '5000.00')
         self.assertEqual(detail['description'], 'Public description')
+        self.assertEqual(detail['url'], 'http://testserver' + self.grant.get_absolute_url())
         self.assertNotIn('protected_fields', detail)
         for path in ['/api/grants/draft/', '/api/grants/hidden-org/', '/api/institutions/private/']:
             self.assertEqual(self.client.get(path).status_code, 404)

@@ -80,6 +80,6 @@ def submit(request, page, slug):
         return JsonResponse({'error': 'Could not verify that you are human. Please try again.'}, status=400)
     suggestion = Suggestion.objects.create(
         kind=c.SuggestionKind.CORRECTION, **{field: target},
-        url=request.build_absolute_uri(reverse(page, args=[slug])), **form.cleaned_data)
+        url=request.build_absolute_uri(target.get_absolute_url() if page == 'grant' else reverse(page, args=[slug])), **form.cleaned_data)
     notify(config, suggestion, target.name)
     return JsonResponse({'ok': True})

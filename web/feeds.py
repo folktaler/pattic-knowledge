@@ -46,7 +46,7 @@ def _response(feed):
 def schemes_feed(request, title, schemes):
     feed = _feed(request, title)
     for s in schemes.select_related('organization').order_by('-first_published_at', '-pk')[:FEED_ITEMS]:
-        link = request.build_absolute_uri(reverse('grant', args=[s.slug]))
+        link = request.build_absolute_uri(s.get_absolute_url())
         status = s.availability
         deadline = (f'Opens {_date(s.starts_at)}' if status == 'upcoming' else
                     f'Closed {_date(s.ends_at)}' if status == 'closed' else

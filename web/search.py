@@ -74,7 +74,7 @@ def scheme_suggestions(qs, text, limit=10):
     status = {'closed': 'Closed', 'upcoming': 'Upcoming'}
     return [{'title': s.name, 'subtitle': f'{short_name(s.organization.name)} · {s.get_grant_type_display()}',
              'badge': status.get(s.availability, ''), 'icon': _icon(s.organization),
-             'url': reverse('grant', args=[s.slug])} for s in rows]
+             'url': s.get_absolute_url()} for s in rows]
 
 
 def organization_suggestions(qs, text, limit=10, label=''):

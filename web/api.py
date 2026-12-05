@@ -50,7 +50,7 @@ def public_institutions():
 
 def ref(request, obj, kind):
     return {'id': obj.pk, 'slug': obj.slug, 'name': obj.name,
-            'url': absolute(request, reverse('grant' if kind == 'grants' else 'institution', args=[obj.slug])),
+            'url': absolute(request, obj.get_absolute_url() if kind == 'grants' else reverse('institution', args=[obj.slug])),
             'api_url': absolute(request, f'/api/{kind}/{obj.slug}/')}
 
 

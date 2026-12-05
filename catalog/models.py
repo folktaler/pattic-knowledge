@@ -3,6 +3,7 @@ from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
@@ -390,6 +391,13 @@ class Scheme(EditorialRecord, index.Indexed, ClusterableModel):
             obj.protected_fields = protect(set(self.protected_fields) | {
                 name for name in FIELDS_MANAGED if value(obj, name) != value(self, name)})
         return obj
+
+    @property
+    def url_slug(self):
+        return slugify(self.name) or 'grant'
+
+    def get_absolute_url(self):
+        return reverse('grant', args=[self.organization.slug, self.pk, self.url_slug])
 
     @property
     def availability(self):

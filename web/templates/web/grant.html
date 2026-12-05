@@ -80,7 +80,7 @@
   <div class="row record">
     <article class="col-8">
       {% if status == 'closed' %}
-        <div role="alert" data-variant="warning" class="mb-8">This listing closed on {{ scheme.ends_at|date:"j M Y" }}.{% if next_rounds %} See the <a href="{% url 'grant' next_rounds.0.slug %}">newer round</a>.{% endif %}</div>
+        <div role="alert" data-variant="warning" class="mb-8">This listing closed on {{ scheme.ends_at|date:"j M Y" }}.{% if next_rounds %} See the <a href="{{ next_rounds.0.get_absolute_url }}">newer round</a>.{% endif %}</div>
       {% endif %}
 
       {% if scheme.description %}
@@ -119,8 +119,8 @@
         <section>
           <h2>Other rounds</h2>
           <ul class="unstyled">
-            {% for round in next_rounds %}<li><a href="{% url 'grant' round.slug %}">{{ round.name }}</a> <small class="text-light">Newer</small></li>{% endfor %}
-            {% if previous %}<li><a href="{% url 'grant' previous.slug %}">{{ previous.name }}</a> <small class="text-light">Previous</small></li>{% endif %}
+            {% for round in next_rounds %}<li><a href="{{ round.get_absolute_url }}">{{ round.name }}</a> <small class="text-light">Newer</small></li>{% endfor %}
+            {% if previous %}<li><a href="{{ previous.get_absolute_url }}">{{ previous.name }}</a> <small class="text-light">Previous</small></li>{% endif %}
           </ul>
         </section>
       {% endif %}
