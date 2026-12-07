@@ -595,6 +595,8 @@ class BrowserFallbackTests(TestCase):
             self.assertNotEqual(port, '--remote-debugging-port=0')
             self.assertNotIn('--enable-automation', args)
             self.assertIn('--ignore-certificate-errors', args)
+            self.assertIn('--proxy-bypass-list=<-loopback>', args)
+            self.assertTrue(any(arg.startswith('--proxy-server=http://127.0.0.1:') for arg in args))
             self.assertEqual(timer.call_args.args[0], 120)
             timer.return_value.start.assert_called_once()
             timer.return_value.cancel.assert_called_once()
@@ -607,7 +609,7 @@ class BrowserFallbackTests(TestCase):
         for data in (None, b'query=grant'):
             with self.subTest(data=data):
                 response = self.response(b'Grant', 'text/plain')
-                with patch('urllib.request.urlopen', return_value=response) as request:
+                with patch('catalog.adapters.base.urlopen', return_value=response) as request:
                     self.assertEqual(ANRF(None).download(response.url, data=data)[0], b'Grant')
                 context = request.call_args.kwargs['context']
                 self.assertEqual(context.verify_mode, ssl.CERT_NONE)
@@ -619,7 +621,7 @@ class BrowserFallbackTests(TestCase):
             response = self.response(gzip.compress(body))
             response.headers['Content-Encoding'] = 'gzip'
             adapter = ANRF(None)
-            with patch('urllib.request.urlopen', return_value=response), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, response.url)) as render:
+            with patch('catalog.adapters.base.urlopen', return_value=response), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, response.url)) as render:
                 result = adapter.download(response.url)
                 self.assertEqual(render.call_count, expected)
                 self.assertEqual(result[0], b'Grant' if expected else body)
@@ -630,7 +632,7 @@ class BrowserFallbackTests(TestCase):
         result = (b'Grant', {'Content-Type': 'text/html'}, 'https://example.org/call')
         for data in (None, b'query=grant'):
             adapter = ANRF(None)
-            with patch('urllib.request.urlopen', side_effect=URLError('connection reset')) as request, patch('catalog.adapters.base.cooldown'), patch('catalog.adapters.base.pace'), patch.object(adapter, 'browser_download', return_value=result) as render:
+            with patch('catalog.adapters.base.urlopen', side_effect=URLError('connection reset')) as request, patch('catalog.adapters.base.cooldown'), patch('catalog.adapters.base.pace'), patch.object(adapter, 'browser_download', return_value=result) as render:
                 if data is None:
                     self.assertEqual(adapter.download(result[2]), result)
                     render.assert_called_once_with(result[2])
@@ -653,7 +655,7 @@ class BrowserFallbackTests(TestCase):
         from urllib.error import HTTPError
         adapter = ANRF(None)
         result = (b'<main>Grant</main>', {'Content-Type': 'text/html'}, 'https://example.org/call')
-        with patch('urllib.request.urlopen', side_effect=HTTPError(result[2], 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', return_value=result) as render:
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(result[2], 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', return_value=result) as render:
             self.assertEqual(adapter.download(result[2]), result)
             self.assertEqual(adapter.download(result[2]), result)
         render.assert_called_once_with(result[2])
@@ -662,14 +664,14 @@ class BrowserFallbackTests(TestCase):
         url = 'https://example.org/call'
         for html, expected in [(b'<title>Just a moment...</title>', 1), (b'<main>Research funding</main>', 0)]:
             adapter = ANRF(None)
-            with patch('urllib.request.urlopen', return_value=self.response(html)), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, url)) as render:
+            with patch('catalog.adapters.base.urlopen', return_value=self.response(html)), patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, url)) as render:
                 adapter.download(url)
                 self.assertEqual(render.call_count, expected)
 
     def test_404_does_not_launch_browser(self):
         from urllib.error import HTTPError
         adapter = ANRF(None)
-        with patch('urllib.request.urlopen', side_effect=HTTPError('https://example.org', 404, 'Not Found', {}, None)), patch.object(adapter, 'browser_download') as render:
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError('https://example.org', 404, 'Not Found', {}, None)), patch.object(adapter, 'browser_download') as render:
             with self.assertRaises(HTTPError):
                 adapter.download('https://example.org')
         render.assert_not_called()
@@ -682,7 +684,7 @@ class BrowserFallbackTests(TestCase):
             for data in (None, b'{}'):
                 adapter = ANRF(None)
                 with self.subTest(status=status, data=data), \
-                        patch('urllib.request.urlopen', side_effect=HTTPError(url, status, 'Challenge', headers, None)), \
+                        patch('catalog.adapters.base.urlopen', side_effect=HTTPError(url, status, 'Challenge', headers, None)), \
                         patch.object(adapter, 'browser_download', return_value=(b'Grant', {}, url)) as render:
                     if data is None:
                         self.assertEqual(adapter.download(url)[0], b'Grant')
@@ -696,7 +698,7 @@ class BrowserFallbackTests(TestCase):
         from urllib.error import HTTPError
         from .adapters.browser import SourceBlocked
         adapter = ANRF(Job.objects.create(adapter='anrf'))
-        with patch('urllib.request.urlopen', side_effect=HTTPError('https://example.org', 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', side_effect=SourceBlocked('Challenge persisted')):
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError('https://example.org', 403, 'Forbidden', {}, None)), patch.object(adapter, 'browser_download', side_effect=SourceBlocked('Challenge persisted')):
             with self.assertRaises(SourceBlocked):
                 adapter.fetch('https://example.org')
         self.assertFalse(FetchedDocument.objects.exists())
@@ -1394,7 +1396,7 @@ class RetryTimingTests(SimpleTestCase):
         response = BytesIO(b'Grant')
         response.headers, response.url = {}, 'https://example.org/grant'
         clock = [0]
-        with patch('urllib.request.urlopen', side_effect=[HTTPError(response.url, 429, 'Limited', {'Retry-After': '90'}, None), response]), \
+        with patch('catalog.adapters.base.urlopen', side_effect=[HTTPError(response.url, 429, 'Limited', {'Retry-After': '90'}, None), response]), \
                 patch('catalog.http.time.monotonic', side_effect=lambda: clock[0]), \
                 patch('catalog.http.time.sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)) as sleep:
             ANRF(None).download(response.url)

@@ -9,6 +9,13 @@ from catalog.models import Category, Organization, Scheme
 
 
 class PublicAPITests(TestCase):
+    def test_invalid_amounts_are_bad_requests_on_all_listings(self):
+        for path in ['/grants/', '/institutions/council/', '/api/grants/']:
+            for key in ['min', 'max']:
+                for value in ['NaN', 'sNaN', 'Infinity', '-1', '1e999999', 'garbage']:
+                    with self.subTest(path=path, key=key, value=value):
+                        self.assertEqual(self.client.get(path, {key: value}).status_code, 400)
+
     def setUp(self):
         self.org = Organization.objects.create(name='Research Council', slug='council', country='IN')
         self.hidden = Organization.objects.create(name='Private', slug='private', live=False)

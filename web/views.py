@@ -70,10 +70,15 @@ def country_rule_q(prefix, code='IN'):
 
 
 def parse_amount(value):
-    try:
-        return Decimal(value.replace(',', '')) if value else None
-    except InvalidOperation:
+    if not value:
         return None
+    try:
+        amount = Decimal(value.replace(',', ''))
+        if not amount.is_finite() or not 0 <= amount <= Decimal('1e16'):
+            raise InvalidOperation
+        return amount
+    except InvalidOperation:
+        raise ValueError('Amount must be a finite non-negative number at most 1e16.') from None
 
 
 class Facet:
@@ -193,7 +198,10 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
     elif 'active' in selected:
         selected = (selected - {'active'}) | {'open', 'upcoming'}
     selected.discard('none')
-    min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
+    try:
+        min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
     rates = current_rates()
     currency = request.GET.get('currency', 'INR').upper()

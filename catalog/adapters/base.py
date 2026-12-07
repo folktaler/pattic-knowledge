@@ -22,6 +22,7 @@ from django.utils.datastructures import CaseInsensitiveMapping
 
 from ..text import VERSION as TEXT_VERSION, document_context, to_text
 from ..http import cooldown, pace, retry_delay
+from ..transport import urlopen
 from .. import health
 from . import browser
 
@@ -173,7 +174,7 @@ class Adapter(ABC):
             retry_headers = None
             try:
                 request = urllib.request.Request(url, data=data, headers={**browser.HEADERS, 'User-Agent': self.user_agent, **headers})
-                with urllib.request.urlopen(request, timeout=60, context=ssl._create_unverified_context()) as response:
+                with urlopen(request, timeout=60, context=ssl._create_unverified_context()) as response:
                     body = response.read(30 * 1024 * 1024 + 1)
                     info = response.headers
                     if info.get('Content-Encoding', '').lower() == 'gzip':

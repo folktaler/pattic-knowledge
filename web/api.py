@@ -1,6 +1,5 @@
 """Anonymous, read-only public catalogue. Explicit field lists keep editorial data private."""
 from functools import wraps
-from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator, InvalidPage
 from django.db.models import F
@@ -133,12 +132,9 @@ def grants(request):
         rows = facet.filter(rows)
     for key, lookup in [('min', 'amount_inr__gte'), ('max', 'amount_inr__lte')]:
         if key in request.GET:
-            try:
-                amount = Decimal(request.GET[key])
-                if not amount.is_finite() or amount < 0 or amount > Decimal('1e16'):
-                    raise InvalidOperation
-            except InvalidOperation:
-                raise ValueError(f'{key} must be a finite non-negative amount below 1e16')
+            amount = views.parse_amount(request.GET[key])
+            if amount is None:
+                raise ValueError(f'{key} must contain an amount')
             rows = rows.filter(**{lookup: amount * rate})
     sort = request.GET.get('sort', 'relevance' if query else 'deadline')
     if sort == 'relevance' and query:

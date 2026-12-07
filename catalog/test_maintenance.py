@@ -63,7 +63,7 @@ class MaintenanceTests(TestCase):
 
     def test_cached_discovery_and_documents_never_fetch_or_parse(self):
         first = ListingAdapter(Job.objects.create(adapter='anrf'))
-        with patch('catalog.adapters.base.pace'), patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.pace'), patch('catalog.adapters.base.urlopen', return_value=response()):
             document = first.fetch(URL)
         adapter = ListingAdapter(Job.objects.create(adapter='anrf', llm_only=True))
         with patch.object(adapter, '_request', side_effect=AssertionError('remote fetch')), \

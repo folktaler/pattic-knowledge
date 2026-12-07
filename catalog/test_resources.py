@@ -34,13 +34,13 @@ class ResourceCacheTests(TestCase):
 
     def test_discovery_revalidates_and_document_fetch_reuses_parsing(self):
         first = self.adapter()
-        with patch('urllib.request.urlopen', return_value=response()) as request:
+        with patch('catalog.adapters.base.urlopen', return_value=response()) as request:
             soup, _ = first.page(URL)
             self.assertEqual(soup.select_one('a')['href'], '/guide.pdf')
             document = first.fetch(URL)
             self.assertEqual(request.call_count, 1)
         second = self.adapter()
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request, \
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request, \
                 patch.object(second, 'to_text', side_effect=AssertionError('must not reparse')):
             soup, _ = second.page(URL)
             self.assertEqual(soup.select_one('a')['href'], '/guide.pdf')
@@ -53,22 +53,22 @@ class ResourceCacheTests(TestCase):
 
     def test_last_modified_and_304_headers_are_preserved_case_insensitively(self):
         headers = {'content-type': 'text/html', 'last-modified': 'Wed, 25 Nov 2026 00:00:00 GMT', 'X-WP-TotalPages': '3'}
-        with patch('urllib.request.urlopen', return_value=response(headers=headers)):
+        with patch('catalog.adapters.base.urlopen', return_value=response(headers=headers)):
             self.adapter().download(URL)
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {'etag': 'v2'}, None)) as request:
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {'etag': 'v2'}, None)) as request:
             body, info, _ = self.adapter().download(URL)
         self.assertEqual(request.call_args.args[0].get_header('If-modified-since'), headers['last-modified'])
         self.assertEqual(info.get('Content-Type'), 'text/html')
         self.assertEqual(info.get('X-WP-TotalPages'), '3')
         self.assertEqual(info.get('ETag'), 'v2')
         self.assertEqual(body, BODY)
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request:
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request:
             self.adapter().download(URL)
         self.assertEqual(request.call_args.args[0].get_header('If-none-match'), 'v2')
 
     def test_identical_pdf_bytes_skip_expensive_parser_without_validators(self):
         headers = {'Content-Type': 'application/pdf'}
-        with patch('urllib.request.urlopen', side_effect=lambda request, **kw: response(b'%PDF-example', headers)), \
+        with patch('catalog.adapters.base.urlopen', side_effect=lambda request, **kw: response(b'%PDF-example', headers)), \
                 patch('catalog.text.document_text', return_value='--- Page 1 ---\nGrant rules') as parse:
             first = self.adapter().fetch(URL)
             second = self.adapter().fetch(URL)
@@ -77,25 +77,25 @@ class ResourceCacheTests(TestCase):
         self.assertEqual(SourceResource.objects.count(), 1)
 
     def test_changed_bytes_are_parsed_but_unchanged_text_keeps_document_identity(self):
-        with patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.urlopen', return_value=response()):
             first = self.adapter().fetch(URL)
         changed = BODY.replace(b'Grant rules', b'Grant   rules')
-        with patch('urllib.request.urlopen', return_value=response(changed)):
+        with patch('catalog.adapters.base.urlopen', return_value=response(changed)):
             second = self.adapter().fetch(URL)
         self.assertEqual(first.pk, second.pk)
         self.assertNotEqual(first.body_sha256, second.body_sha256)
-        with patch('urllib.request.urlopen', return_value=response(b'<main>Different rules</main>')):
+        with patch('catalog.adapters.base.urlopen', return_value=response(b'<main>Different rules</main>')):
             third = self.adapter().fetch(URL)
         self.assertNotEqual(first.pk, third.pk)
         self.assertEqual(FetchedDocument.objects.count(), 2)
         self.assertEqual(bytes(SourceResource.objects.get().body), b'<main>Different rules</main>')
 
     def test_parser_upgrade_reparses_cached_bytes_after_304(self):
-        with patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.urlopen', return_value=response()):
             old = self.adapter().fetch(URL)
         adapter = self.adapter()
         with patch('catalog.adapters.base.TEXT_VERSION', 'new-parser'), \
-                patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request, \
+                patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)) as request, \
                 patch.object(adapter, 'to_text', wraps=adapter.to_text) as parse:
             new = adapter.fetch(URL)
         self.assertEqual(parse.call_count, 1)
@@ -104,57 +104,57 @@ class ResourceCacheTests(TestCase):
 
     def test_changed_selector_reparses_even_when_bytes_are_identical(self):
         source = b'<aside>Other rules</aside><main>Grant rules</main>'
-        with patch('urllib.request.urlopen', return_value=response(source)):
+        with patch('catalog.adapters.base.urlopen', return_value=response(source)):
             first = self.adapter().fetch(URL)
         second = self.adapter()
         second.content = 'aside'
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)):
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)):
             changed = second.fetch(URL)
         self.assertEqual(first.text, 'Grant rules')
         self.assertEqual(changed.text, 'Other rules')
 
     def test_redirect_or_content_type_change_reparses_identical_bytes(self):
-        with patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.urlopen', return_value=response()):
             original = self.adapter().fetch(URL)
         for headers, final in [({'Content-Type': 'text/html'}, 'https://other.org/call'),
                                ({'Content-Type': 'text/plain'}, URL)]:
             adapter = self.adapter()
-            with patch('urllib.request.urlopen', return_value=response(headers=headers, url=final)), \
+            with patch('catalog.adapters.base.urlopen', return_value=response(headers=headers, url=final)), \
                     patch.object(adapter, 'to_text', wraps=adapter.to_text) as parse:
                 document = adapter.fetch(URL)
             self.assertEqual(parse.call_count, 1)
             self.assertNotEqual(original.text, document.text)
 
     def test_errors_do_not_replace_cache_or_silently_serve_stale_data(self):
-        with patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.urlopen', return_value=response()):
             self.adapter().fetch(URL)
         cached = SourceResource.objects.get()
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 404, 'Missing', {}, None)), self.assertRaises(HTTPError):
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 404, 'Missing', {}, None)), self.assertRaises(HTTPError):
             self.adapter().download(URL)
         cached.refresh_from_db()
         self.assertEqual(bytes(cached.body), BODY)
         self.assertEqual(FetchedDocument.objects.count(), 1)
 
     def test_304_without_cached_body_fails(self):
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)), self.assertRaises(HTTPError):
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 304, 'Unchanged', {}, None)), self.assertRaises(HTTPError):
             self.adapter().download(URL)
         self.assertFalse(SourceResource.objects.exists())
 
     def test_browser_response_is_rendered_again_and_identical_dom_skips_parsing(self):
         adapter = self.adapter()
-        with patch('urllib.request.urlopen', side_effect=HTTPError(URL, 403, 'Blocked', {}, None)), \
+        with patch('catalog.adapters.base.urlopen', side_effect=HTTPError(URL, 403, 'Blocked', {}, None)), \
                 patch.object(adapter, 'browser_download', return_value=(BODY, {'Content-Type': 'text/html'}, URL)):
             first = adapter.fetch(URL)
         self.assertTrue(SourceResource.objects.get().rendered)
         again = self.adapter()
-        with patch('urllib.request.urlopen', side_effect=AssertionError('must re-render, not validate origin HTML')), \
+        with patch('catalog.adapters.base.urlopen', side_effect=AssertionError('must re-render, not validate origin HTML')), \
                 patch.object(again, 'browser_download', return_value=(BODY, {'Content-Type': 'text/html'}, URL)) as render, \
                 patch.object(again, 'to_text', side_effect=AssertionError('must reuse parsed text')):
             self.assertEqual(again.fetch(URL).pk, first.pk)
         render.assert_called_once_with(URL)
 
     def test_post_requests_are_refetched_and_separated_by_method_and_body(self):
-        with patch('urllib.request.urlopen', side_effect=lambda request, **kw: response(headers={'Content-Type': 'application/json', 'ETag': 'v1'})) as request:
+        with patch('catalog.adapters.base.urlopen', side_effect=lambda request, **kw: response(headers={'Content-Type': 'application/json', 'ETag': 'v1'})) as request:
             self.adapter().download(URL, data=b'{}')
             self.adapter().download(URL, data=b'{}')
             self.assertNotIn('If-none-match', request.call_args.args[0].headers)
@@ -171,7 +171,7 @@ class ResourceCacheTests(TestCase):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
         from django.urls import reverse
-        with patch('urllib.request.urlopen', return_value=response(b'BINARY-BODY-SENTINEL')):
+        with patch('catalog.adapters.base.urlopen', return_value=response(b'BINARY-BODY-SENTINEL')):
             self.adapter().download(URL)
         resource = SourceResource.objects.get()
         user = get_user_model().objects.create_user('cache-reader')
@@ -191,7 +191,7 @@ class ResourceCacheTests(TestCase):
         IndiaAllianceAdapter = ADAPTERS['indiaalliance']
         data = {'extras': {'Data': [{'Title': 'Fellowship', 'All_Content_Information': [
             {'Content_Title': 'ECF', 'Content_Body': '<p>Grant rules</p>'}]}]}}
-        with patch('urllib.request.urlopen', side_effect=lambda request, **kw: response(json.dumps(data).encode(), {'Content-Type': 'application/json'}, IndiaAllianceAdapter.api)) as request:
+        with patch('catalog.adapters.base.urlopen', side_effect=lambda request, **kw: response(json.dumps(data).encode(), {'Content-Type': 'application/json'}, IndiaAllianceAdapter.api)) as request:
             for llm_only in (False, False, True):
                 adapter = self.adapter(IndiaAllianceAdapter)
                 adapter.job.llm_only = llm_only
@@ -206,7 +206,7 @@ class ResourceCacheTests(TestCase):
 
 class DiscoveryCacheTests(SimpleTestCase):
     def test_discovery_can_download_and_parse_without_database_access(self):
-        with patch('catalog.adapters.base.pace'), patch('urllib.request.urlopen', return_value=response()):
+        with patch('catalog.adapters.base.pace'), patch('catalog.adapters.base.urlopen', return_value=response()):
             doc = ANRF(None).fetch(URL)
         self.assertIsNone(doc.pk)
         self.assertIn('Grant rules', doc.text)

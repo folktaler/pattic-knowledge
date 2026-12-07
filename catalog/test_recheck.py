@@ -28,7 +28,8 @@ class RecheckTests(TestCase):
 
     def run_command(self, *args):
         with patch('catalog.llm.extract', side_effect=AssertionError('LLM request')), \
-                patch('urllib.request.urlopen', side_effect=AssertionError('network request')):
+                patch('urllib.request.urlopen', side_effect=AssertionError('network request')), \
+                patch('catalog.adapters.base.urlopen', side_effect=AssertionError('source request')):
             call_command('recheck_evidence', *args, stdout=StringIO())
 
     def test_dry_run_then_publish_preserves_legacy_countries_and_history(self):

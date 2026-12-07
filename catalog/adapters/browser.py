@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 
 from ..http import cooldown, pace, retry_delay
+from ..transport import proxy_url, web_url
 
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
 HEADERS = {
@@ -73,6 +74,8 @@ def chromium_context(playwright, profile):
     with tempfile.TemporaryFile() as log:
         process = subprocess.Popen([
             'chromium', '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-extensions', '--ignore-certificate-errors',
+            f'--proxy-server={proxy_url()}', '--proxy-bypass-list=<-loopback>', '--disable-quic',
+            '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
             f'--user-data-dir={profile}', f'--remote-debugging-port={port}', '--window-size=1440,1000',
             f'--user-agent={chromium_user_agent()}', 'about:blank',
         ], start_new_session=True, stdout=subprocess.DEVNULL, stderr=log,
@@ -207,6 +210,7 @@ def binary_document(context, target):
 def fetch(url, profile, *, ready_selector=''):
     from playwright.sync_api import Error, sync_playwright
 
+    web_url(url)
     try:
         # Independent sources can render together; never reuse one profile concurrently.
         with _PROFILE_LOCKS[hash(str(profile)) % len(_PROFILE_LOCKS)], _BROWSER_SLOTS, sync_playwright() as playwright, chromium_context(playwright, profile) as context:
