@@ -50,6 +50,21 @@ class MinistryAdapter(ListingAdapter):
                 if NOISE.search(name) or not re.search(self.include, name, re.I) or re.search(self.exclude, name, re.I):
                     continue
                 file = fields.get('file') or fields.get('pdf') or {}
+                initiative = '/offerings/initiative/details/' in '/' + (fields.get('internal_link') or '')
+                if initiative and not file:
+                    # Initiative pages are JavaScript shells. Their linked documents
+                    # live in the detail API, not the ordinary WordPress ACF response.
+                    query = urlencode({'search': name, 'per_page': 100})
+                    body, _, _ = self.download(absolute(self.base_url, '/cms/wp-json/wp/v2/initiatives?' + query))
+                    matches = [item for item in json.loads(body)
+                               if BeautifulSoup(item['title']['rendered'], 'html.parser').get_text(' ', strip=True).casefold() == name.casefold()]
+                    if len(matches) != 1:
+                        raise ValueError(f'Ministry initiative not uniquely found: {name}')
+                    body, _, _ = self.download(absolute(self.base_url, f"/cms/wp-json/post-page/post?id={matches[0]['id']}"))
+                    file = list(dict.fromkeys(media_id for item in json.loads(body)['posts']['acf_data']['detailed_documents']
+                                              if item['choose_from_below'] == 'Document' for media_id in item['file']))
+                    if not file:
+                        raise ValueError(f'Ministry initiative has no documents: {name}')
                 attachments = []
                 for media_id in file if isinstance(file, list) else []:
                     media, _, _ = self.download(absolute(self.base_url, f'/cms/wp-json/wp/v2/central_documents/{media_id}?acf_format=standard'))
@@ -57,6 +72,8 @@ class MinistryAdapter(ListingAdapter):
                     pdf = document.get('pdf') or document.get('pdf_both') or document.get('pdf_hindi')
                     if not pdf:
                         raise ValueError(f'Ministry document {media_id} has no attachment')
+                    if initiative and not attachments:
+                        name = document['title']
                     attachments.append(pdf['url'])
                 if fields.get('internal_link') and not attachments:
                     query = urlencode({'search': name, 'acf_format': 'standard', 'per_page': 100})

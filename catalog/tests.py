@@ -550,6 +550,36 @@ class ListingTests(TestCase):
         with patch.object(adapter, 'fetch', side_effect=lambda url: url):
             self.assertEqual(adapter.documents(call), [call.documents[-1]])
 
+    def test_ministry_initiative_resolves_guidelines_instead_of_webinar_shell(self):
+        import json
+        from .adapters.ministry import MinistryAdapter
+        adapter = MinistryAdapter(None)
+        adapter.base_url = 'https://example.org/'
+        adapter.organization = {'slug': 'ministry'}
+        title = 'Online Webinar on the Upcoming Call for Proposals'
+        pdf = 'https://example.org/guidelines.pdf'
+        feed = [{'id': 42411, 'title': {'rendered': title}, 'acf': {
+            'internal_link': 'offerings/initiative/details/webinar-encoded', 'file': None}}]
+        responses = [feed, [{'id': 42296, 'title': {'rendered': title}}],
+                     {'posts': {'acf_data': {'detailed_documents': [
+                         {'choose_from_below': 'Link', 'file': [999]},
+                         {'choose_from_below': 'Document', 'file': [42297, 42297]},
+                     ]}}},
+                     {'acf': {'title': 'Guidelines for Centre for Policy Research', 'pdf': {'url': pdf}}}]
+        with patch.object(adapter, 'download', side_effect=[(json.dumps(body).encode(), {}, '') for body in responses]) as download:
+            call, = adapter.calls()
+        self.assertEqual(call.slug, 'ministry-42411')
+        self.assertEqual(call.name, 'Guidelines for Centre for Policy Research')
+        self.assertEqual(call.official_url, pdf)
+        self.assertEqual(call.documents, [pdf])
+        self.assertEqual(download.call_count, 4)
+        self.assertIn('/post-page/post?id=42296', download.call_args_list[2].args[0])
+        self.assertIn('/central_documents/42297', download.call_args_list[3].args[0])
+        for matches in ([], [{'id': n, 'title': {'rendered': title}} for n in (1, 2)]):
+            with patch.object(adapter, 'download', side_effect=[(json.dumps(body).encode(), {}, '') for body in (feed, matches)]):
+                with self.assertRaisesRegex(ValueError, 'not uniquely found'):
+                    list(adapter.calls())
+
     def test_india_alliance_calls_and_text_come_from_api_tabs(self):
         import json
         from .adapters import ADAPTERS
