@@ -1,12 +1,15 @@
 """Official Indian funding sources. Shared parsing lives in listing.py and ministry.py."""
 import json
 import re
+from copy import copy
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, urlsplit
 
+from ..health import SourceError, observe
 from ..text import html_to_text
 from .base import Adapter
-from .listing import Listing, ListingAdapter, Programme, absolute
+from .browser import SourceBlocked
+from .listing import Listing, ListingAdapter, NOISE, Programme, absolute
 from .ministry import MinistryAdapter
 
 # Broad subject fields (Category slugs); a source's `fields` is its remit, see catalog.categories.
@@ -61,6 +64,55 @@ class IndiaAllianceAdapter(ListingAdapter):
         return html_to_text(self.tabs(body)[parse_qs(urlsplit(url).query)['tab'][0]], url)
 
 
+class DSTAdapter(MinistryAdapter):
+    """e-PMS has calls the CMS feed omits; its failures are only warnings."""
+    epms = Listing('https://onlinedst.gov.in/', 'table:-soup-contains("Programme or Scheme") tr',
+                   'a[href*="Projectproposalformat"]', 'td:nth-of-type(2)')
+
+    def calls(self):
+        seen = set()
+        for call in super().calls():
+            seen.add(call.official_url)
+            yield call
+        try:
+            portal = copy(self)
+            portal.listings = (self.epms,)
+            found = list(ListingAdapter.calls(portal))
+        except (OSError, ValueError, SourceBlocked) as error:
+            if self.job:
+                observe(self.job, error, 'discovery', self.epms.url, warning=True)
+            return
+        yield from (call for call in found if call.official_url not in seen)
+
+
+class IndiaHealthFundAdapter(ListingAdapter):
+    """Titles are sibling headings of the links (some PDFs), so a Listing cannot name them."""
+
+    def calls(self):
+        soup, final = self.page('/request-for-proposals/')
+        headings = soup.select('main .elementor-widget-heading:has(+ .elementor-widget-button)')
+        if not headings:
+            raise SourceError('selector_missing', f'No RFP headings found at {final}', final)
+        seen = set()
+        for heading in headings:
+            name = heading.get_text(' ', strip=True)
+            link = heading.find_next_sibling().select_one('a[href]')
+            target = absolute(final, link['href']) if link else ''
+            if name and target and target not in seen and '(closed)' not in name.lower() and not NOISE.search(name):
+                seen.add(target)
+                yield self.make_call(name, target, final)
+
+    def to_text(self, body, content_type, url=''):
+        text = super().to_text(body, content_type, url)
+        if 'Nexa-Lighthouse-RFP' in url:
+            # Keep the call and eligible-country/review appendices; omit funder
+            # background and legal boilerplate, retaining original page numbers.
+            pages = re.split(r'(?=--- Page \d+ ---)', text)
+            text = ''.join(page for page in pages if not re.match(
+                r'--- Page \d+ ---\s+(?:Table of Contents|Nexa: Funding Opportunity \| Appendix [AD]\b)', page))
+        return text.strip()
+
+
 @dataclass(frozen=True)
 class Source:
     name: str
@@ -84,7 +136,7 @@ class Source:
 
 
 SOURCES = {
-    'dst': Source('Department of Science and Technology (DST)', 'https://www.dst.gov.in', fields=SCIENCE, field_rules=((r'heritage', ('history-and-archaeology', 'arts', 'materials-engineering', 'chemical-sciences')), (r'policy research', (S,)), (r'cognitive', ('psychology-and-cognitive-sciences', 'basic-medicine', 'computer-and-information-sciences'))), adapter=MinistryAdapter, schemes=(
+    'dst': Source('Department of Science and Technology (DST)', 'https://www.dst.gov.in', fields=SCIENCE, field_rules=((r'heritage', ('history-and-archaeology', 'arts', 'materials-engineering', 'chemical-sciences')), (r'policy research', (S,)), (r'cognitive', ('psychology-and-cognitive-sciences', 'basic-medicine', 'computer-and-information-sciences'))), adapter=DSTAdapter, schemes=(
         'policy-research-cell-prc', 'cognitive-science-research-initiative-csri', 'wise-kiran', 'inspire-scheme',
         'inspire-manak', 'purse-promotion-of-university-research-and-scientific-excellence',
         'fund-for-improvement-of-st-infrastructure-in-universities-and-higher-educational-institutions-fist',
@@ -93,7 +145,7 @@ SOURCES = {
         'science-for-equity-empowerment-and-development-seed', 'science-and-heritage-research-initiative-shri-cell',
         'international-st-cooperation-istc', 'st-entrepreneurship-development-sted', 'technology-development-and-transfer-tdt',
         'climate-change-missions-ccm', 'nano-advanced-materials-division-namd', 'state-science-technology-programme-sstp-2',
-    ), content='main, article, .entry-content, .about-fellow, #colab, .wrap-style, section.container-fluid'),
+    ), content='main, article, .entry-content, .about-fellow, #colab, .wrap-style, section.container-fluid, #divprojectformat'),
     'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org', fields=('biological-sciences', M), kind='private_foundation', adapter=IndiaAllianceAdapter),
     'dbt': Source('Department of Biotechnology (DBT)', 'https://dbt.gov.in', fields=BIOTECH, rendered=True, listings=(
         Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
@@ -451,6 +503,12 @@ SOURCES = {
         # Closed rounds leave the careers index; retain the official announcement and discover new rounds above.
         Programme('M. S. Swaminathan Fellowship 2026', '/careers/ms-swaminathan-fellowship-2026'),
     ), content='#content'),
+    'bfi': Source('Blockchain For Impact (BFI)', 'https://blockchainforimpact.in', fields=(M,), kind='private_foundation', listings=(
+        # The heading keeps the selector matching when no card is Current.
+        Listing('/open-call', 'main h1:-soup-contains("Open"), .post_content_block:has([fs-cmsfilter-field="availability"]:-soup-contains("Current"))', 'a[href]', '.post_content_heading'),
+    ), attachment_hosts=('cdn.prod.website-files.com',), empty_message='No current BFI open calls.'),
+    'indiahealthfund': Source('India Health Fund (IHF)', 'https://www.indiahealthfund.org', fields=(M, 'medical-engineering'), kind='private_foundation', adapter=IndiaHealthFundAdapter, content='main',
+                              empty_message='No open India Health Fund RFPs.'),
     'hscsit': Source('Haryana State Council for Science, Innovation and Technology (HSCSIT)', 'https://dst.highereduhry.ac.in', fields=SCIENCE, kind='subnational_govt', listings=(
         Listing('/', 'a[href*="Docs/"]', include=r'fellowship|research|project', exclude=r'scholarship'),
     ), content='body'),

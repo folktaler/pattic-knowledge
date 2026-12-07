@@ -1,4 +1,16 @@
 {
+  "bfi": {
+    "icon": "https://cdn.prod.website-files.com/66475371db66a8037635ff04/68d677a7b46e44fb333b6c06_Logo%20(1).svg",
+    "logo": "https://cdn.prod.website-files.com/66475371db66a8037635ff04/68cbda69bf51a953f6b55aec_Frame%202085660702%20(1).svg"
+  },
+  "biohub": {
+    "icon": "https://biohub.org/wp-content/uploads/2025/10/cropped-biohub-favicon-lg.png?w=192",
+    "logo": "https://biohub.org/wp-content/themes/biohub/dist/svg/biohub-logo.svg"
+  },
+  "biswas": {
+    "icon": "https://cdn.prod.website-files.com/668d9d5f9a7888d56db3651e/66c65d41dceb5d1156b800a2_Web%20Clip%20(1).jpg",
+    "logo": "https://cdn.prod.website-files.com/668d9d5f9a7888d56db3651e/66c53352d1b1601fc170d6f8_2024_Biswas_Logo_RGB_150dpi_Full_Color_Horizontal.png"
+  },
   "britishacademy": {
     "icon": "https://www.thebritishacademy.ac.uk/static/favicon/apple-touch-icon.808ea26449ba.png",
     "logo": "https://www.thebritishacademy.ac.uk/"
@@ -43,6 +55,10 @@
     "icon": "https://iias.ac.in/wp-content/uploads/2022/07/IIASLogonew.jpg",
     "logo": "https://iias.ac.in/wp-content/uploads/2022/07/IIASLogonew.jpg"
   },
+  "indiahealthfund": {
+    "icon": "https://www.indiahealthfund.org/wp-content/uploads/2025/03/cropped-ihf-logo-192x192.png",
+    "logo": "https://www.indiahealthfund.org/wp-content/uploads/2025/03/cropped-ihf-logo.png"
+  },
   "mfo": {
     "icon": "https://www.mfo.de/MFO/++theme++mfo-theme/icons/apple-touch-icon.png",
     "logo": "https://www.mfo.de/@@site-logo/mfo.png"
@@ -67,6 +83,14 @@
     "icon": "https://fundingawards.nihr.ac.uk/favicon.svg",
     "logo": "https://fundingawards.nihr.ac.uk/img/NIHR_Core_Logo_Horizontal_CMYK.svg"
   },
+  "os4science": {
+    "icon": "https://os4science.org/wp-content/uploads/cropped-eoss-favicon-coral-192x192.png",
+    "logo": "https://os4science.org/"
+  },
+  "rconsortium": {
+    "icon": "https://r-consortium.org/images/rc-favicon.svg",
+    "logo": "https://r-consortium.org/images/RConsortium_Horizontal_Pantone.webp"
+  },
   "rowland": {
     "icon": "https://www.rowland.harvard.edu/profiles/hwp_dstan/themes/hwp_hyard/favicon.ico",
     "logo": "https://www.rowland.harvard.edu/sites/g/files/omnuum13181/files/hwp_hyard/logo/Rowland_Logo-Blue.svg"
@@ -74,6 +98,10 @@
   "schmidtsciences": {
     "icon": "https://www.schmidtsciences.org/wp-content/uploads/2024/11/favicon.png",
     "logo": "https://www.schmidtsciences.org/wp-content/themes/schmidt-sciences/src/images/logo.svg"
+  },
+  "swcatalyst": {
+    "icon": "https://researchsoftwarecatalyst.fund/assets/icon-512.png",
+    "logo": "https://researchsoftwarecatalyst.fund/assets/favicon.svg"
   },
   "syngene": {
     "icon": "https://www.syngeneintl.com/wp-content/uploads/2023/08/Syngene-favicon.png",

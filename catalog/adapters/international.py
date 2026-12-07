@@ -1389,4 +1389,25 @@ SOURCES = {
         Programme('I Tatti Year Fellowships', '/i-tatti-fellowship'),
         Programme('I Tatti Term Fellowships', '/term-fellowships'),
     ), content='[role=main]'),
+    'biohub': Source('Biohub', 'https://biohub.org', fields=('biological-sciences', 'basic-medicine'), kind='research_institute', country='US', listings=(
+        # Open RFAs only; czi covers the CZI RFAs listed here.
+        Listing('/funding/', 'main div:has(> h2:-soup-contains("Open funding opportunities")) :is(h2, a[href*="/funding/rfa-"])', heading='h1'),
+    ), content=('.single-template-header, .single-opportunity-sidebar, '
+                '.single-opportunity-content > :not(.wp-block-accordion), '
+                '.wp-block-accordion-item:not(:has(#detailed-application-instructions, #policies, '
+                '#confidentiality, #personal-data))'),
+       attachment_exclude=r'impact.report', empty_message='No open Biohub RFAs.'),
+    'biswas': Source('Biswas Family Foundation', 'https://www.biswasfamilyfoundation.org', fields=(M, 'computer-and-information-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('Biswas Family Foundation Fast Grants (AI & Health)', '/science/fast-grants'),
+    ), content='main'),
+    'rconsortium': Source('R Consortium', 'https://r-consortium.org', fields=('computer-and-information-sciences', 'mathematics'), kind='private_foundation', country='US', programmes=(
+        Programme('R Consortium Infrastructure Steering Committee (ISC) Grants', '/all-projects/callforproposals.html'),
+    ), content='main'),
+    'os4science': Source('Open Source for Science Fund', 'https://os4science.org', fields=('computer-and-information-sciences', 'biological-sciences'), kind='private_foundation', country='US', listings=(
+        # The heading keeps the selector matching when every card is Closed.
+        Listing('/apply-for-funding/', 'main h1:-soup-contains("Apply for Funding"), main a[href*="/funding_opportunity/"]:not(:-soup-contains("Closed"))', heading='h1'),
+    ), content='main', empty_message='No open Open Source for Science Fund opportunities.'),
+    'swcatalyst': Source('Research Software Catalyst Fund (The Hack Foundation)', 'https://researchsoftwarecatalyst.fund', fields=('computer-and-information-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('Research Software Catalyst Fund', '/', ('/apply/', '/what-we-fund/')),
+    ), content='main'),
 }

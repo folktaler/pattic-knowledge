@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 78 Indian sources in addition to ANRF; `international.py` registers 320
+`indian.py` registers 80 Indian sources in addition to ANRF; `international.py` registers 325
 foreign and multinational institutions open to researchers in India. Settings → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
@@ -10,6 +10,9 @@ university discovery portals are excluded. University-hosted funding programmes
 - `ListingAdapter`: HTML selectors, pagination, stable URL identities, programme pages and linked PDF/DOC attachments. Qualcomm, Wellcome, Gates Grand Challenges, DAAD, DBT and Wildlife Acoustics always render HTML. All adapters can use the shared Chromium fallback.
 - `MinistryAdapter`: public WordPress feeds and linked central-document records (DST, DHR, DSIR, MoES, MNRE, MeitY), plus standing `schemes_and_services` records read as JSON because their public pages are empty JavaScript shells.
 - `CSIRAdapter`: HRDG page URLs embed rotating content IDs, so programmes are resolved by stable menu ID.
+- `DSTAdapter`: also reads the OnlineDST e-PMS call table, which lists calls the CMS feed omits. e-PMS failures are warnings, and calls already in the feed are skipped.
+- `IndiaHealthFundAdapter`: RFP headings sit beside their links, some of them untitled PDFs, so each heading is paired with the next button; `(CLOSED)` headings are skipped. Nexa PDFs omit contents pages and background/legal appendices, retaining eligibility, review criteria and original page numbers.
+- Biohub extracts call details and application links without the lengthy application questionnaire, privacy policies or linked impact reports. Both sources stay within the default input budget.
 - `IndiaAllianceAdapter`: programme pages are stubs; each competition's guidelines come from the site's POST-only JSON API.
 - `text.py`: PDF text extraction, per-page English/Hindi OCR fallback, isolated Word conversion. Rebuild Docker after updating dependencies.
 

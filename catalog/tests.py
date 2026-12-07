@@ -580,6 +580,81 @@ class ListingTests(TestCase):
             list(adapter.calls())
 
 
+    def test_india_health_fund_pairs_headings_with_the_following_link(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['indiahealthfund'](None)
+
+        def card(title, href=''):
+            link = f'<a href="{href}">Know More</a>' if href else ''
+            return f'<div class="elementor-widget-heading"><h3>{title}</h3></div><div class="elementor-widget-button">{link}</div>'
+        body = ('<main>' + card('Nexa Lighthouse RFP', '/rfp.pdf') + card('Primary Care (CLOSED)', '/primary-care/')
+                + card('No link yet') + card('Same RFP again', '/rfp.pdf') + card('Results of the 2025 RFP', '/results/')
+                + card('TB innovations', '/tb/') + '</main>').encode()
+        with patch.object(adapter, 'download', return_value=(body, {}, 'https://www.indiahealthfund.org/request-for-proposals/')):
+            calls = [(call.name, call.official_url) for call in adapter.calls()]
+        self.assertEqual(calls, [('Nexa Lighthouse RFP', 'https://www.indiahealthfund.org/rfp.pdf'),
+                                 ('TB innovations', 'https://www.indiahealthfund.org/tb/')])
+
+    def test_india_health_fund_keeps_nexa_eligibility_appendix(self):
+        from .adapters import ADAPTERS
+        from .adapters.listing import ListingAdapter
+        adapter = ADAPTERS['indiahealthfund'](None)
+        text = ('--- Page 1 ---\nDeadline: November 17, 2026\n'
+                '--- Page 5 ---\nTable of Contents\nAppendix B: Eligible countries\n'
+                '--- Page 21 ---\nNexa: Funding Opportunity | Appendix A\nFunder background\n'
+                '--- Page 26 ---\nNexa: Funding Opportunity | Appendix B\nEligible countries: India\n'
+                '--- Page 27 ---\nNexa: Funding Opportunity | Appendix C\nReview criteria\n'
+                '--- Page 29 ---\nNexa: Funding Opportunity | Appendix D\nPrivacy notice\n')
+        with patch.object(ListingAdapter, 'to_text', return_value=text):
+            result = adapter.to_text(b'', 'application/pdf', 'https://example.org/EN_Nexa-Lighthouse-RFP_Oct-2026.pdf')
+            self.assertIn('Deadline: November 17, 2026', result)
+            self.assertIn('--- Page 26 ---', result)
+            self.assertIn('Eligible countries: India', result)
+            self.assertIn('Review criteria', result)
+            for omitted in ('Table of Contents', 'Funder background', 'Privacy notice'):
+                self.assertNotIn(omitted, result)
+            self.assertEqual(adapter.to_text(b'', 'application/pdf', 'https://example.org/another-rfp.pdf'), text.strip())
+
+    def test_biohub_keeps_call_details_without_questionnaire_or_impact_reports(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['biohub'](None)
+        url = 'https://biohub.org/funding/rfa-test/'
+        body = b'''<main><div class="single-template-header"><h1>Research call</h1><p>Deadline: December 15</p></div>
+            <div class="single-opportunity-content"><p>Call summary</p><div class="wp-block-accordion">
+            <div class="wp-block-accordion-item"><h3 id="eligibility">Eligibility</h3><p>India eligible</p></div>
+            <div class="wp-block-accordion-item"><h3 id="application-requirements">Apply</h3><p>Funding: $600,000</p>
+            <a href="/guidelines.pdf">Guidelines</a><a href="/rao-impact-report-2025.pdf">Impact report</a></div>
+            <div class="wp-block-accordion-item"><h3 id="detailed-application-instructions">Questionnaire</h3>
+            <p>Long form questions</p><a href="/questionnaire.pdf">Form</a></div></div></div>
+            <div class="single-opportunity-sidebar"><a href="https://apply.example.org">Apply now</a></div></main>'''
+        text = adapter.to_text(body, 'text/html', url)
+        for detail in ('Research call', 'December 15', 'India eligible', '$600,000', 'https://apply.example.org'):
+            self.assertIn(detail, text)
+        self.assertNotIn('Long form questions', text)
+        with patch.object(adapter, 'download', return_value=(body, {}, url)), patch.object(adapter, 'fetch') as fetch:
+            adapter.documents(adapter.make_call('Research call', url, url))
+        self.assertEqual([call.args[0] for call in fetch.call_args_list], [url, 'https://biohub.org/guidelines.pdf'])
+
+    def test_dst_portal_calls_follow_the_feed_and_portal_failures_are_warnings(self):
+        from .adapters import ADAPTERS
+        from .adapters.ministry import MinistryAdapter
+        job = Mock(health={})
+        adapter = ADAPTERS['dst'](job)
+        portal = 'https://onlinedst.gov.in/Projectproposalformat.aspx?Id='
+        feed = [adapter.make_call('Feed call', url, adapter.base_url) for url in ('https://www.dst.gov.in/call', portal + '1')]
+        table = b'''<table><tr><th>S.No.</th><th>Programme or Scheme</th><th>Division</th></tr>
+            <tr><td>1.</td><td><a href="Projectproposalformat.aspx?Id=1">Joint call</a></td><td>International</td></tr>
+            <tr><td>2.</td><td><a href="Projectproposalformat.aspx?Id=2">Year-round call</a></td><td>International</td></tr></table>'''
+        with patch.object(MinistryAdapter, 'calls', return_value=iter(feed)), \
+                patch.object(adapter, 'download', side_effect=lambda url, *args, **kwargs: (table, {}, url)):
+            urls = [call.official_url for call in adapter.calls()]
+        self.assertEqual(urls, ['https://www.dst.gov.in/call', portal + '1', portal + '2'])
+        self.assertNotIn('warnings', job.health)
+        with patch.object(MinistryAdapter, 'calls', return_value=iter(feed)), \
+                patch.object(adapter, 'download', side_effect=OSError('portal down')):
+            self.assertEqual(len(list(adapter.calls())), 2)
+        self.assertEqual(len(job.health['warnings']), 1)
+
 class BrowserFallbackTests(TestCase):
     def test_chromium_launch_has_a_deadline_and_cleans_up_after_attach_failure(self):
         from .adapters import browser

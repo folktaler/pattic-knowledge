@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-VERSION = 'text-6'
+VERSION = 'text-7'
 # Source characters per call; llm.complete also bounds the full UTF-8 request.
 MAX_CONTEXT = 60_000
 
