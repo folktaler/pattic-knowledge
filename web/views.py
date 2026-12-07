@@ -1,4 +1,6 @@
+import calendar as cal
 from collections import Counter
+from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator
@@ -430,4 +432,30 @@ def field_tree(schemes):
 def fields(request):
     return render(request, 'web/fields.html', {
         'fields': field_tree(Scheme.objects.filter(live=True, organization__live=True).filter(status_q('open'))),
+    })
+
+
+def calendar(request):
+    """A Sunday-first month grid of grants on the days they open and close."""
+    today = timezone.localdate()
+    try:
+        month = datetime.strptime(request.GET.get('month', ''), '%Y-%m').date()
+    except ValueError:
+        month = today.replace(day=1)
+    weeks = cal.Calendar(cal.SUNDAY).monthdatescalendar(month.year, month.month)
+    tz = timezone.get_current_timezone()
+    start = datetime.combine(weeks[0][0], time.min, tz)
+    end = datetime.combine(weeks[-1][-1] + timedelta(days=1), time.min, tz)
+
+    events = {}
+    live = Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon')
+    for kind, field in (('opens', 'starts_at'), ('closes', 'ends_at')):
+        for scheme in live.filter(**{f'{field}__gte': start, f'{field}__lt': end}).order_by(field, 'name'):
+            events.setdefault(timezone.localtime(getattr(scheme, field)).date(), []).append((kind, scheme))
+
+    return render(request, 'web/calendar.html', {
+        'month': month, 'today': today,
+        'prev': (month - timedelta(days=1)).replace(day=1), 'next': (month + timedelta(days=32)).replace(day=1),
+        'weeks': [[(d, events.get(d, [])) for d in week] for week in weeks],
+        'counts': Counter(k for d, v in events.items() if d.month == month.month for k, _ in v),
     })

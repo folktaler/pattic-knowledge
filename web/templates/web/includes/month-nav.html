@@ -1,0 +1,5 @@
+<nav class="hstack gap-2" aria-label="Months">
+  <a class="button outline small" href="?month={{ prev|date:'Y-m' }}" rel="prev" aria-label="Previous month">‹ {{ prev|date:"M" }}</a>
+  <a class="button outline small" href="{% url 'calendar' %}">Today</a>
+  <a class="button outline small" href="?month={{ next|date:'Y-m' }}" rel="next" aria-label="Next month">{{ next|date:"M" }} ›</a>
+</nav>

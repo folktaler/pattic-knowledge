@@ -18,6 +18,7 @@ urlpatterns = [
     path('institutions/<slug:slug>/', views.institution, name='institution'),
     path('institutions/<slug:slug>/corrections/', corrections.submit, {'page': 'institution'},
          name='institution-correction'),
+    path('calendar/', views.calendar, name='calendar'),
     path('fields/', views.fields, name='fields'),
     path('suggest/', search.suggest, name='suggest'),
 ]
