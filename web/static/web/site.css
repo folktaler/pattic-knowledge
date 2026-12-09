@@ -282,6 +282,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   align-items: baseline;
   padding-block: var(--space-1);
 
+  input[type="checkbox"] { flex-shrink: 0; }
   &.child { padding-inline-start: var(--space-5); }
 }
 

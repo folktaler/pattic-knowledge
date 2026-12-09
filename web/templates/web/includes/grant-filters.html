@@ -1,6 +1,7 @@
 {% load web %}<button type="button" class="outline filter-toggle" data-filter-toggle aria-controls="grant-filters" aria-expanded="false" hidden>Search &amp; filters</button>
 <aside id="grant-filters" class="col-3 filters" aria-label="Grant filters">
   <form method="get" id="filters">
+    {% if month %}<input type="hidden" name="month" value="{{ month|date:'Y-m' }}">{% endif %}
     <div data-field>
       <label for="filter-q">Search</label>
       <fieldset class="group">
@@ -79,7 +80,7 @@
 
     <div class="hstack justify-between mt-4">
       <noscript><button type="submit">Apply filters</button></noscript>
-      {% if filtered %}<a href="{{ request.path }}">Clear all</a>{% endif %}
+      {% if filtered %}<a href="{{ clear_filters_url|default:request.path }}">Clear all</a>{% endif %}
     </div>
   </form>
 </aside>

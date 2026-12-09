@@ -58,10 +58,10 @@ def status_q(*statuses, prefix=''):
     return q
 
 
-def parse_statuses(request):
+def parse_statuses(request, default='active'):
     """Accept multiple statuses and preserve an explicitly empty checkbox selection."""
     values = request.GET.getlist('status')
-    return [s for s in values if s in dict(STATUSES)] or (['none'] if 'none' in values else ['active'])
+    return [s for s in values if s in dict(STATUSES)] or (['none'] if 'none' in values else [default])
 
 
 def country_rule_q(prefix, code='IN'):
@@ -192,28 +192,27 @@ def build_facets(request, organization=None):
     return facets
 
 
-def scheme_list(request, organization=None, template='web/grants.html', extra=None):
+def filtered_schemes(request, organization=None, *, default_status='active', date_range=None):
+    """Shared grant filters and disjunctive counts for listings and the calendar."""
     query = request.GET.get('q', '').strip()
-    statuses = parse_statuses(request)
+    statuses = parse_statuses(request, default_status)
     selected = set(statuses)
     if 'all' in selected:
         selected = {'open', 'upcoming', 'closed'}
     elif 'active' in selected:
         selected = (selected - {'active'}) | {'open', 'upcoming'}
     selected.discard('none')
-    try:
-        min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
-    except ValueError as exc:
-        return HttpResponseBadRequest(str(exc))
+    default_selected = {'open', 'upcoming', 'closed'} if default_status == 'all' else {'open', 'upcoming'}
+    min_amount, max_amount = parse_amount(request.GET.get('min')), parse_amount(request.GET.get('max'))
     sort = request.GET.get('sort') or ('relevance' if query else 'deadline')
     rates = current_rates()
     currency = request.GET.get('currency', 'INR').upper()
-    try:
-        rate = input_rate(currency, rates)
-    except ValueError as exc:
-        return HttpResponseBadRequest(str(exc))
+    rate = input_rate(currency, rates)
 
     base = Scheme.objects.filter(live=True, organization__live=True)
+    if date_range:
+        start, end = date_range
+        base = base.filter(Q(starts_at__gte=start, starts_at__lt=end) | Q(ends_at__gte=start, ends_at__lt=end))
     if min_amount is not None or max_amount is not None or sort == 'amount':
         base = with_inr_amount(base, rates)
     if organization:
@@ -234,16 +233,40 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
         return qs
 
     base_status = base.filter(status_q(*statuses))
-    if feeds.wants_feed(request):
-        return feeds.schemes_feed(request, organization.name if organization else query or 'Grants', apply(base_status))
-    if search.wants_suggestions(request):
-        return search.respond(search.scheme_suggestions(apply(base_status), query) if query else [])
-
+    results = apply(base_status).select_related('organization__icon')
+    # Feeds and autocomplete don't need sidebar counts.
+    if feeds.wants_feed(request) or search.wants_suggestions(request):
+        return results, {'query': query, 'sort': sort}
     status_counts = {key: apply(base).filter(status_q(key)).count() for key, _ in STATUSES}
     for facet in facets:
         facet.resolve(apply(base_status, skip=facet))
 
-    results = apply(base_status).select_related('organization__icon')
+    sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
+    return results, {
+        'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
+        'selected_statuses': selected,
+        'statuses': [(k, label, status_counts[k]) for k, label in STATUSES if k in {'open', 'upcoming', 'closed'}],
+        'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
+        'currency': currency,
+        'exchange_rates': ExchangeRates.load(),
+        'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
+        'filtered': any(f.selected for f in facets) or query or selected != default_selected or min_amount or max_amount,
+        'feed_url': feeds.feed_url(request),
+    }
+
+
+def scheme_list(request, organization=None, template='web/grants.html', extra=None):
+    try:
+        results, context = filtered_schemes(request, organization)
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
+    query, sort = context['query'], context['sort']
+    statuses = parse_statuses(request)
+    if feeds.wants_feed(request):
+        return feeds.schemes_feed(request, organization.name if organization else query or 'Grants', results)
+    if search.wants_suggestions(request):
+        return search.respond(search.scheme_suggestions(results, query) if query else [])
+
     now = timezone.now()
     if sort == 'relevance' and query:
         results = search.ranked(results, query)
@@ -262,19 +285,7 @@ def scheme_list(request, organization=None, template='web/grants.html', extra=No
             results = results.order_by(Case(When(ends_at__lt=now, then=1), default=0), 'ends_at', 'name')
 
     page = Paginator(results, PER_PAGE).get_page(request.GET.get('page'))
-    sorts = ([('relevance', 'Relevance')] if query else []) + SORTS
-    return render(request, template, {
-        'results': page, 'query': query, 'facets': facets, 'sort': sort, 'sorts': sorts,
-        'selected_statuses': selected,
-        'statuses': [(k, label, status_counts[k]) for k, label in STATUSES if k in {'open', 'upcoming', 'closed'}],
-        'min_amount': request.GET.get('min', ''), 'max_amount': request.GET.get('max', ''),
-        'currency': currency,
-        'exchange_rates': ExchangeRates.load(),
-        'currencies': ['INR'] + [code for code in c.Currency.values if code != 'INR' and code in rates],
-        'filtered': any(f.selected for f in facets) or query or selected != {'open', 'upcoming'} or min_amount or max_amount,
-        'feed_url': feeds.feed_url(request),
-        **(extra or {}),
-    })
+    return render(request, template, {**context, 'results': page, 'sort': sort, **(extra or {})})
 
 
 def grants(request):
@@ -449,13 +460,23 @@ def calendar(request):
     start = datetime.combine(weeks[0][0], time.min, tz)
     end = datetime.combine(weeks[-1][-1] + timedelta(days=1), time.min, tz)
 
+    try:
+        live, context = filtered_schemes(request, default_status='all', date_range=(start, end))
+    except ValueError as exc:
+        return HttpResponseBadRequest(str(exc))
+    if feeds.wants_feed(request):
+        return feeds.schemes_feed(request, month.strftime('Grants · %B %Y'), live)
+    if search.wants_suggestions(request):
+        return search.respond(search.scheme_suggestions(live, context['query']) if context['query'] else [])
+
     events = {}
-    live = Scheme.objects.filter(live=True, organization__live=True).select_related('organization__icon')
     for kind, field in (('opens', 'starts_at'), ('closes', 'ends_at')):
         for scheme in live.filter(**{f'{field}__gte': start, f'{field}__lt': end}).order_by(field, 'name'):
             events.setdefault(timezone.localtime(getattr(scheme, field)).date(), []).append((kind, scheme))
 
     return render(request, 'web/calendar.html', {
+        **context,
+        'clear_filters_url': reverse('calendar') + '?month=' + month.strftime('%Y-%m'),
         'month': month, 'today': today,
         'prev': (month - timedelta(days=1)).replace(day=1), 'next': (month + timedelta(days=32)).replace(day=1),
         'weeks': [[(d, events.get(d, [])) for d in week] for week in weeks],
