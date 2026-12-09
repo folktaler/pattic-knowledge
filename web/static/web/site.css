@@ -431,7 +431,18 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 @media (max-width: 900px) {
+  .home-stage { padding-block-start: var(--space-10); }
+
+  .hero-stats {
+    flex-direction: column;
+    align-items: flex-start;
+
+    > [aria-hidden] { display: none; }
+  }
+
   .site-header {
+    position: static;
+
     > .hstack {
       gap: var(--space-3) var(--space-6);
       padding-block: var(--space-3);
