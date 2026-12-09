@@ -18,13 +18,14 @@
         {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
       </div>
       {% if org.logo %}<img class="institution-logo" src="{{ org.logo.file.url }}" alt="{{ org.name }} logo">{% endif %}
-      <p class="hero-actions hstack gap-2">
-        {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Apply</a>{% endif %}
-        {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
-        {% if org.url %}<a class="button" data-variant="secondary" href="{{ org.url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Homepage</a>{% endif %}
-        {% include 'web/includes/share-button.html' %}
+      <div class="hero-actions hstack gap-4">
+        <div class="hero-links hstack gap-2" role="group" aria-label="Official links">
+          {% if scheme.application_url and status != 'closed' %}<a class="button" href="{{ scheme.application_url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Apply</a>{% endif %}
+          {% if scheme.official_url %}<a class="button" href="{{ scheme.official_url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}View{% if scheme.official_url|is_pdf %} (PDF){% endif %}</a>{% endif %}
+          {% if org.url %}<a class="button" data-variant="secondary" href="{{ org.url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Homepage</a>{% endif %}
+        </div>
         {% include 'web/includes/record-tools.html' %}
-      </p>
+      </div>
     </div>
 
     <dl class="row mt-8">

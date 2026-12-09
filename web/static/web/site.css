@@ -169,6 +169,7 @@ th[aria-sort] > a {
 }
 
 .record-tools { margin-inline-start: auto; }
+.hero-links:not(:has(a)) { display: none; }
 
 [data-bookmark][aria-pressed=true] svg,
 [data-bookmarks-toggle] svg { fill: var(--primary); stroke: var(--primary); }
@@ -236,7 +237,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   gap: var(--space-6) var(--space-10);
 
   > div { flex: 1; min-width: 0; }
-  > p { flex-basis: 100%; margin: 0; }
+  > .hero-actions { flex: 0 0 100%; margin: 0; }
 }
 
 .institution-logo { max-height: 4.5rem; max-width: 40%; }
@@ -493,8 +494,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   .hero-actions {
     width: 100%;
 
-    .record-tools { display: contents; }
-    > .button, > button, .record-tools > .button, .record-tools > button { flex: 1 1 auto; }
+    > div { width: 100%; }
+    .button, button { flex: 1 1 0; min-width: 0; white-space: normal; }
   }
 }
 

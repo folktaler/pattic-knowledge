@@ -1,4 +1,5 @@
-<span class="record-tools hstack gap-2" role="group" aria-label="Page actions">
+<div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
+  {% include 'web/includes/share-button.html' %}
   {% if edit_url %}<a class="button outline" href="{{ edit_url }}">Edit item</a>{% endif %}
   <button type="button" class="outline" data-bookmark data-bookmark-title="{% if scheme %}{{ scheme.name }} ({{ scheme.organization.name }}){% else %}{{ organization.name }}{% endif %}" data-bookmark-icon="{% firstof scheme.organization.icon.file.url organization.icon.file.url '' %}" aria-pressed="false" aria-label="Bookmark this page" disabled>
     {% include 'web/includes/bookmark-icon.html' %}<span data-bookmark-label>Bookmark</span>
@@ -9,4 +10,4 @@
       Suggest correction
     </button>
   {% endif %}
-</span>
+</div>
