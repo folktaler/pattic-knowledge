@@ -477,6 +477,12 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   }
 
   /* Row 1: brand, bookmarks and menu; row 2: nav. */
+  .brand {
+    flex: 1;
+    min-width: 0;
+
+    svg { max-width: 100%; height: auto; }
+  }
   .site-menu .user-name { display: none; }
   .bookmarks {
     order: 1;
@@ -498,6 +504,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 @media (max-width: 768px) {
+  #calendar-views > [role="tablist"] { display: none; }
+
   .institution-sort { width: 100%; justify-content: space-between; }
 
   .institutions-list { min-width: 0; }

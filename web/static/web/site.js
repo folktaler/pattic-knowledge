@@ -4,11 +4,16 @@ import './bookmarks.js';
 document.addEventListener('DOMContentLoaded', () => {
   const tabs = document.querySelector('#calendar-views');
   if (!tabs) return;
-  let view = matchMedia('(max-width: 768px)').matches ? 'agenda' : 'month';
+  const mobile = matchMedia('(max-width: 768px)');
+  let view = 'month';
   try { view = localStorage.getItem('calendar-view') || view; } catch (e) {}
-  tabs.activeIndex = view === 'agenda' ? 1 : 0;
+  const updateView = () => { tabs.activeIndex = mobile.matches || view === 'agenda' ? 1 : 0; };
+  updateView();
+  mobile.addEventListener('change', updateView);
   tabs.addEventListener('ot-tab-change', (event) => {
-    try { localStorage.setItem('calendar-view', event.detail.index === 1 ? 'agenda' : 'month'); } catch (e) {}
+    if (mobile.matches) return;
+    view = event.detail.index === 1 ? 'agenda' : 'month';
+    try { localStorage.setItem('calendar-view', view); } catch (e) {}
   });
 });
 
