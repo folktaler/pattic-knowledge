@@ -37,6 +37,10 @@
         </ul>
       </nav>
 
+      <button type="button" class="site-share ghost small" data-share hidden aria-label="Share this page" title="Share this page">
+        {% include 'web/includes/share-icon.html' %}
+      </button>
+
       <ot-dropdown class="site-menu"{% if not request.user.is_authenticated %} data-anon{% endif %}>
         {% if request.user.is_authenticated %}{% load wagtailadmin_tags %}{% avatar_url request.user size=50 as user_avatar %}
         <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false">
@@ -70,6 +74,10 @@
   <main id="main" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
+
+  <div class="container page-share">
+    {% include 'web/includes/share-button.html' %}
+  </div>
 
   <footer class="site-footer">
     <div class="container row">

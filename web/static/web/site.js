@@ -1,5 +1,22 @@
 import { autocomp } from './vendor/autocomp.js';
 
+for (const shareButton of document.querySelectorAll('[data-share]')) {
+  if (typeof navigator.share !== 'function') continue;
+  shareButton.hidden = false;
+  shareButton.addEventListener('click', async () => {
+    shareButton.disabled = true;
+    try {
+      await navigator.share({title: document.title, url: location.href});
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        ot.toast('Could not share this page. Please use your browser’s share menu.', '', {variant: 'error', placement: 'top-center'});
+      }
+    } finally {
+      shareButton.disabled = false;
+    }
+  });
+}
+
 const copyApi = document.querySelector('[data-copy-api]');
 copyApi?.addEventListener('click', async () => {
   try {

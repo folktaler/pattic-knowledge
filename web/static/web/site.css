@@ -156,6 +156,7 @@ th[aria-sort] > a {
 }
 
 .theme-switch { color: var(--muted-foreground); margin-inline-start: auto; }
+.site-share { display: none; }
 [data-theme-switch] svg { display: none; }
 :root:not([data-theme]) [data-theme-switch] .icon-auto,
 :root[data-theme=light] [data-theme-switch] .icon-light,
@@ -424,6 +425,13 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   }
 }
 
+.page-share {
+  padding-bottom: var(--space-6);
+
+  &:has(> [hidden]) { display: none; }
+  > button { width: 100%; }
+}
+
 .site-footer {
   border-top: 1px solid var(--border);
   padding-block: var(--space-10);
@@ -460,11 +468,21 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     padding: var(--space-3);
   }
 
-  /* Row 1: brand and menu; row 2: nav. */
+  /* Row 1: brand, share and menu; row 2: nav. */
   .theme-switch, .site-menu .user-name { display: none; }
+  .site-share { display: inline-flex; order: 1; margin-inline-start: auto; min-width: 44px; min-height: 44px; }
+  /* Tooltips insert a sibling after the share button. */
+  .site-share:not([hidden]) ~ .site-menu { margin-inline-start: 0; }
   .site-menu { order: 1; margin-inline: auto calc(-1 * var(--space-3)); }
   nav { order: 2; flex-basis: 100%; }
   .record-tools { margin-inline-start: 0; }
+
+  .hero-actions {
+    width: 100%;
+
+    .record-tools { display: contents; }
+    > .button, > button, .record-tools > .button, .record-tools > button { flex: 1 1 auto; }
+  }
 }
 
 @media (max-width: 768px) {
