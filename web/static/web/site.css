@@ -252,6 +252,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   min-width: 640px;
 }
 
+.institution-grant-label { display: none; }
+
 .filters {
   details { margin-top: var(--space-6); }
   summary .badge { margin-inline-start: auto; }
@@ -463,6 +465,35 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 @media (max-width: 768px) {
+  .institution-sort { width: 100%; justify-content: space-between; }
+
+  .institutions-list { min-width: 0; }
+
+  .institutions-table {
+    display: block;
+    min-width: 0;
+
+    colgroup, thead, td:last-child { display: none; }
+    tbody { display: grid; gap: var(--space-3); padding-block: var(--space-4); }
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-2) 0;
+      padding: var(--space-4);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-medium);
+
+      &:last-child { border-bottom: 1px solid var(--border); }
+    }
+    td { padding: 0; min-width: 0; }
+    td:first-child { flex-basis: 100%; font-weight: var(--font-medium); }
+    td:nth-child(2), td:nth-child(3) { color: var(--muted-foreground); }
+    td:nth-child(3)::before { content: "·"; margin-inline: var(--space-2); }
+    td:nth-child(4) { flex-basis: 100%; text-align: start; }
+    .institution-grant-label { display: inline; }
+  }
+
   .filter-toggle:not([hidden]) {
     display: inline-flex;
     margin-bottom: var(--space-5);

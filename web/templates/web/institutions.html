@@ -64,7 +64,7 @@
     <section class="col-9" aria-labelledby="results-count">
       <header class="hstack justify-between results-heading">
         <h2 id="results-count">{{ results.paginator.count|intcomma }} institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% if country %} in {{ country|country }} <a href="{% querystring country=None page=None %}" aria-label="Remove country filter">×</a>{% endif %}</h2>
-        <form method="get" class="hstack gap-2">
+        <form method="get" class="hstack gap-2 institution-sort">
           {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
             <input type="hidden" name="{{ key }}" value="{{ value }}">
           {% endfor %}{% endif %}{% endfor %}
@@ -80,7 +80,7 @@
       </header>
 
       {% if results %}
-        <div class="table">
+        <div class="table institutions-list">
           <table class="institutions-table">
             <colgroup>
               <col style="width: 46%">
@@ -103,7 +103,7 @@
                   <td>{% include 'web/includes/org-icon.html' with org=org %}<a href="{% url 'institution' org.slug %}">{{ org.name }}</a>{% if org.parent %}<br><small class="text-light">{{ org.parent.name }}</small>{% endif %}</td>
                   <td><a class="unstyled" href="{% querystring type=org.type page=None %}">{{ org.get_type_display }}</a></td>
                   <td>{% if org.country %}<a class="unstyled" href="{% querystring country=org.country page=None %}">{{ org.country|country }}</a>{% else %}International{% endif %}</td>
-                  <td class="num"><a href="{% url 'institution' org.slug %}?status=open&amp;status=upcoming">{{ org.active_count|intcomma }}</a></td>
+                  <td class="num"><a href="{% url 'institution' org.slug %}?status=open&amp;status=upcoming">{{ org.active_count|intcomma }}<span class="institution-grant-label"> grant{{ org.active_count|pluralize }}</span></a></td>
                   <td class="num text-light">{{ org.total|intcomma }}</td>
                 </tr>
               {% endfor %}
