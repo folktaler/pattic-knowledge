@@ -155,8 +155,6 @@ th[aria-sort] > a {
   svg { display: block; }
 }
 
-.theme-switch { color: var(--muted-foreground); margin-inline-start: auto; }
-.site-share { display: none; }
 [data-theme-switch] svg { display: none; }
 :root:not([data-theme]) [data-theme-switch] .icon-auto,
 :root[data-theme=light] [data-theme-switch] .icon-light,
@@ -170,12 +168,23 @@ th[aria-sort] > a {
   .theme-item svg { margin-inline-start: auto; }
 }
 
-/* Wide screens: the theme switch button stands alone; the menu is account-only. */
-@media (min-width: 901px) {
-  .site-menu[data-anon], .theme-item, .theme-item + hr { display: none; }
+.record-tools { margin-inline-start: auto; }
+
+[data-bookmark][aria-pressed=true] svg,
+[data-bookmarks-toggle] svg { fill: var(--primary); stroke: var(--primary); }
+
+.bookmarks {
+  margin-inline-start: auto;
+  > button { min-height: 44px; }
+  menu { width: min(360px, calc(100vw - 2rem)); }
+  .bookmark-list { max-height: 50vh; overflow-y: auto; }
+  .bookmark-list a { gap: var(--space-2); }
+  .bookmark-list .org-icon { flex: none; margin: 0; }
+  .bookmark-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hstack > button { flex: 1; width: auto; }
 }
 
-.record-tools { margin-inline-start: auto; }
+.bookmarks[hidden] ~ search { margin-inline-start: auto; }
 
 .autocomp {
   z-index: var(--z-dropdown);
@@ -468,12 +477,16 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     padding: var(--space-3);
   }
 
-  /* Row 1: brand, share and menu; row 2: nav. */
-  .theme-switch, .site-menu .user-name { display: none; }
-  .site-share { display: inline-flex; order: 1; margin-inline-start: auto; min-width: 44px; min-height: 44px; }
-  /* Tooltips insert a sibling after the share button. */
-  .site-share:not([hidden]) ~ .site-menu { margin-inline-start: 0; }
-  .site-menu { order: 1; margin-inline: auto calc(-1 * var(--space-3)); }
+  /* Row 1: brand, bookmarks and menu; row 2: nav. */
+  .site-menu .user-name { display: none; }
+  .bookmarks {
+    order: 1;
+
+    /* Oat aligns to the trigger, which can push this wider menu off-screen. */
+    menu { left: auto !important; right: var(--container-pad); }
+  }
+  .site-menu { order: 1; margin-inline: 0 calc(-1 * var(--space-3)); }
+  .bookmarks[hidden] ~ .site-menu { margin-inline-start: auto; }
   nav { order: 2; flex-basis: 100%; }
   .record-tools { margin-inline-start: 0; }
 

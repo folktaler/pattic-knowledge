@@ -1,4 +1,5 @@
 import { autocomp } from './vendor/autocomp.js';
+import './bookmarks.js';
 
 for (const shareButton of document.querySelectorAll('[data-share]')) {
   if (typeof navigator.share !== 'function') continue;

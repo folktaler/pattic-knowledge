@@ -21,9 +21,7 @@
     <div class="container hstack">
       <a class="brand unstyled" href="{% url 'home' %}">{% include "web/includes/logo.svg" %}</a>
 
-      <button type="button" class="theme-switch ghost small" data-theme-switch data-tooltip-placement="bottom" aria-label="Switch theme" title="Switch theme">
-        {% include 'web/includes/theme-icons.html' %}
-      </button>
+      {% include 'web/includes/bookmarks.html' %}
 
       <search>
         {% include 'web/includes/header-search.html' with input_id='site-search' %}
@@ -37,11 +35,7 @@
         </ul>
       </nav>
 
-      <button type="button" class="site-share ghost small" data-share hidden aria-label="Share this page" title="Share this page">
-        {% include 'web/includes/share-icon.html' %}
-      </button>
-
-      <ot-dropdown class="site-menu"{% if not request.user.is_authenticated %} data-anon{% endif %}>
+      <ot-dropdown class="site-menu">
         {% if request.user.is_authenticated %}{% load wagtailadmin_tags %}{% avatar_url request.user size=50 as user_avatar %}
         <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false">
           <figure data-variant="avatar" style="--sz: 1.75rem" aria-hidden="true"><img src="{{ user_avatar }}" alt=""></figure>

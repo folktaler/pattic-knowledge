@@ -1,0 +1,24 @@
+<ot-dropdown class="bookmarks" hidden>
+  <button type="button" popovertarget="bookmarks" class="ghost small" aria-haspopup="menu" aria-expanded="false" aria-controls="bookmarks" aria-label="Bookmarks" title="Bookmarks" data-tooltip-placement="bottom" data-bookmarks-toggle disabled>
+    {% include 'web/includes/bookmark-icon.html' %}<span data-bookmark-count aria-hidden="true">0</span>
+  </button>
+  <menu popover id="bookmarks" role="menu" aria-label="Bookmarks">
+    <div class="bookmark-list" data-bookmark-list role="group" aria-label="Saved pages"></div>
+    <hr>
+    <div class="hstack gap-2" role="group" aria-label="Bookmark actions">
+      <button type="button" class="outline small" role="menuitem" tabindex="-1" aria-label="Export bookmarks as a text file" data-bookmark-export disabled>Export (TXT)</button>
+      <button type="button" class="outline small" role="menuitem" tabindex="-1" aria-label="Clear all bookmarks" data-bookmark-clear disabled>Clear</button>
+    </div>
+  </menu>
+</ot-dropdown>
+<span class="visually-hidden" role="status" data-bookmark-status></span>
+<template id="bookmark-clear-confirm">
+  <div role="alertdialog" aria-label="Are you sure?" aria-describedby="bookmark-clear-description">
+    <p class="mb-2"><strong>Are you sure?</strong></p>
+    <p id="bookmark-clear-description">This will clear all your bookmarks.</p>
+    <div class="hstack gap-2">
+      <button type="button" class="outline small" data-bookmark-cancel>Cancel</button>
+      <button type="button" class="small" data-variant="danger" data-bookmark-confirm>Clear all bookmarks</button>
+    </div>
+  </div>
+</template>
