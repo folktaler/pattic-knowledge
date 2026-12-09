@@ -16,6 +16,7 @@ from catalog.currency import current_rates, input_rate, with_inr_amount
 from catalog.models import Category, ExchangeRates, Organization, PipelineSettings, Scheme
 
 from . import feeds, search, seo
+from .cache import anonymous_page_cache
 
 PER_PAGE = 30
 
@@ -280,6 +281,7 @@ def grants(request):
     return scheme_list(request)
 
 
+@anonymous_page_cache(600)
 def home(request):
     live = Scheme.objects.filter(live=True, organization__live=True)
     now = timezone.now()
