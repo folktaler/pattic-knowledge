@@ -421,19 +421,16 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   &[data-kind=opens] { background: var(--success); }
 }
 
-/* Narrow screens: an agenda of days that have something on. */
-@media (max-width: 768px) {
-  .calendar {
-    grid-template-columns: 1fr;
+.calendar.agenda {
+  grid-template-columns: 1fr;
 
-    .weekday, .day:not(:has(li)), .day.outside { display: none; }
-    .day { min-height: 0; padding: var(--space-3); font-size: var(--text-7); }
-    .long { display: inline; }
-    time { display: inline-block; height: auto; padding: var(--space-1) var(--space-2); font-weight: var(--font-semibold); }
-    a { flex-wrap: wrap; padding-block: var(--space-1); }
-    a span { flex: 1; white-space: normal; }
-    a small { display: block; flex-basis: 100%; padding-inline-start: calc(.5rem + var(--space-1)); }
-  }
+  .weekday, .day:not(:has(li)), .day.outside { display: none; }
+  .day { min-height: 0; padding: var(--space-3); font-size: var(--text-7); }
+  .long { display: inline; }
+  time { display: inline-block; height: auto; padding: var(--space-1) var(--space-2); font-weight: var(--font-semibold); }
+  a { flex-wrap: wrap; padding-block: var(--space-1); }
+  a span { flex: 1; white-space: normal; }
+  a small { display: block; flex-basis: 100%; padding-inline-start: calc(.5rem + var(--space-1)); }
 }
 
 .page-share {

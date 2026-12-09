@@ -1,6 +1,17 @@
 import { autocomp } from './vendor/autocomp.js';
 import './bookmarks.js';
 
+document.addEventListener('DOMContentLoaded', () => {
+  const tabs = document.querySelector('#calendar-views');
+  if (!tabs) return;
+  let view = matchMedia('(max-width: 768px)').matches ? 'agenda' : 'month';
+  try { view = localStorage.getItem('calendar-view') || view; } catch (e) {}
+  tabs.activeIndex = view === 'agenda' ? 1 : 0;
+  tabs.addEventListener('ot-tab-change', (event) => {
+    try { localStorage.setItem('calendar-view', event.detail.index === 1 ? 'agenda' : 'month'); } catch (e) {}
+  });
+});
+
 for (const shareButton of document.querySelectorAll('[data-share]')) {
   if (typeof navigator.share !== 'function') continue;
   shareButton.hidden = false;

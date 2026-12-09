@@ -1,0 +1,18 @@
+{% load web %}<div class="calendar{% if agenda %} agenda{% endif %}">
+  {% for day, _ in weeks.0 %}<strong class="weekday" aria-hidden="true">{{ day|date:"D" }}</strong>{% endfor %}
+  {% for week in weeks %}{% for day, events in week %}
+  <section class="day{% if day.month != month.month %} outside{% elif day < today %} past{% endif %}"{% if day == today %} aria-current="date"{% endif %}>
+    <time datetime="{{ day|date:'Y-m-d' }}"><span class="long">{{ day|date:"l, " }}</span>{{ day|date:"j" }}<span class="long">{{ day|date:" F" }}</span></time>
+    {% if events %}
+    <ul class="unstyled">
+      {% for kind, scheme in events %}
+      <li><a class="unstyled" href="{{ scheme.get_absolute_url }}" title="{{ kind|capfirst }}: {{ scheme.name }} ({{ scheme.organization.name }})">
+        <i class="dot" data-kind="{{ kind }}"></i><span>{{ scheme.name }}</span>
+        <small class="text-light">{{ scheme.organization.name|short_name }}</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endfor %}{% endfor %}
+</div>
