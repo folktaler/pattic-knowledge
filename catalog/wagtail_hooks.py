@@ -336,6 +336,23 @@ class PipelineViewSetGroup(SnippetViewSetGroup):
 register_snippet(PipelineViewSetGroup)
 
 
+class SuggestionActionsColumn(Column):
+    cell_template_name = 'catalog/suggestion_actions_cell.html'
+
+    def get_cell_context_data(self, instance, parent_context):
+        context = super().get_cell_context_data(instance, parent_context)
+        request = context['request']
+        context['can_clear'] = request.user.has_perm('catalog.delete_suggestion')
+        context['csrf_token'] = get_token(request)
+        return context
+
+
+@hooks.register('register_admin_urls')
+def suggestion_urls():
+    from .suggestion_views import clear
+    return [path('suggestions/<int:pk>/clear/', clear, name='catalog_suggestion_clear')]
+
+
 class SuggestionViewSet(SnippetViewSet):
     model = Suggestion
     icon = 'mail'
@@ -344,9 +361,10 @@ class SuggestionViewSet(SnippetViewSet):
     menu_order = 120
     inspect_view_enabled = True
     list_per_page = 50
-    list_display = ['__str__', FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('organization'),
-                    FilterColumn('url'), FilterColumn('status', badge=True),
-                    FilterColumn('created_at', parameter='created_at__date', sort_key='created_at')]
+    list_display = [Column('message', label='Suggestion'), FilterColumn('kind'), FilterColumn('scheme'), FilterColumn('organization'),
+                    FilterColumn('url'),
+                    FilterColumn('created_at', parameter='created_at__date', sort_key='created_at'),
+                    SuggestionActionsColumn('actions', label='Actions', accessor=lambda suggestion: '')]
     list_filter = {'kind': ['exact'], 'scheme': ['exact'], 'organization': ['exact'], 'url': ['exact'],
                    'status': ['exact'], 'created_at': ['date']}
     list_select_related = ['scheme', 'organization']

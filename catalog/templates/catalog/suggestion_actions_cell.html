@@ -1,0 +1,7 @@
+<td>
+  {% if can_clear %}
+    <form method="post" action="{% url 'catalog_suggestion_clear' instance.pk %}">{% csrf_token %}
+      <button type="submit" class="button button-small button-secondary">Clear</button>
+    </form>
+  {% endif %}
+</td>
