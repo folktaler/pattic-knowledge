@@ -26,13 +26,7 @@
       </button>
 
       <search>
-        <form action="{% url 'grants' %}" method="get">
-          <fieldset class="group">
-            <label for="site-search" class="visually-hidden">Search grants</label>
-            <input id="site-search" type="search" name="q" data-suggest="{% url 'suggest' %}" value="{{ query|default:'' }}" placeholder="Search grants, institutions…">
-            <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
-          </fieldset>
-        </form>
+        {% include 'web/includes/header-search.html' with input_id='site-search' %}
       </search>
 
       <nav aria-label="Main">
@@ -55,6 +49,9 @@
         </button>
         {% endif %}
         <menu popover id="site-menu" role="menu">
+          <search>
+            {% include 'web/includes/header-search.html' with input_id='menu-search' %}
+          </search>
           <button type="button" role="menuitem" class="theme-item ghost" data-theme-switch>Theme {% include 'web/includes/theme-icons.html' %}</button>
           {% if request.user.is_authenticated %}
           <hr>

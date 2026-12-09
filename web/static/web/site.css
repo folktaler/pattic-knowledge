@@ -162,6 +162,7 @@ th[aria-sort] > a {
 :root[data-theme=dark] [data-theme-switch] .icon-dark { display: block; }
 
 .site-menu {
+  search { display: none; }
   > button { max-width: 14rem; }
   .user-name { overflow: hidden; text-overflow: ellipsis; }
   figure { flex: none; }
@@ -450,14 +451,16 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
       padding-block: var(--space-3);
     }
 
-    search {
-      order: 3;
-      flex-basis: 100%;
-      max-width: none;
-    }
+    > .hstack > search { display: none; }
   }
 
-  /* Row 1: brand and menu; row 2: nav; row 3: search. */
+  .site-menu search {
+    display: block;
+    width: min(340px, calc(100vw - 2rem));
+    padding: var(--space-3);
+  }
+
+  /* Row 1: brand and menu; row 2: nav. */
   .theme-switch, .site-menu .user-name { display: none; }
   .site-menu { order: 1; margin-inline: auto calc(-1 * var(--space-3)); }
   nav { order: 2; flex-basis: 100%; }
