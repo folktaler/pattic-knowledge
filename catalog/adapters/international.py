@@ -242,6 +242,7 @@ SOURCES = {
     'bes': Source('British Ecological Society', 'https://www.britishecologicalsociety.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='society', country='GB', programmes=(
         Programme('BES Small Research Grants', '/content/small-research-grants/'),
         Programme('BES Long-term Research Grants', '/content/long-term-research-grants/'),
+        Programme('BES Pedagogical Research and Development Grants', '/content/pedagogical-research-and-development-grants/'),
     ), content='main'),
     'parkinsons': Source('Parkinson’s Foundation', 'https://www.parkinson.org', fields=(M, 'biological-sciences'), kind='private_foundation', country='US', programmes=(
         Programme('Parkinson’s Foundation Impact Awards', '/advancing-research/for-researchers/awards-independent-investigators', ('/advancing-research/for-researchers/faq',), key='impact'),
@@ -1028,6 +1029,40 @@ SOURCES = {
         Programme('SOSF Small Grants', '/grants/funding-applications/small-grants/', ('/grants/funding-guidelines/',)),
         Programme('SOSF Keystone Grants', '/grants/funding-applications/keystone-grants/', ('/grants/funding-guidelines/',)),
     ), content='.the-content'),
+    'hawkwatch': Source('HawkWatch International', 'https://hawkwatch.org', fields=('biological-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('Global Raptor Research and Conservation Grant', '/investing-in-others/grrcg/'),
+    ), content='main'),
+    'fsbi': Source('Fisheries Society of the British Isles (FSBI)', 'https://fsbi.org.uk', fields=('biological-sciences', 'agriculture-forestry-and-fisheries'), kind='academy', country='GB', programmes=(
+        Programme('FSBI Small Research Grants', '/small-research-grants/'),
+    ), content='#tve_editor', attachment_exclude=r'report|Summary'),
+    'bearbiology': Source('International Association for Bear Research and Management (IBA)', 'https://www.bearbiology.org', fields=('biological-sciences',), kind='academy', country='US', programmes=(
+        Programme('IBA Research and Conservation Grants', '/grants/research-and-conservation-grants/'),
+    ), content='[data-elementor-type="wp-page"]'),
+    'asp': Source('American Society of Primatologists (ASP)', 'https://asp.org', fields=('biological-sciences',), kind='academy', country='US', programmes=(
+        Programme('ASP Small Research Grant', '/grants-and-awards/research-grants/'),
+        Programme('ASP Conservation Small Grant', '/grants-and-awards/conservation-grants/'),
+        Programme('ASP Melinda Novak Primate Welfare Grant', '/grants-and-awards/novak-primate-welfare-grant/'),
+    ), content='main', attachment_exclude=r'bulletin'),
+    'neaq': Source('New England Aquarium', 'https://www.neaq.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('Marine Conservation Action Fund (MCAF)', '/conservation-and-research/marine-conservation-action-fund/'),
+    ), content='main'),
+    'peregrinefund': Source('The Peregrine Fund', 'https://peregrinefund.org', fields=('biological-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('William A. Burnham Memorial Fund', '/burnham-fund'),
+    ), content='#content'),
+    'waterbirds': Source('The Waterbird Society', 'https://waterbirds.org', fields=('biological-sciences',), kind='academy', country='US', programmes=(
+        Programme('Waterbird Society Research Award', '/research-grants/waterbird-society-research-grant-winners/'),
+        Programme('Nisbet Research Award', '/research-grants/nisbet-research-award/'),
+        Programme('Kushlan Research Award', '/research-grants/kushlan-research-award/'),
+    ), content='.post-content'),
+    'panthera': Source('Panthera', 'https://panthera.org', fields=('biological-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('Small Cat Action Fund', '/small-cat-action-fund'),
+    ), content='.node__content'),
+    'ramsar': Source('Convention on Wetlands (Ramsar) Secretariat', 'https://www.ramsar.org', fields=('earth-and-related-environmental-sciences', 'biological-sciences'), kind='intergovernmental', country='CH', programmes=(
+        Programme('Action for Wetlands Fund', '/our-work/resource-mobilization-grants/grant-programmes/action-wetlands-fund'),
+    ), content='main'),
+    'ief': Source('International Elephant Foundation (IEF)', 'https://elephantconservation.org', fields=('biological-sciences',), kind='private_foundation', country='US', programmes=(
+        Programme('IEF Elephant Conservation and Research Funding Support', '/initiatives/grant-programs/'),
+    ), content='.post-content'),
     'ptes': Source("People's Trust for Endangered Species (PTES)", 'https://ptes.org', fields=('biological-sciences',), kind='private_foundation', country='GB', programmes=(
         Programme('PTES Worldwide Conservation Insight Grants', '/grants/apply-grant/worldwide-grant-criteria/'),
     ), content='.main-page-content', attachment_exclude=r'REPORT|Feedback'),

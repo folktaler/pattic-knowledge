@@ -487,7 +487,26 @@ SOURCES = {
     'habitatstrust': Source('The Habitats Trust', 'https://www.thehabitatstrust.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='private_foundation', programmes=(
         Programme('The Habitats Trust Research Grant', '/grants/research-grant'),
         Programme('The Habitats Trust Seed Grant', '/grants/seed-grant'),
+        Programme('The Habitats Trust Action Grant', '/grants/action-grant'),
     ), content='main'),
+    'rrcf': Source('Raptor Research and Conservation Foundation (RRCF)', 'https://raptors.org.in', fields=('biological-sciences',), kind='private_foundation', programmes=(
+        Programme('RRCF Raptor Research Grants', '/grants.html'),
+    ), content='.innerContent'),
+    'ecosattva': Source('EcoSattva', 'https://www.ecosattva.in', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='private_foundation', programmes=(
+        Programme('Prakriti Research Fellowship', '/fellowship'),
+    ), content='body'),
+    'coexistence': Source('Coexistence Consortium', 'https://www.coexistenceconsortium.com', fields=('biological-sciences', S), kind='private_foundation', programmes=(
+        Programme('Coexistence Fellowship Programme', '/fellowship', ('/copy-of-faqs',)),
+    ), content='main'),
+    'wwfindia': Source('WWF-India', 'https://www.wwfindia.org', fields=('biological-sciences', 'earth-and-related-environmental-sciences'), kind='private_foundation', programmes=(
+        Programme('WWF-India Small Grants (Conservation Catalyst Programme)', '/engage_with_us/get_involved/small_grants/'),
+    ), content='#content'),
+    'wti': Source('Wildlife Trust of India (WTI)', 'https://www.wti.org.in', fields=('biological-sciences',), kind='private_foundation', programmes=(
+        Programme('WTI Rapid Action Projects', '/projects/rapid-action-projects/'),
+    ), content='.greennature-portfolio-content', attachment_exclude=r'^(?!.*RAP_)'),  # Only RAP forms, not linked papers.
+    'bsf': Source('Bengaluru Sustainability Forum (BSF)', 'https://www.bengalurusustainabilityforum.org', fields=('earth-and-related-environmental-sciences', 'biological-sciences', S), kind='private_foundation', programmes=(
+        Programme('BSF Small Grants Programme', '/small-project-grants-programme/'),
+    ), content='.entry-content'),
     'iiasshimla': Source('Indian Institute of Advanced Study, Shimla', 'https://iias.ac.in', fields=(H, S), kind='research_institute', programmes=(
         Programme('IIAS Shimla Research Fellowship', '/award-of-fellowship/', ('/how-to-apply/', '/general-terms-and-conditions-of-fellowship/')),
     ), content='.entry-content'),

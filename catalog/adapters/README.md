@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 80 Indian sources in addition to ANRF; `international.py` registers 325
+`indian.py` registers 86 Indian sources in addition to ANRF; `international.py` registers 335
 foreign and multinational institutions open to researchers in India. Settings → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
@@ -39,6 +39,26 @@ Programme pages can include old rounds; dates come from quoted source evidence.
 The existing schema treats a missing deadline as rolling, so review undated
 programme extractions before enabling unattended publication. A reused programme
 URL updates the same scheme; distinct announcement URLs retain separate rounds.
+
+## Conservation small-grants review, 12 December 2026
+
+Checked the Climate Narrative Hub "Conservation Fellowship: Existing Small Grants" list (73 rows)
+against official pages. Added 16 opt-in sources, The Habitats Trust Action Grant and BES Pedagogical Research grants; all
+programme pages and linked documents fetched and parsed locally. Logos are in `logos/sources.json`;
+white single-colour marks (ASP, IBA, EcoSattva, Panthera, WTI) were recoloured for light backgrounds.
+
+| Sources | Notes |
+| --- | --- |
+| `rrcf`, `ecosattva`, `coexistence`, `wwfindia`, `wti`, `bsf` | Indian. EcoSattva (formerly CARPE) runs the Prakriti Research Fellowship; Coexistence is Indian nationals only; BSF is Bengaluru projects with a registered collaborator; WWF-India prefers organisations; WTI RAP is rolling conservation action. |
+| `hawkwatch`, `fsbi`, `bearbiology`, `asp`, `neaq`, `peregrinefund`, `waterbirds`, `panthera`, `ramsar`, `ief` | International. FSBI, IBA, ASP and BES are members-only (ASP membership is free for habitat-country applicants); NEAQ requires low/middle-income-country nationals. Ramsar and IEF pass Cloudflare challenges through the shared Chromium fallback. |
+
+Omitted: already covered (Explorers Club, Rufford, CLP, SMM, OBC, SOSF, MBZ, National Geographic,
+Inlaks, WCT); outreach, storytelling or education only (RES Student Outreach and EDI, BES Outreach,
+FSBI Outreach, On the Edge, BOW mini-grants); NGO/community-only or incubators (GEF SGP, CWS,
+Wipro, Green Hub, Disney, Fauna & Flora RRF, DierenPark Amersfoort, Balipara, GLF Restoration
+Stewards); no current official page (ERA Innovation Grant, VNC, Duleep Matthai, Primate Action
+Fund); emergency relief (ASP Emergency Response); retired members only (FSBI Wyn Wheeler);
+India not an eligible country (Ramsar Nagao Wetland Fund).
 
 ## Directory review additions, 4 December 2026
 
