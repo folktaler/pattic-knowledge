@@ -18,7 +18,7 @@ GITEA = 'https://git.samagata.org'
 REPOSITORY = 'mosaic/india-grants'
 IMAGE = 'git.samagata.org/' + REPOSITORY
 TASKS = {
-    'indiagrants': {'migrate', 'web', 'exchange-rates'},
+    'indiagrants': {'migrate', 'web', 'cron'},
     'indiagrants-scrape': {'scrape'},
     'indiagrants-schedule-full': {'dispatch'},
     'indiagrants-schedule-partial': {'dispatch'},

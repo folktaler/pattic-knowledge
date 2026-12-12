@@ -18,7 +18,7 @@ COPY manage.py ./
 COPY grants/ grants/
 COPY catalog/ catalog/
 COPY web/ web/
-COPY docker/init.sh docker/serve.sh docker/
+COPY docker/init.sh docker/serve.sh docker/cron.sh docker/
 # Build-only placeholders; no database or production credentials are needed.
 RUN DJANGO_SECRET_KEY=build-only SECRETS_KEY=build-only POSTGRES_PASSWORD=build-only \
     python manage.py collectstatic --noinput \

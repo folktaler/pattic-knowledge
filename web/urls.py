@@ -1,8 +1,9 @@
 from django.urls import path
 
-from . import api, corrections, mcp, search, views
+from . import api, corrections, exports, mcp, search, views
 
 urlpatterns = [
+    path('data.zip', exports.download, name='data-export'),
     path('api/', api.index, name='api-index'),
     path('api/grants/', api.grants, name='api-grants'),
     path('api/grants/<slug:slug>/', api.grant, name='api-grant'),
