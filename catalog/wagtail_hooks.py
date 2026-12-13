@@ -19,11 +19,13 @@ from wagtail.admin.menu import Menu, MenuItem, SubmenuMenuItem
 from wagtail.admin.search import admin_search_areas
 from wagtail.admin.ui.tables import Column
 from wagtail.admin.widgets import AdminDateInput
+from wagtail.snippets.bulk_actions.snippet_bulk_action import SnippetBulkAction
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import EditView, IndexView, SnippetViewSet, SnippetViewSetGroup
 
 from . import choices as c
 from .models import Category, Extraction, FetchedDocument, Job, Organization, Scheme, SourceResource, Suggestion
+from .review import bulk_review
 
 
 class FilterColumn(Column):
@@ -159,6 +161,65 @@ class SchemeViewSet(SnippetViewSet):
 
 
 register_snippet(SchemeViewSet)
+
+
+class SchemeReviewBulkAction(SnippetBulkAction):
+    """Clear the review queue in bulk. Ineligible schemes are listed with a reason and skipped."""
+    models = [Scheme]
+    template_name = 'catalog/bulk_review.html'
+
+    def check_perm(self, obj):
+        return self.permission_policy.user_has_permission_for_instance(self.request.user, 'publish', obj)
+
+    def object_context(self, obj):
+        context = super().object_context(obj)
+        try:
+            context['plan'] = bulk_review(obj, self.action_type, self.request.user)
+        except ValueError as e:
+            context['skip'] = str(e)
+        return context
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return {**context, 'action_label': self.display_name, 'intro': self.intro,
+                'actionable': any('plan' in item for item in context['items'])}
+
+    @classmethod
+    def execute_action(cls, objects, self=None, **kwargs):
+        done, skipped = 0, []
+        for obj in objects:
+            try:
+                bulk_review(obj, cls.action_type, self.request.user, commit=True)
+                done += 1
+            except ValueError as e:
+                skipped.append(f'{obj} ({e})')
+        if skipped:
+            messages.warning(self.request, f'Skipped {len(skipped)}: ' + '; '.join(skipped))
+        return done, 0
+
+    def get_success_message(self, num_parent_objects, num_child_objects):
+        if num_parent_objects:
+            return f'{num_parent_objects} scheme{"s" if num_parent_objects != 1 else ""} {self.past_tense}.'
+
+
+@hooks.register('register_bulk_action')
+class ApproveSchemesBulkAction(SchemeReviewBulkAction):
+    display_name = 'Approve'
+    action_type = 'approve'
+    aria_label = 'Approve and publish selected schemes'
+    action_priority = 10
+    past_tense = 'approved and published'
+    intro = 'Publish the latest draft of each scheme, taking the new source values for protected fields that changed.'
+
+
+@hooks.register('register_bulk_action')
+class DismissSchemesBulkAction(SchemeReviewBulkAction):
+    display_name = 'Dismiss'
+    action_type = 'dismiss'
+    aria_label = 'Dismiss source changes on selected schemes'
+    action_priority = 20
+    past_tense = 'dismissed'
+    intro = 'Keep the current values of protected fields and clear the source-change flag.'
 
 
 class SchemeMenuItem(MenuItem):

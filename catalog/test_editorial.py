@@ -14,7 +14,7 @@ from .editorial import FUNDING
 from .models import Category, Extraction, FetchedDocument, Organization, PipelineSettings, Scheme
 
 
-class EditorialOwnershipTests(TestCase):
+class EditorialFixture(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(**ANRF.organization)
         self.call = Call(name='Research grant', slug='anrf-test-2026', documents=['https://example.org/call'],
@@ -40,6 +40,8 @@ class EditorialOwnershipTests(TestCase):
         self.scheme.refresh_from_db()
         return revision
 
+
+class EditorialOwnershipTests(EditorialFixture):
     def test_published_text_and_numeric_corrections_survive_changed_extractions(self):
         self.assertEqual(self.scheme.protected_fields, [])
         self.edit(description='Editorial rewrite', age_max=40, amount_max=2000)
@@ -196,3 +198,92 @@ class EditorialOwnershipTests(TestCase):
         self.assertTrue({'description', 'excerpt'} <= set(restored.protected_fields))
         self.apply({**self.fields, 'description': 'New generated description'})
         self.assertEqual(Scheme.objects.get().description, 'Existing correction')
+
+
+class BulkReviewTests(EditorialFixture):
+    """Approve and Dismiss bulk actions on the scheme listing."""
+
+    def flag(self, **fields):
+        """Protect the description and funding, then change the source so the scheme needs review."""
+        self.edit(description='Editorial rewrite', amount_max=2000)
+        changed = FetchedDocument.objects.create(url=self.doc.url, sha256='two', text='New rules')
+        self.apply({**self.fields, 'description': 'Source proposal', 'amount_max': 500, 'currency': 'USD', **fields},
+                   docs=[changed])
+        self.scheme.refresh_from_db()
+        self.assertTrue(self.scheme.source_review_required)
+
+    def bulk(self, action, *schemes):
+        from urllib.parse import urlencode
+        self.client.force_login(self.user)
+        url = reverse('wagtail_bulk_action', args=('catalog', 'scheme', action))
+        url += '?' + urlencode([('id', s.pk) for s in schemes] + [('next', '/admin/')])
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        response = self.client.post(url, follow=True)
+        self.scheme.refresh_from_db()
+        return page, response
+
+    def test_approve_takes_source_values_and_publishes(self):
+        self.flag()
+        page, _ = self.bulk('approve', self.scheme)
+        self.assertContains(page, 'taking source Description')
+        self.assertEqual(self.scheme.description, 'Source proposal')
+        self.assertEqual((self.scheme.amount_max, self.scheme.currency), (500, 'USD'))
+        self.assertFalse(self.scheme.source_review_required)
+        self.assertFalse(self.scheme.has_unpublished_changes)
+        self.assertIn('description', self.scheme.protected_fields)
+        self.assertEqual(self.scheme.live_revision.user, self.user)
+
+    def test_approve_publishes_editorial_draft(self):
+        self.scheme.excerpt = 'Draft excerpt'
+        self.scheme.save_revision(user=self.user)
+        self.bulk('approve', self.scheme)
+        self.assertEqual(self.scheme.excerpt, 'Draft excerpt')
+        self.assertFalse(self.scheme.has_unpublished_changes)
+
+    def test_dismiss_keeps_current_values(self):
+        self.flag()
+        page, _ = self.bulk('dismiss', self.scheme)
+        self.assertContains(page, 'keep current Description')
+        self.assertEqual(self.scheme.description, 'Editorial rewrite')
+        self.assertEqual((self.scheme.amount_max, self.scheme.currency), (2000, 'INR'))
+        self.assertFalse(self.scheme.source_review_required)
+        self.assertIn('description', self.scheme.protected_fields)
+
+    def test_ineligible_schemes_are_skipped(self):
+        from .review import bulk_review
+        # Nothing pending.
+        page, response = self.bulk('approve', self.scheme)
+        self.assertContains(page, 'nothing to approve')
+        self.assertContains(response, 'Skipped 1')
+        # Dismiss never publishes an unreviewed draft.
+        self.flag()
+        self.scheme.excerpt = 'Draft excerpt'
+        self.scheme.save_revision(user=self.user)
+        self.bulk('dismiss', self.scheme)
+        self.assertTrue(self.scheme.source_review_required)
+        self.assertNotEqual(self.scheme.excerpt, 'Draft excerpt')
+        # Held evidence always goes through the editor.
+        Extraction.objects.create(scheme=self.scheme, status='needs_source', output={}, evidence={})
+        with self.assertRaisesRegex(ValueError, 'held source evidence'):
+            bulk_review(self.scheme, 'approve', self.user)
+
+    def test_invalid_source_values_are_skipped(self):
+        self.flag(age_max=None)
+        self.edit(age_min=30)
+        self.apply({**self.fields, 'description': 'Source proposal', 'age_min': 50, 'age_max': 40},
+                   docs=[FetchedDocument.objects.create(url=self.doc.url, sha256='three', text='Newer rules')])
+        self.scheme.refresh_from_db()
+        _, response = self.bulk('approve', self.scheme)
+        self.assertContains(response, 'Maximum age is below the minimum')
+        self.assertTrue(self.scheme.source_review_required)
+        self.assertEqual(self.scheme.description, 'Editorial rewrite')
+
+    def test_bulk_publish_requires_publish_permission(self):
+        from django.contrib.auth.models import Permission
+        self.flag()
+        editor = get_user_model().objects.create_user('viewer', password='unused')
+        editor.user_permissions.add(*Permission.objects.filter(codename__in=['access_admin', 'view_scheme', 'change_scheme']))
+        self.user = editor
+        self.bulk('approve', self.scheme)
+        self.assertTrue(self.scheme.source_review_required)

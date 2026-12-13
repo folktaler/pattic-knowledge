@@ -57,3 +57,53 @@ def attach_held(extraction, organization):
         extraction.scheme = scheme
         extraction.save(update_fields=['scheme'])
     return scheme
+
+
+def bulk_review(scheme, action, user, commit=False):
+    """Plan, or with `commit` apply, a bulk "approve" or "dismiss" for one scheme.
+
+    Approve publishes the latest draft, taking the source's values for protected fields
+    it disagrees with. Dismiss keeps the current values and clears the source-change flag.
+    Returns a summary of what happens; raises ValueError with the reason to skip.
+    """
+    from .editorial import FUNDING
+    from .pipeline import to_model
+    if commit:
+        scheme = type(scheme).objects.select_for_update().get(pk=scheme.pk)
+    # Rejected evidence needs per-field correction and full form validation in the editor.
+    if scheme.pending_evidence.exists():
+        raise ValueError('held source evidence; correct the rejected fields in the editor')
+    if scheme.locked and scheme.locked_by_id != user.pk:
+        raise ValueError('locked by another editor')
+    if action == 'dismiss':
+        if not scheme.source_review_required:
+            raise ValueError('no source changes to dismiss')
+        if scheme.has_unpublished_changes:
+            raise ValueError('has an unpublished draft; approve or edit it')
+        draft, (_, differences) = scheme, scheme.source_differences()
+        summary = f'keep current {", ".join(d[1] for d in differences)}' if differences else 'clear the flag'
+    else:
+        if not scheme.has_unpublished_changes and not scheme.source_review_required:
+            raise ValueError('nothing to approve')
+        draft = scheme.get_latest_revision_as_object()
+        source, differences = draft.source_differences() if scheme.source_review_required else (None, [])
+        accepted = {name for name, *_ in differences}
+        if accepted & FUNDING:
+            accepted |= FUNDING & source.output.keys()  # Never pair an old amount with a new currency.
+        for name in accepted:
+            value = to_model(name, source.output[name])
+            if name == 'categories':
+                draft.categories.set(value)
+            else:
+                setattr(draft, name, value)
+        summary = 'publish the draft' if scheme.has_unpublished_changes else 'publish'
+        if differences:
+            summary += f', taking source {", ".join(d[1] for d in differences)}'
+    draft.source_review_required = False
+    try:
+        draft.full_clean()
+    except ValidationError as e:
+        raise ValueError('invalid: ' + '; '.join(f'{k}: {" ".join(v)}' for k, v in e.message_dict.items())) from e
+    if commit:
+        draft.save_revision(user=user).publish(user=user)
+    return summary
