@@ -317,12 +317,21 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 
 .grant-list > li {
   margin: 0;
-  padding-block: var(--space-5);
+  padding-block: var(--space-6);
   border-bottom: 1px solid var(--border);
 
   &:last-child { border-bottom: 0; }
   > .row { column-gap: var(--space-8); }
   h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
+
+  .meta > :not(:first-child, .badge) {
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-full);
+    font-size: var(--text-8);
+
+    &:hover { border-color: var(--muted-foreground); }
+  }
 }
 
 .index-list li {
@@ -533,6 +542,23 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     td:nth-child(3)::before { content: "·"; margin-inline: var(--space-2); }
     td:nth-child(4) { flex-basis: 100%; text-align: start; }
     .institution-grant-label { display: inline; }
+  }
+
+  .grant-list { display: grid; gap: var(--space-4); padding-block: var(--space-4); }
+  .grant-list > li, .grant-list > li:last-child {
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-medium);
+
+    .meta > :first-child { flex-basis: 100%; }
+
+    .col-3 {
+      margin-inline: calc(-1 * var(--space-4));
+      padding: var(--space-3) var(--space-4) 0;
+      border-top: 1px solid var(--border);
+
+      > :first-child { flex-direction: row; justify-content: space-between; align-items: center; }
+    }
   }
 
   .filter-toggle:not([hidden]) {

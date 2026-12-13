@@ -4,8 +4,8 @@
       <h3 class="title{% if compact %} clamp{% endif %}"><a class="unstyled" href="{{ scheme.get_absolute_url }}">{{ scheme.name }}</a></h3>
       <div class="meta hstack gap-2 mb-2">
         <span>{% include 'web/includes/org-icon.html' with org=scheme.organization %}<a href="{% url 'institution' scheme.organization.slug %}" title="{{ scheme.organization.name }}">{{ scheme.organization.name|short_name }}</a></span>
-        <span><span aria-hidden="true">· </span>{{ scheme.get_grant_type_display }}</span>
-        {% with who=scheme.career_stages|stages %}{% if who %}<span><span aria-hidden="true">· </span>{{ who }}</span>{% endif %}{% endwith %}
+        <a class="unstyled" href="{% if compact %}{% url 'grants' %}{% endif %}{% querystring type=scheme.grant_type page=None %}">{{ scheme.get_grant_type_display }}</a>
+        {% with who=scheme.career_stages|stages %}{% if who %}<a class="unstyled" href="{% if compact %}{% url 'grants' %}{% endif %}{% querystring stage=scheme.career_stages page=None %}">{{ who }}</a>{% endif %}{% endwith %}
         {% for label in scheme.restricted_to|label_list:"RestrictedTo" %}<span class="badge" data-variant="secondary">{{ label }}</span>{% endfor %}
       </div>
       {% if scheme.excerpt and not compact %}<p class="text-light clamp"><small>{{ scheme.excerpt }}</small></p>{% endif %}
