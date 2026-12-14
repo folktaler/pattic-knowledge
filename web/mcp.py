@@ -37,8 +37,10 @@ GRANT_FILTERS = {
         'india': 'applicant and/or work; both must match when both are selected.'}.items()},
     'min': string('Minimum upper award amount in the selected currency; matches equivalent awards in any currency with a known rate.'),
     'max': string('Maximum upper award amount in the selected currency; matches equivalent awards in any currency with a known rate.'),
-    'currency': string('Currency of min/max, default INR. For example USD or EUR.'),
-    'sort': string('Result order. Relevance requires q.', enum=['deadline', 'amount', 'recent', 'name', 'relevance']),
+    'currency': string('ISO currency code of min/max, default INR. For example USD or EUR; must have a known exchange rate.'),
+    'sort': string('Result order. Default relevance with q, otherwise deadline (soonest first; latest first when status is only closed). '
+                   'amount is highest INR-equivalent upper amount first; recent is newest first; relevance requires q.',
+                   enum=['deadline', 'amount', 'recent', 'name', 'relevance']),
     **PAGING,
 }
 
@@ -56,7 +58,7 @@ TOOLS = dict([
          api.grant, '/api/grants/{slug}/', {'slug': SLUG}, ['slug']),
     tool('search_institutions', 'Find published funding institutions by name, country or type.',
          api.institutions, '/api/institutions/', {'q': string('Institution name or acronym.'),
-         'country': string('Two-letter country code.'), 'type': multiple('Institution types from get_filters.'), **PAGING}),
+         'country': string('Two-letter country code, for example IN.'), 'type': multiple('Institution types from get_filters.'), **PAGING}),
     tool('get_institution', 'Institution details, parent, children and link to its grants.',
          api.institution, '/api/institutions/{slug}/', {'slug': SLUG}, ['slug']),
     tool('get_filters', 'Discover supported filter values and the field hierarchy before searching.',

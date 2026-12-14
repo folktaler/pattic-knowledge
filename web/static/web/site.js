@@ -47,10 +47,11 @@ for (const shareButton of document.querySelectorAll('[data-share]')) {
 }
 
 const copyApi = document.querySelector('[data-copy-api]');
-copyApi?.addEventListener('click', async () => {
+copyApi?.addEventListener('focus', () => copyApi.select());
+document.querySelector('[data-copy-api-button]')?.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(`Quickly skim this API/MCP so that we can explore research grants: ${copyApi.textContent.trim()}`);
-    ot.toast('Prompt copied.', '', {variant: 'success', placement: 'top-center'});
+    await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore research grants. Once ready, prompt me as a grant discovery assistant: ${copyApi.value.trim()}`);
+    ot.toast('Prompt copied. Paste into your AI agent', '', {variant: 'success', placement: 'top-center'});
   } catch {
     ot.toast('Could not copy the prompt. Please try again.', '', {variant: 'error', placement: 'top-center'});
   }

@@ -3,6 +3,7 @@ from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
+from django.http import HttpResponse
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
@@ -51,6 +52,15 @@ class InformationPage(Page):
     content_panels = Page.content_panels + [FieldPanel('body')]
     template = 'web/information_page.html'
     subpage_types = []
+
+    def serve(self, request, *args, **kwargs):
+        # ?txt returns the raw Markdown as plain text, for AI agents and other tools.
+        if 'txt' in request.GET:
+            base = f'{request.scheme}://{request.get_host()}'
+            text = f'# {self.title}\n\nBase URL: {base}\nSource: {base}{self.relative_url(self.get_site())}\n\n' \
+                   f'{self.body.strip()}\n'
+            return HttpResponse(text, content_type='text/plain; charset=utf-8')
+        return super().serve(request, *args, **kwargs)
 
 
 class EditorialRecord(WorkflowMixin, DraftStateMixin, LockableMixin, RevisionMixin, models.Model):
