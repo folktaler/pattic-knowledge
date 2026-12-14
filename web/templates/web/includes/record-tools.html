@@ -1,11 +1,11 @@
 <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
-  {% include 'web/includes/share-button.html' %}
-  {% if edit_url %}<a class="button outline" href="{{ edit_url }}" title="Edit item"><span>Edit item</span></a>{% endif %}
-  <button type="button" class="outline" data-bookmark data-bookmark-title="{% if scheme %}{{ scheme.name }} ({{ scheme.organization.name }}){% else %}{{ organization.name }}{% endif %}" data-bookmark-icon="{% firstof scheme.organization.icon.file.url organization.icon.file.url '' %}" aria-pressed="false" aria-label="Bookmark this page" title="Bookmark" disabled>
+  {% include 'web/includes/share-button.html' with small=True %}
+  {% if edit_url %}<a class="button outline small" href="{{ edit_url }}" title="Edit item"><span>Edit item</span></a>{% endif %}
+  <button type="button" class="outline small" data-bookmark data-bookmark-title="{% if scheme %}{{ scheme.name }} ({{ scheme.organization.name }}){% else %}{{ organization.name }}{% endif %}" data-bookmark-icon="{% firstof scheme.organization.icon.file.url organization.icon.file.url '' %}" aria-pressed="false" aria-label="Bookmark this page" title="Bookmark" disabled>
     {% include 'web/includes/bookmark-icon.html' %}<span data-bookmark-label>Bookmark</span>
   </button>
   {% if turnstile_site_key %}
-    <button type="button" data-variant="secondary" commandfor="correction-dialog" command="show-modal" data-correction-open title="Suggest correction">
+    <button type="button" class="small" data-variant="secondary" commandfor="correction-dialog" command="show-modal" data-correction-open title="Suggest correction">
       {% include 'web/includes/pencil-icon.html' %}<span>Suggest correction</span>
     </button>
   {% endif %}
