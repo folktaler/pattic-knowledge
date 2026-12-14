@@ -11,9 +11,9 @@
   <div class="container">
     {% url 'institution' org.slug as institution_url %}
     {% include 'web/includes/breadcrumbs.html' with url=institution_url label=org.name icon=org suffix=org.get_type_display %}
-    <div class="institution-head">
+    <div class="institution-head grant-head">
       <div>
-        <p class="meta mb-2">{{ scheme.get_grant_type_display }}</p>
+        <p class="meta mb-2"><a class="pill unstyled" href="{% url 'grants' %}?type={{ scheme.grant_type }}">{{ scheme.get_grant_type_display }}</a></p>
         <h1>{{ scheme.name }}</h1>
         {% if scheme.excerpt %}<p class="lede">{{ scheme.excerpt }}</p>{% endif %}
       </div>

@@ -13,9 +13,9 @@
     <div class="institution-head">
       <div>
         <div class="meta hstack gap-2 mb-2">
-          <span><a class="unstyled" href="{% url 'institutions' %}?type={{ organization.type }}">{{ organization.get_type_display }}</a></span>
-          <span><span aria-hidden="true">· </span>{% if organization.country %}<a class="unstyled" href="{% url 'institutions' %}?country={{ organization.country }}">{{ organization.country|country }}</a>{% else %}International{% endif %}</span>
-          {% if organization.parent and organization.parent.live %}<span><span aria-hidden="true">· </span>Part of {% include 'web/includes/org-icon.html' with org=organization.parent %}<a href="{% url 'institution' organization.parent.slug %}">{{ organization.parent.name }}</a></span>{% endif %}
+          <a class="pill unstyled" href="{% url 'institutions' %}?type={{ organization.type }}">{{ organization.get_type_display }}</a>
+          {% if organization.country %}<a class="pill unstyled" href="{% url 'institutions' %}?country={{ organization.country }}">{{ organization.country|country }}</a>{% else %}<span class="pill">International</span>{% endif %}
+          {% if organization.parent and organization.parent.live %}<span>Part of {% include 'web/includes/org-icon.html' with org=organization.parent %}<a href="{% url 'institution' organization.parent.slug %}">{{ organization.parent.name }}</a></span>{% endif %}
         </div>
         <h1>{{ organization.name }}</h1>
         {% if organization.description %}<div class="lede">{{ organization.description|markdown }}</div>{% endif %}

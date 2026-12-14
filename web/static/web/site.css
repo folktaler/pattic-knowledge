@@ -1,5 +1,3 @@
-/* Geist from Google Fonts; licence: fonts/geist/OFL.txt. */
-/* latin-ext */
 @font-face {
   font-family: 'Geist';
   font-style: normal;
@@ -8,7 +6,6 @@
   src: url(fonts/geist/latin-ext.woff2) format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
-/* latin */
 @font-face {
   font-family: 'Geist';
   font-style: normal;
@@ -161,7 +158,7 @@ th[aria-sort] > a {
 :root[data-theme=dark] [data-theme-switch] .icon-dark { display: block; }
 
 .site-menu {
-  search { display: none; }
+  search, .menu-nav { display: none; }
   > button { max-width: 14rem; }
   .user-name { overflow: hidden; text-overflow: ellipsis; }
   figure { flex: none; }
@@ -225,10 +222,6 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 .home-stage { padding-block-start: 10vh; }
-
-@media (min-width: 901px) {
-  .stage { padding-block-start: 10vh; }
-}
 
 .institution-head {
   display: flex;
@@ -323,16 +316,20 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   &:last-child { border-bottom: 0; }
   > .row { column-gap: var(--space-8); }
   h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
-
-  .meta > :not(:first-child, .badge) {
-    padding: 0 var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-full);
-    font-size: var(--text-8);
-
-    &:hover { border-color: var(--muted-foreground); }
-  }
 }
+
+.pill,
+.grant-list > li .meta > :not(:first-child, .badge) {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-8);
+  color: var(--muted-foreground);
+
+  &:is(a):hover { border-color: var(--muted-foreground); }
+}
+
+.breadcrumbs .pill { margin-inline-start: var(--space-1); }
 
 .index-list li {
   flex-wrap: nowrap;
@@ -459,13 +456,43 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 @media (max-width: 900px) {
-  .home-stage { padding-block-start: var(--space-10); }
+  .stage {
+    padding-block: var(--space-6) var(--space-8);
+
+    h1 {
+      margin: 0 0 var(--space-3);
+      font-size: clamp(1.375rem, 6.5vw, 2.25rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .lede {
+      font-size: var(--text-7);
+      line-height: 1.6;
+      color: var(--muted-foreground);
+    }
+  }
 
   .hero-stats {
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: start;
+    gap: var(--space-4);
+    width: 100%;
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-8);
+    line-height: 1.35;
 
     > [aria-hidden] { display: none; }
+    > span + span { padding-inline-start: var(--space-4); border-inline-start: 1px solid var(--border); }
+    strong {
+      display: block;
+      margin-bottom: var(--space-1);
+      font-size: var(--text-4);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
   }
 
   .site-header {
@@ -485,23 +512,22 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     padding: var(--space-3);
   }
 
-  /* Row 1: brand, bookmarks and menu; row 2: nav. */
   .brand {
     flex: 1;
     min-width: 0;
 
-    svg { max-width: 100%; height: auto; }
+    svg { max-width: 100%; height: auto; clip-path: inset(0 33% 0 0); }
   }
   .site-menu .user-name { display: none; }
   .bookmarks {
     order: 1;
 
-    /* Oat aligns to the trigger, which can push this wider menu off-screen. */
     menu { left: auto !important; right: var(--container-pad); }
   }
   .site-menu { order: 1; margin-inline: 0 calc(-1 * var(--space-3)); }
   .bookmarks[hidden] ~ .site-menu { margin-inline-start: auto; }
-  nav { order: 2; flex-basis: 100%; }
+  .site-header nav { display: none; }
+  .site-menu .menu-nav { display: block; }
   .record-tools { margin-inline-start: 0; }
 
   .hero-actions {
@@ -577,6 +603,34 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 
   .filters.collapsible:not(.expanded) { display: none; }
 
-  .institution-head { flex-direction: column; gap: var(--space-4); }
-  .institution-logo { order: -1; max-width: 60%; }
+  .breadcrumbs li:nth-child(-n+2) { display: none; }
+  .breadcrumbs:not(:has(.org-icon)) { display: none; }
+
+  .institution-head { flex-direction: column; gap: var(--space-5); }
+  .institution-logo { order: -1; max-height: 2.75rem; max-width: 55%; }
+  .grant-head .institution-logo { display: none; }
+
+  .hero-actions {
+    gap: var(--space-2);
+
+    .button, button {
+      min-height: 40px;
+      padding-block: var(--space-2);
+      font-size: var(--text-7);
+      white-space: nowrap;
+    }
+  }
+
+  .stage dl.row {
+    gap: 0;
+    margin-top: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-medium);
+    background: var(--card);
+
+    > .card { padding: var(--space-4); border: 0; border-radius: 0; box-shadow: none; }
+    > .card + .card { border-top: 1px solid var(--border); }
+    dd { font-size: var(--text-7); }
+    .stat { font-size: var(--text-5); margin-bottom: var(--space-1); }
+  }
 }

@@ -50,6 +50,12 @@
           <search>
             {% include 'web/includes/header-search.html' with input_id='menu-search' %}
           </search>
+          <div class="menu-nav">
+            {% for item in settings.catalog.PipelineSettings.navigation %}
+            <a href="{{ item.value.url }}" role="menuitem" class="unstyled"{% if request.path|startswith:item.value.url %} aria-current="page"{% endif %}>{{ item.value.label }}</a>
+            {% endfor %}
+            <hr>
+          </div>
           <button type="button" role="menuitem" class="theme-item ghost" data-theme-switch>Theme {% include 'web/includes/theme-icons.html' %}</button>
           {% if request.user.is_authenticated %}
           <hr>
