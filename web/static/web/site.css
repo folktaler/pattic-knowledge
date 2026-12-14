@@ -488,6 +488,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 @media (max-width: 900px) {
+  .results-heading { border-bottom: 0; }
+
   .stage {
     padding-block: var(--space-6) var(--space-8);
 
@@ -512,7 +514,6 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     gap: var(--space-4);
     width: 100%;
     padding-top: var(--space-5);
-    border-top: 1px solid var(--border);
     font-size: var(--text-8);
     line-height: 1.35;
 

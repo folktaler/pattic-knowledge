@@ -22,7 +22,7 @@
         <label for="agent-url" class="text-light"><small>or point your AI agent to:</small></label>
         <fieldset class="group">
           <input id="agent-url" type="text" readonly value="{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt" data-copy-api>
-          <button type="button" class="outline" data-copy-api-button aria-label="Copy prompt for your agent" title="Copy prompt for your agent">{% include 'web/includes/copy-icon.html' %}</button>
+          <button type="button" class="outline" data-copy-api-button aria-label="Copy prompt" title="Copy prompt">{% include 'web/includes/copy-icon.html' %}</button>
         </fieldset>
       </div>
     </div>
