@@ -325,6 +325,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   border-radius: var(--radius-full);
   font-size: var(--text-8);
   color: var(--muted-foreground);
+  white-space: nowrap;
 
   &:is(a):hover { border-color: var(--muted-foreground); }
 }
@@ -534,7 +535,9 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     width: 100%;
 
     > div { width: 100%; }
-    .button, button { flex: 1 1 0; min-width: 0; white-space: normal; }
+    .button, button { flex: 1 1 0; min-width: 0; }
+    svg { flex: none; }
+    span { overflow: hidden; text-overflow: ellipsis; }
   }
 }
 
@@ -587,7 +590,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
   }
 
   .grant-list .col-3::before,
-  .institutions-table td:nth-child(4)::before {
+  .institutions-table td:nth-child(4)::before,
+  .stage dl.row > .card + .card::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;
@@ -615,9 +619,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 
     .button, button {
       min-height: 40px;
-      padding-block: var(--space-2);
+      padding: var(--space-2) var(--space-3);
       font-size: var(--text-7);
-      white-space: nowrap;
     }
   }
 
@@ -629,7 +632,8 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     background: var(--card);
 
     > .card { padding: var(--space-4); border: 0; border-radius: 0; box-shadow: none; }
-    > .card + .card { border-top: 1px solid var(--border); }
+    > .card + .card { position: relative; }
+    > .card + .card::before { inset-inline: var(--space-4); }
     dd { font-size: var(--text-7); }
     .stat { font-size: var(--text-5); margin-bottom: var(--space-1); }
   }

@@ -1,13 +1,12 @@
 <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
   {% include 'web/includes/share-button.html' %}
-  {% if edit_url %}<a class="button outline" href="{{ edit_url }}">Edit item</a>{% endif %}
-  <button type="button" class="outline" data-bookmark data-bookmark-title="{% if scheme %}{{ scheme.name }} ({{ scheme.organization.name }}){% else %}{{ organization.name }}{% endif %}" data-bookmark-icon="{% firstof scheme.organization.icon.file.url organization.icon.file.url '' %}" aria-pressed="false" aria-label="Bookmark this page" disabled>
+  {% if edit_url %}<a class="button outline" href="{{ edit_url }}" title="Edit item"><span>Edit item</span></a>{% endif %}
+  <button type="button" class="outline" data-bookmark data-bookmark-title="{% if scheme %}{{ scheme.name }} ({{ scheme.organization.name }}){% else %}{{ organization.name }}{% endif %}" data-bookmark-icon="{% firstof scheme.organization.icon.file.url organization.icon.file.url '' %}" aria-pressed="false" aria-label="Bookmark this page" title="Bookmark" disabled>
     {% include 'web/includes/bookmark-icon.html' %}<span data-bookmark-label>Bookmark</span>
   </button>
   {% if turnstile_site_key %}
-    <button type="button" data-variant="secondary" commandfor="correction-dialog" command="show-modal" data-correction-open>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4"/></svg>
-      Suggest correction
+    <button type="button" data-variant="secondary" commandfor="correction-dialog" command="show-modal" data-correction-open title="Suggest correction">
+      {% include 'web/includes/pencil-icon.html' %}<span>Suggest correction</span>
     </button>
   {% endif %}
 </div>

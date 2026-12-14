@@ -28,7 +28,7 @@
       {% if organization.logo %}<img class="institution-logo" src="{{ organization.logo.file.url }}" alt="{{ organization.name }} logo">{% endif %}
       <div class="hero-actions hstack gap-4">
         <div class="hero-links hstack gap-2" role="group" aria-label="Official links">
-          {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener">{% include 'web/includes/globe-icon.html' %}Homepage</a>{% endif %}
+          {% if organization.url %}<a class="button" href="{{ organization.url }}" rel="noopener" title="Homepage">{% include 'web/includes/globe-icon.html' %}<span>Homepage</span></a>{% endif %}
         </div>
         {% include 'web/includes/record-tools.html' %}
       </div>
