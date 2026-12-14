@@ -1445,4 +1445,22 @@ SOURCES = {
     'swcatalyst': Source('Research Software Catalyst Fund (The Hack Foundation)', 'https://researchsoftwarecatalyst.fund', fields=('computer-and-information-sciences',), kind='private_foundation', country='US', programmes=(
         Programme('Research Software Catalyst Fund', '/', ('/apply/', '/what-we-fund/')),
     ), content='main'),
+    'gatescambridge': Source('Gates Cambridge Trust', 'https://www.gatescambridge.org', fields=(N, E, M, A, S, H), kind='private_foundation', country='GB', programmes=(
+        Programme('Gates Cambridge Scholarship', '/programme/the-scholarship/',
+                  ('/apply/eligibility/', '/apply/timeline/', '/apply/how-to-apply/')),
+    ), content='main:not(:has(#all-other-eligible-applicants)), #all-other-eligible-applicants'),
+    'clarendon': Source('University of Oxford (Clarendon Fund)', 'https://www.ox.ac.uk', fields=(N, E, M, A, S, H), kind='university', country='GB', programmes=(
+        Programme('Clarendon Fund Scholarships', '/admissions/graduate/fees-and-funding/funding/clarendon/applicants'),
+    ), content='main'),
+    'felix': Source('The Felix Trust', 'https://www.felixscholarship.org', fields=(N, E, M, A, S, H), kind='private_foundation', country='GB', programmes=(
+        Programme('Felix Scholarships', '/', ('/how-to-apply/', '/faqs/')),
+    ), content='main'),
+    'rhodes': Source('Rhodes Trust', 'https://www.rhodeshouse.ox.ac.uk', fields=(N, E, M, A, S, H), kind='private_foundation', country='GB', programmes=(
+        Programme('Rhodes Scholarship for India', '/scholarships/apply/india',
+                  ('/scholarships/the-rhodes-scholarship/', '/files/conditions-of-tenure/')),
+    ), attachment_exclude=r'scholars-guide'),
+    'mext': Source('Government of Japan (MEXT), via Embassy of Japan in India', 'https://www.in.emb-japan.go.jp', fields=(N, E, M, A, S, H), kind='national_govt', country='JP', programmes=(
+        Programme('MEXT Research Student Scholarship (Japan)', '/Education/Research_Student.html'),
+    ), content='body', context_limit=90_000, attachment_hosts=('www.studyinjapan.go.jp',),
+       attachment_exclude=r'APPLICATION(?:%20|_| )FORM|Recommendation|CERTIFICATE|Placement|Provisional|Field%20of%20Study'),
 }

@@ -2,7 +2,7 @@
 import json
 import re
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import parse_qs, quote, urlsplit
 
 from ..health import SourceError, observe
@@ -111,6 +111,26 @@ class IndiaHealthFundAdapter(ListingAdapter):
             text = ''.join(page for page in pages if not re.match(
                 r'--- Page \d+ ---\s+(?:Table of Contents|Nexa: Funding Opportunity \| Appendix [AD]\b)', page))
         return text.strip()
+
+
+class SerendipityAdapter(ListingAdapter):
+    """Follow the newest public grant archive linked from the grants overview."""
+
+    def calls(self):
+        listing, = self.listings
+        soup, final = self.page(listing.url)
+        archives = []
+        for link in soup.select('a[href*="/grant_type/"]'):
+            target = absolute(final, link['href'])
+            parts = urlsplit(target)
+            match = re.fullmatch(r'/grant_type/(\d{4})/?', parts.path)
+            if match and parts.netloc == urlsplit(final).netloc:
+                archives.append((int(match[1]), target))
+        if not archives:
+            raise SourceError('selector_missing', f'No annual grant archives at {final}', final)
+        archive = copy(self)
+        archive.listings = (replace(listing, url=max(archives)[1]),)
+        yield from ListingAdapter.calls(archive)
 
 
 @dataclass(frozen=True)
@@ -531,6 +551,34 @@ SOURCES = {
     'hscsit': Source('Haryana State Council for Science, Innovation and Technology (HSCSIT)', 'https://dst.highereduhry.ac.in', fields=SCIENCE, kind='subnational_govt', listings=(
         Listing('/', 'a[href*="Docs/"]', include=r'fellowship|research|project', exclude=r'scholarship'),
     ), content='body'),
+    'cbps': Source('Centre for Budget and Policy Studies (CBPS)', 'https://cbps.in', fields=(S,), kind='research_institute', programmes=(
+        Programme('CBPS Research Fellowship', '/research-fellowship/'),
+    ), content='main'),
+    'daksh': Source('DAKSH', 'https://www.dakshindia.org', fields=('law', 'economics-and-business', 'political-science'), kind='research_institute', programmes=(
+        Programme('DAKSH NIST Fellowship', '/nist-fellowship-programme/'),
+    ), content=('section.elementor-top-section:has(h2:-soup-contains("About the"):-soup-contains("Cohort")) '
+                '.elementor-widget:not(.c-popup *), #faqpopup')),
+    'kshec': Source('Kerala State Higher Education Council (KSHEC)', 'https://www.kshec.kerala.gov.in', fields=(N, E, M, A, S, H), kind='subnational_govt', programmes=(
+        Programme("Chief Minister's Nava Kerala Post-Doctoral Fellowship", '/index.php/programmes-initiatives/fellowships-scholarships/chief-minister-s-nava-kerala-post-doctoral-fellowship'),
+    ), content='#sp-main-body', attachment_exclude=r'CMNPF%20FORMS|Form[-_% ]|Guidelines_2|CMNPF-202[12]|Status'),
+    'serendipity': Source('Serendipity Arts Foundation', 'https://serendipityarts.org', fields=(H, S), kind='private_foundation', listings=(
+        Listing('/grants/', 'main .gl-right:has(a[href*="/grant/food-matters"])', 'a[href*="/grant/food-matters"]', 'h2'),
+    ), adapter=SerendipityAdapter, content='main'),
+    'pmml': Source("Prime Ministers' Museum and Library (PMML)", 'https://pmml.gov.in', fields=('history-and-archaeology', S), kind='national_govt', listings=(
+        # Full programme notices, rather than the short combined advert, results or Tagore duplicates.
+        Listing('/ccs/fellowship', 'main a[href*="/fellowships/"]',
+                include=r'^(PMML Fellowship Programme|Atal Bihari Vajpayee Fellowship|Scholar in Residence Programme)$'),
+    ), content='main', rendered=True, browser_ready=((r'/ccs/fellowship', 'main a[href*="/fellowships/"]'),)),
+    'ashokauniversity': Source('Ashoka University', 'https://www.ashoka.edu.in', fields=('computer-and-information-sciences', 'sociology', 'law'), kind='university', programmes=(
+        Programme('Ashoka Tech+Society Emerging Practitioner Fellowship', '/techsociety-emerging-practitioner-fellowship/'),
+    ), content='main'),
+    'prs': Source('PRS Legislative Research', 'https://prsindia.org', fields=('political-science', 'law'), kind='research_institute', programmes=(
+        Programme('Legislative Assistants to Members of Parliament (LAMP) Fellowship', '/lamp/how-to-apply',
+                  ('/lamp/eligibility-and-selection-process', '/lamp/faq')),
+    ), content='.main-container .col-lg-9'),
+    'graam': Source('Grassroots Research and Advocacy Movement (GRAAM)', 'https://graam.org.in', fields=(S,), kind='research_institute', programmes=(
+        Programme('Embark India Development Fellowship (GRAAM)', '/nationalfellowship/'),
+    ), content='[data-elementor-type="wp-page"]', attachment_exclude=r'Application\.docx'),
 }
 
 

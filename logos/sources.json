@@ -1,4 +1,8 @@
 {
+  "ashokauniversity": {
+    "icon": "https://www.ashoka.edu.in/wp-content/uploads/2021/08/favicon.png",
+    "logo": "https://www.ashoka.edu.in/wp-content/themes/ashoka/images/mobile-logo.webp"
+  },
   "asp": {
     "icon": "https://asp.org/wp-content/uploads/2021/04/cropped-asp-icon-192x192.png",
     "logo": "https://asp.org/wp-content/themes/asp/img/asp-logo.png"
@@ -27,9 +31,17 @@
     "icon": "https://www.bengalurusustainabilityforum.org/wp-content/uploads/2020/07/cropped-bsf-logo-colour-1111-192x192.jpg",
     "logo": "https://www.bengalurusustainabilityforum.org/wp-content/uploads/2019/02/bsf-logo-colour-1.jpg"
   },
+  "cbps": {
+    "icon": "https://cbps.in/wp-content/uploads/site-icon-512x512-2-300x300.png",
+    "logo": "https://cbps.in/wp-content/uploads/2024/06/image-1-3.webp"
+  },
   "ccamp": {
     "icon": "https://www.ccamp.res.in/sites/default/files/ccamp_0_1_0.png",
     "logo": "https://www.ccamp.res.in/sites/default/files/CCAMP.png"
+  },
+  "clarendon": {
+    "icon": "https://www.ox.ac.uk/themes/custom/numiko/favicon/apple-touch-icon.png?v=2",
+    "logo": "https://www.ox.ac.uk/themes/custom/numiko/dist/oxford-logo-DzIWfeXH.svg"
   },
   "clay": {
     "icon": "https://www.claymath.org/apple-touch-icon.png",
@@ -51,6 +63,10 @@
     "icon": "https://images.squarespace-cdn.com/content/v1/5def939067a5b420e8546d7d/1575983060122-9WM88UMNLSX4AE8N8KOG/favicon.ico?format=100w",
     "logo": "https://images.squarespace-cdn.com/content/v1/5def939067a5b420e8546d7d/1575997710858-B54Z1FJICR6VXIXTZ7S9/Logo+2.png"
   },
+  "daksh": {
+    "icon": "https://www.dakshindia.org/wp-content/uploads/2025/03/cropped-daksh-logo-192x192.png",
+    "logo": "https://www.dakshindia.org/wp-content/uploads/2021/06/Daksh_LogoDraft_SemiTransparent-01-1024x1010.png"
+  },
   "ecosattva": {
     "icon": "https://www.ecosattva.in/favicon.png",
     "logo": "https://www.ecosattva.in/logo-minimal.svg"
@@ -59,9 +75,21 @@
     "icon": "https://www.fast-india.org/wp-content/uploads/2022/12/favicon.png",
     "logo": "https://www.fast-india.org/wp-content/uploads/2022/12/m.png"
   },
+  "felix": {
+    "icon": "https://www.felixscholarship.org/media/bpxmggcl/logo.png",
+    "logo": "https://www.felixscholarship.org/media/o2pbccin/the-felix-scholarship-logo-text.png"
+  },
   "fsbi": {
     "icon": "https://fsbi.org.uk/wp-content/uploads/2018/12/FBSI_logo-colour.png",
     "logo": "https://fsbi.org.uk/wp-content/uploads/2018/12/FBSI_logo-colour.png"
+  },
+  "gatescambridge": {
+    "icon": "https://www.gatescambridge.org/wp-content/themes/gatescambridge/static/min/img/favicon.png",
+    "logo": "https://www.gatescambridge.org/wp-content/uploads/2023/08/GC-logo-positive_font_update_WHITE_OUT.png"
+  },
+  "graam": {
+    "icon": "https://graam.org.in/wp-content/uploads/2024/01/cropped-logo-removebg-preview-e1704174671888-192x192.png",
+    "logo": "https://graam.org.in/wp-content/uploads/2024/08/Graam-White-Logo-1.png"
   },
   "habitatstrust": {
     "icon": "https://www.thehabitatstrust.org/apple-touch-icon.png",
@@ -90,6 +118,14 @@
   "indiahealthfund": {
     "icon": "https://www.indiahealthfund.org/wp-content/uploads/2025/03/cropped-ihf-logo-192x192.png",
     "logo": "https://www.indiahealthfund.org/wp-content/uploads/2025/03/cropped-ihf-logo.png"
+  },
+  "kshec": {
+    "icon": "https://www.kshec.kerala.gov.in/images/logo/favicon.png",
+    "logo": "https://www.kshec.kerala.gov.in/images/logo/Logo-KSHEC-Blue-01.png"
+  },
+  "mext": {
+    "icon": "https://www.mext.go.jp/favicon.ico",
+    "logo": "https://www.mext.go.jp/en/mod/img/logo.png"
   },
   "mfo": {
     "icon": "https://www.mfo.de/MFO/++theme++mfo-theme/icons/apple-touch-icon.png",
@@ -131,6 +167,14 @@
     "icon": "https://peregrinefund.org/sites/default/files/favicons/apple-touch-icon.png",
     "logo": "https://peregrinefund.org/themes/custom/peregrine/logo.svg"
   },
+  "pmml": {
+    "icon": "https://pmml.gov.in/favicon.ico",
+    "logo": "https://pmml.gov.in/pmml-header-logo.jpeg"
+  },
+  "prs": {
+    "icon": "https://prsindia.org/images/main_logo.png",
+    "logo": "https://prsindia.org/images/main_logo.png"
+  },
   "ramsar": {
     "icon": "https://www.ramsar.org/themes/custom/wetland/apple-touch-icon.png",
     "logo": "https://www.ramsar.org/ (inline header SVG)"
@@ -138,6 +182,10 @@
   "rconsortium": {
     "icon": "https://r-consortium.org/images/rc-favicon.svg",
     "logo": "https://r-consortium.org/images/RConsortium_Horizontal_Pantone.webp"
+  },
+  "rhodes": {
+    "icon": "https://www.rhodeshouse.ox.ac.uk/static/apple-touch-icon.png",
+    "logo": "https://www.rhodeshouse.ox.ac.uk/modern/images/rhodes-logo-main-dark.3ba69162169c8985b226.svg"
   },
   "rowland": {
     "icon": "https://www.rowland.harvard.edu/profiles/hwp_dstan/themes/hwp_hyard/favicon.ico",
@@ -150,6 +198,10 @@
   "schmidtsciences": {
     "icon": "https://www.schmidtsciences.org/wp-content/uploads/2024/11/favicon.png",
     "logo": "https://www.schmidtsciences.org/wp-content/themes/schmidt-sciences/src/images/logo.svg"
+  },
+  "serendipity": {
+    "icon": "https://serendipityarts.org/wp-content/uploads/2020/10/saf-icon-1.png",
+    "logo": "https://serendipityarts.org/wp-content/uploads/2020/10/Logo-SVG.svg"
   },
   "swcatalyst": {
     "icon": "https://researchsoftwarecatalyst.fund/assets/icon-512.png",

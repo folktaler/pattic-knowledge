@@ -13,6 +13,23 @@ from .models import Extraction, FetchedDocument, Job, Organization, PipelineSett
 
 
 class TextCleanupTests(SimpleTestCase):
+    def test_elementor_content_hidden_on_every_device_is_not_evidence(self):
+        from .text import html_to_text
+        body = '''<main>Current deadline: 5 November 2026
+            <div class="elementor-hidden-desktop elementor-hidden-tablet elementor-hidden-mobile">
+              Application opens 20 September 2025
+              <div class="elementor-hidden-desktop elementor-hidden-tablet elementor-hidden-mobile">Old terms</div>
+            </div>
+            <div class="elementor-hidden-mobile">Desktop eligibility</div>
+            <div class="elementor-hidden-desktop elementor-hidden-tablet">Mobile eligibility</div>
+            </main>'''
+        text = html_to_text(body, content='main')
+        self.assertIn('5 November 2026', text)
+        self.assertNotIn('2025', text)
+        self.assertNotIn('Old terms', text)
+        self.assertIn('Desktop eligibility', text)
+        self.assertIn('Mobile eligibility', text)
+
     def test_ms_handbook_keeps_shared_policies_and_discovered_programmes(self):
         from .adapters.international import NationalMSAdapter
         pages = ['Policies and Procedures:\nNational Multiple Sclerosis Society',
@@ -399,6 +416,103 @@ class SystemSettingsTests(TestCase):
 
 
 class ListingTests(TestCase):
+    def test_mext_keeps_external_research_guidelines_not_blank_forms(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['mext'](None)
+        call = next(adapter.calls())
+        guideline = 'https://www.studyinjapan.go.jp/en/2027_Research_Guidelines_E.pdf'
+        body = f'''<body><a href="{guideline}">APPLICATION GUIDELINES - RESEARCH STUDENTS</a>
+            <a href="/Education/Preliminary_Application_Form_2027.docx">Application Form</a>
+            <a href="/Education/2027%20APPLICATION%20FORM.pdf">Application Form</a>
+            <a href="/Education/2027%20CERTIFICATE%20OF%20HEALTH.pdf">Certificate of Health</a></body>'''.encode()
+        with patch.object(adapter, 'download', return_value=(body, {'Content-Type': 'text/html'}, call.official_url)), \
+                patch.object(adapter, 'fetch', side_effect=lambda url: url):
+            self.assertEqual(adapter.documents(call), [call.official_url, guideline])
+
+    def test_serendipity_uses_card_headings_and_filters_nonresearch_grants(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['serendipity'](None)
+        overview = b'''<a href="/grant_type/2026/">2026</a>
+            <a href="/grant_type/2028/">2028</a>
+            <a href="https://other.example/grant_type/2099/">Other archive</a>'''
+        body = b'''<main>
+            <div class="gl-right"><h2>Food Matters Grant 2028</h2>
+              <a href="/grant/food-matters-grant-2028"><img src="arrow.png"></a></div>
+            <div class="gl-right"><h2>Independent Music Production Grant</h2>
+              <a href="/grant/music"><img src="arrow.png"></a></div>
+            </main>'''
+        archive = adapter.base_url + '/grant_type/2028/'
+        with patch.object(adapter, 'download', side_effect=[
+                (overview, {}, adapter.base_url + '/grants/'), (body, {}, archive)]) as download:
+            calls = list(adapter.calls())
+        self.assertEqual(download.call_args.args[0], archive)
+        self.assertEqual(adapter.listings[0].url, '/grants/')
+        self.assertEqual([(c.name, c.official_url) for c in calls], [
+            ('Food Matters Grant 2028', 'https://serendipityarts.org/grant/food-matters-grant-2028')])
+
+    def test_serendipity_missing_archive_or_research_cards_is_an_error(self):
+        from .adapters import ADAPTERS
+        from .health import SourceError
+        adapter = ADAPTERS['serendipity'](None)
+        with patch.object(adapter, 'download', return_value=(b'<main>Login</main>', {}, adapter.base_url)):
+            with self.assertRaises(SourceError):
+                list(adapter.calls())
+        with patch.object(adapter, 'download', side_effect=[
+                (b'<a href="/grant_type/2028/">2028</a>', {}, adapter.base_url),
+                (b'<main><div class="gl-right"><a href="/grant/music">Music</a></div></main>', {}, adapter.base_url)]):
+            with self.assertRaises(SourceError):
+                list(adapter.calls())
+
+    def test_gates_timeline_excludes_us_only_round_without_losing_other_pages(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['gatescambridge'](None)
+        body = b'''<main><article>
+            <section id="us-citizens-resident-in-the-usa">US deadline: October 14</section>
+            <section id="all-other-eligible-applicants">International deadline: January 7</section>
+            </article></main>'''
+        text = adapter.to_text(body, 'text/html', 'https://www.gatescambridge.org/apply/timeline/')
+        self.assertIn('International deadline: January 7', text)
+        self.assertNotIn('October 14', text)
+        text = adapter.to_text(b'<main>PhD scholarship eligibility</main>', 'text/html',
+                               'https://www.gatescambridge.org/apply/eligibility/')
+        self.assertIn('PhD scholarship eligibility', text)
+
+    def test_daksh_extracts_current_cohort_without_historical_sections(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['daksh'](None)
+        body = b'''<body>
+            <section class="elementor-top-section"><h2>Inaugural Cohort</h2>
+              <div class="elementor-widget">Old terms</div></section>
+            <section class="elementor-top-section">
+              <div class="elementor-widget"><h2>About the Third Cohort</h2>Current terms</div>
+              <div class="c-popup"><div class="elementor-widget">Obsolete eligibility</div></div>
+              <div class="c-popup" id="faqpopup"><div class="elementor-widget">Current FAQ</div></div>
+            </section>
+            </body>'''
+        text = adapter.to_text(body, 'text/html', adapter.base_url)
+        self.assertIn('Current terms', text)
+        self.assertNotIn('Old terms', text)
+        self.assertNotIn('Obsolete eligibility', text)
+        self.assertIn('Current FAQ', text)
+
+    def test_pmml_discovers_full_notices_without_results_or_duplicate_advert(self):
+        from .adapters import ADAPTERS
+        adapter = ADAPTERS['pmml'](None)
+        body = b'''<main>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/advert.pdf">Advertisement 2026 (English)</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/programme.pdf">PMML Fellowship Programme</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/programme.pdf">Download PDF</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/atal.pdf">Atal Bihari Vajpayee Fellowship</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/residence.pdf">Scholar in Residence Programme</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/results.pdf">Fellowship Result 2026</a>
+            <a href="https://admin.pmml.gov.in/uploads/cms/fellowships/tagore.pdf">Guidelines-Tagore National Fellowship</a>
+            </main>'''
+        with patch.object(adapter, 'download', return_value=(body, {}, adapter.base_url)):
+            calls = list(adapter.calls())
+        self.assertEqual([c.official_url.rsplit('/', 1)[-1] for c in calls],
+                         ['programme.pdf', 'atal.pdf', 'residence.pdf'])
+        self.assertEqual(len({c.slug for c in calls}), 3)
+
     def test_culture_discovers_application_notices_not_payment_lists(self):
         from .adapters import ADAPTERS
         adapter = ADAPTERS['culture'](None)
@@ -1001,6 +1115,12 @@ class EvidenceTests(TestCase):
         self.assertEqual(date_precision('2026-01-26T00:00:00+05:30', 'Opens in late January 2026'), 'month')
         self.assertEqual(date_precision('2026-02-10T00:00:00+05:30', 'Last date is 10th Februrary 2026'), 'day')
         self.assertIsNone(date_precision('2027-04-15T00:00:00+05:30', 'Applications close in March 2027'))
+
+    def test_normalized_ordinal_date_keeps_day_precision(self):
+        from .evidence import canonical, date_precision
+        for date, quote in [('2026-11-05', '5th November 2026'), ('2026-09-11', '11th September 2026')]:
+            with self.subTest(quote=quote):
+                self.assertEqual(date_precision(date + 'T23:59:59+05:30', canonical(quote)), 'day')
 
     def test_shared_year_in_month_range(self):
         from .evidence import date_precision

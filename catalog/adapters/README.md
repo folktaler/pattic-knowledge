@@ -1,6 +1,6 @@
 # Official sources
 
-`indian.py` registers 86 Indian sources in addition to ANRF; `international.py` registers 335
+`indian.py` registers 94 Indian sources in addition to ANRF; `international.py` registers 340
 foreign and multinational institutions open to researchers in India. Settings → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
@@ -39,6 +39,49 @@ Programme pages can include old rounds; dates come from quoted source evidence.
 The existing schema treats a missing deadline as rolling, so review undated
 programme extractions before enabling unattended publication. A reused programme
 URL updates the same scheme; distinct announcement URLs retain separate rounds.
+
+## Suggested-institutions review, 14 December 2026
+
+Used the suggested institutions/grants CSVs and proposed patch as discovery leads only.
+Added 13 opt-in adapters; no CSV grant imports or changes to live adapter settings.
+All 15 discovered programme calls and their selected attachments fetched and parsed.
+Real Gemini extraction, classification, evidence checks and Wagtail publication were
+then exercised in a separate temporary PostgreSQL database using `gemini-3.8-flash`:
+13 calls published there, and Serendipity/Ashoka correctly became unpublished held
+drafts because their pages explicitly say closed without a supported deadline.
+Public API checks returned 200 for the 13 test publications and 404 for both holds.
+Unchanged reruns made no API requests and created no schemes, extractions or revisions.
+The 250 catalog/web tests passed. The validation database was removed; the live
+catalogue's grants and enabled-adapter selections were unchanged.
+
+| Sources | Coverage and verification |
+| --- | --- |
+| `cbps`, `daksh`, `kshec`, `ashokauniversity` | Social-policy research, justice-system research, Kerala postdoctoral research, and Tech+Society research. CBPS includes its linked call PDF; DAKSH selects the current cohort and its FAQ popup, excluding nested historical FAQs; KSHEC includes the main guidelines but excludes disbursement and reporting forms. |
+| `prs`, `graam` | Funded legislative/policy research. PRS includes separate eligibility and stipend FAQs; GRAAM includes its cohort brochure and excludes the older application form. |
+| `serendipity` | Food Matters research grant only. Follows the newest same-origin annual archive linked from `/grants/`, then reads headings beside otherwise untitled links. Missing archive links or Food Matters cards fail discovery explicitly. |
+| `pmml` | General fellowships, Atal Bihari Vajpayee Fellowship and Scholar in Residence. Chromium waits for populated PDF links. Excludes results, the short duplicate advert and Tagore (already covered by `culture`). |
+| `gatescambridge`, `clarendon`, `felix`, `rhodes` | Graduate scholarships with research-degree routes and India eligibility. Includes linked eligibility/application information; Gates Cambridge selects the international application timeline; Rhodes excludes its lengthy post-selection scholar handbook. |
+| `mext` | Research Students via the Indian embassy. Correct case-sensitive `/Education/` URL and external Study in Japan guidelines; excludes blank forms. The guidelines require a 90,000-character context budget. |
+
+Source availability is separate from application availability. Several pages describe
+closed rounds; Ashoka explicitly says closed while retaining older rolling-intake
+wording. Review dates and closure evidence before enabling publication, especially
+undated programme pages. The real run exposed GRAAM's obsolete opening date in an
+Elementor widget hidden on every device: `text-8` excludes such widgets while keeping
+responsive content visible on at least one device. `evidence-14` preserves day-level
+precision for normalized ordinal dates such as "5 th November 2026".
+
+Not added: general service/administration placements, coding internships, journalism,
+authorship, social-engagement and incubator programmes without a sufficiently clear
+research-funding remit. CCS NextGen mixes research with fundraising, HR and outreach.
+Taught-degree scholarship leads were not added in this batch. NIIED/GKS needs further
+work: the supplied page is a single dated notice whose guidelines are in a ZIP behind
+a JavaScript download link. The Common Fellowship Portal is a directory, not a grant.
+The proposed Inlaks and Commonwealth Shared additions were not included.
+
+Official logo/icon provenance is recorded in `logos/sources.json`; dark backgrounds
+preserve the white GRAAM, Gates Cambridge and Felix wordmarks. Native Wagtail images
+can be attached using `scripts/import_adapter_logos.py` as described below.
 
 ## Conservation small-grants review, 12 December 2026
 

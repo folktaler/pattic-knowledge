@@ -9,7 +9,7 @@ import unicodedata
 from datetime import datetime
 from decimal import Decimal
 
-VERSION = 'evidence-13'
+VERSION = 'evidence-14'
 SCALES = {'lakh': 100000, 'lac': 100000, 'crore': 10000000, 'cr': 10000000,
           'thousand': 1000, 'million': 1000000, 'billion': 1000000000}
 NUMBER = r'\d+(?:,\d{2,3})*(?:\.\d+)?'
@@ -111,7 +111,8 @@ def recover(name, value, quote, documents):
 
 def dates(text):
     """{(year or None, month, day or None)} for every date written in common formats."""
-    text = re.sub(r'(\d)(?:st|nd|rd|th)\b', r'\1', text.casefold())
+    # canonical() separates digits and letters: "5th November" becomes "5 th november".
+    text = re.sub(r'(\d)\s*(?:st|nd|rd|th)\b', r'\1', text.casefold())
     french = dict(zip('janvier février fevrier mars avril mai juin juillet août aout septembre octobre novembre décembre decembre'.split(),
                       'jan feb feb mar apr may jun jul aug aug sep oct nov dec dec'.split()))
     text = re.sub(r'\b(' + '|'.join(french) + r')\b', lambda match: french[match[0]], text)

@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
-VERSION = 'text-7'
+VERSION = 'text-8'
 # Source characters per call; llm.complete also bounds the full UTF-8 request.
 MAX_CONTEXT = 60_000
 
@@ -146,7 +146,8 @@ def html_to_text(html, url='', content=''):
     soup = BeautifulSoup(html, 'html.parser')
     for node in soup.find_all(SKIP):
         node.decompose()
-    for node in soup.select('#CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay, #onetrust-consent-sdk, #onetrust-banner-sdk'):
+    for node in soup.select('#CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay, #onetrust-consent-sdk, #onetrust-banner-sdk, '
+                            '.elementor-hidden-desktop.elementor-hidden-tablet.elementor-hidden-mobile'):
         if node.parent is not None:
             node.decompose()
     if content:
