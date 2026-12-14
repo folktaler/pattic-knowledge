@@ -20,7 +20,19 @@ document.addEventListener('DOMContentLoaded', () => {
 for (const shareButton of document.querySelectorAll('[data-share]')) {
   if (typeof navigator.share !== 'function') continue;
   shareButton.hidden = false;
-  shareButton.addEventListener('click', async () => {
+  // Mobile browsers can pass the tap that dismisses a native <select> picker (eg: "Sort by") through
+  // to whatever is underneath. Only act on taps that started on the button while no picker was open.
+  // Keyboard activation (detail 0) has no pointerdown.
+  let armed = false;
+  shareButton.addEventListener('pointerdown', () => {
+    const active = document.activeElement;
+    armed = active?.tagName !== 'SELECT';
+    if (!armed) active.blur();
+  });
+  shareButton.addEventListener('click', async (event) => {
+    const ok = armed || event.detail === 0;
+    armed = false;
+    if (!ok) return;
     shareButton.disabled = true;
     try {
       await navigator.share({title: document.title, url: location.href});

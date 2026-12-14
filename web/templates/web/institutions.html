@@ -64,7 +64,7 @@
     <section class="col-9" aria-labelledby="results-count">
       <header class="hstack justify-between results-heading">
         <h2 id="results-count">{{ results.paginator.count|intcomma }} institution{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% if country %} in {{ country|country }} <a href="{% querystring country=None page=None %}" aria-label="Remove country filter">×</a>{% endif %}</h2>
-        <form method="get" class="hstack gap-2 institution-sort">
+        <form method="get" class="hstack gap-2 results-sort">
           {% for key, values in request.GET.lists %}{% if key != 'sort' and key != 'page' %}{% for value in values %}
             <input type="hidden" name="{{ key }}" value="{{ value }}">
           {% endfor %}{% endif %}{% endfor %}

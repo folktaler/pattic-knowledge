@@ -23,7 +23,7 @@
       <p class="hero-stats hstack gap-2 text-light">
         <span><a href="{% url 'grants' %}?status=open"><strong>{{ counts.open|intcomma }}</strong></a> grant{{ counts.open|pluralize }} open now</span>
         <span aria-hidden="true">·</span>
-        <span><a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong></a> upcoming grant{{ counts.upcoming|pluralize }}</span>
+        <span><a href="{% url 'grants' %}?status=upcoming"><strong>{{ counts.upcoming|intcomma }}</strong></a> upcoming<span class="visually-hidden"> grant{{ counts.upcoming|pluralize }}</span></span>
         <span aria-hidden="true">·</span>
         <span><a href="{% url 'institutions' %}"><strong>{{ counts.institutions|intcomma }}</strong></a> institutions</span>
       </p>

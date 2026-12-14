@@ -573,7 +573,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 @media (max-width: 768px) {
   #calendar-views > [role="tablist"] { display: none; }
 
-  .institution-sort { width: 100%; justify-content: space-between; }
+  .results-sort { width: 100%; justify-content: space-between; }
 
   .institutions-list { min-width: 0; }
 
