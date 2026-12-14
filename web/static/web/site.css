@@ -76,6 +76,8 @@ fieldset.group { margin: 0; }
   max-width: 48em;
 }
 
+label[for="agent-url"] { font-weight: 400; }
+
 .hero-stats a { text-decoration: none; }
 
 .prose {
