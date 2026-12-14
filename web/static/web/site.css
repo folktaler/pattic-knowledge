@@ -171,6 +171,14 @@ th[aria-sort] > a {
 [data-bookmark][aria-pressed=true] svg,
 [data-bookmarks-toggle] svg { fill: var(--primary); stroke: var(--primary); }
 
+.bookmark-swoosh {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  fill: var(--primary);
+  stroke: var(--primary);
+}
+
 .bookmarks {
   margin-inline-start: auto;
   > button { min-height: 44px; }

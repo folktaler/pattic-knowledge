@@ -74,9 +74,32 @@ async function init() {
     }
   };
 
-  toggle?.addEventListener('click', () => {
-    if (toggle.getAttribute('aria-pressed') === 'true') update('delete', url);
-    else update('put', {url, title: toggle.dataset.bookmarkTitle.trim(), icon: toggle.dataset.bookmarkIcon});
+  const swoosh = () => {
+    const source = toggle.querySelector('svg');
+    const target = menuToggle.querySelector('svg');
+    const from = source.getBoundingClientRect();
+    const to = target.getBoundingClientRect();
+    if (!to.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const icon = source.cloneNode(true);
+    icon.classList.add('bookmark-swoosh');
+    Object.assign(icon.style, {left: `${from.x}px`, top: `${from.y}px`});
+    document.body.append(icon);
+
+    const [dx, dy] = [to.x + to.width / 2 - from.x - from.width / 2, to.y + to.height / 2 - from.y - from.height / 2];
+    icon.animate([
+      {transform: 'none', opacity: 1},
+      {transform: `translate(${dx}px, ${dy}px) scale(0.5)`, opacity: 0.4},
+    ], {duration: 550, easing: 'cubic-bezier(.4, 0, .2, 1)'}).finished.then(() => {
+      icon.remove();
+      target.animate([{scale: 1}, {scale: 1.35}, {scale: 1}], {duration: 320, easing: 'ease-out'});
+    });
+  };
+
+  toggle?.addEventListener('click', async () => {
+    if (toggle.getAttribute('aria-pressed') === 'true') return update('delete', url);
+    await update('put', {url, title: toggle.dataset.bookmarkTitle.trim(), icon: toggle.dataset.bookmarkIcon});
+    if (toggle.getAttribute('aria-pressed') === 'true') swoosh();
   });
   clearButton.addEventListener('click', () => {
     clearButton.disabled = true;
