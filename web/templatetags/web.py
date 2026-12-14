@@ -186,6 +186,10 @@ def format_amount(value, currency, *, show_currency=True):
         if value >= 100_000:
             return f'{prefix}{_trim(value / 100_000)} lakh'
         return f'{prefix}{_indian_digits(int(value))}'
+    if value >= 1_000_000:
+        return f'{prefix}{_trim(value / 1_000_000)}M'
+    if value >= 100_000:
+        return f'{prefix}{_trim(value / 1_000)}K'
     return f'{prefix}{int(value):,}' if value == int(value) else f'{prefix}{value:,.2f}'
 
 
@@ -194,13 +198,13 @@ PERIODS = {c.AmountPeriod.PER_MONTH: ' / month', c.AmountPeriod.PER_YEAR: ' / ye
 
 @register.filter
 def amount(scheme, *, show_bounds=True):
-    """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to $50,000"."""
+    """The award value as the institution states it: "₹10 lakh – ₹1 crore / year", "Up to $50,000", "$250K – $1.5M"."""
     lo, hi, cur = scheme.amount_min, scheme.amount_max, scheme.currency
     if lo is None and hi is None:
         return ''
     if lo is not None and hi is not None and lo != hi:
         low, high = format_amount(lo, cur), format_amount(hi, cur, show_currency=False)
-        for unit in (' crore', ' lakh'):
+        for unit in (' crore', ' lakh', 'M', 'K'):
             if low.endswith(unit) and high.endswith(unit):
                 low = low.removesuffix(unit)
                 break

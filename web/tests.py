@@ -184,3 +184,19 @@ class RequirementsTests(TestCase):
             'open': ''})
         self.assertEqual(requirements(Scheme(career_stages=['any'])),
                          {'must': [], 'open': 'career stage and work location'})
+
+
+class AmountFormatTests(TestCase):
+    def test_folds_foreign_amounts_into_K_and_M(self):
+        from types import SimpleNamespace
+
+        from web.templatetags.web import amount, format_amount
+
+        for value, cur, text in [(950, 'USD', '$950'), (50000, 'EUR', '€50,000'), (150000, 'USD', '$150K'),
+                                 (2500000, 'GBP', '£2.5M'), (120000, 'JPY', 'JPY 120K'), (500000, 'INR', '₹5 lakh')]:
+            self.assertEqual(format_amount(value, cur), text)
+        s = SimpleNamespace(amount_min=50000, amount_max=200000, currency='USD', amount_period='')
+        self.assertEqual(amount(s), '$50,000 – $200K')
+        s.amount_min = 500000
+        s.amount_max = 2000000
+        self.assertEqual(amount(s), '$500K – $2M')

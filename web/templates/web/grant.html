@@ -34,9 +34,10 @@
         {% with value=scheme|amount %}{% if value %}
           <dd class="stat mb-2">{{ value }}</dd>
           {% with converted=scheme|inr_amount:exchange_rates %}{% if converted %}
-          <dd class="text-light">Approx. {{ converted }}</dd>
+          <dd class="text-light">Approx. {{ converted }}{% if scheme.duration_months %} (for {{ scheme.duration_months|duration }}){% endif %}</dd>
+          {% elif scheme.duration_months %}
+          <dd class="text-light">For {{ scheme.duration_months|duration }}</dd>
           {% endif %}{% endwith %}
-          {% if scheme.duration_months %}<dd class="text-light">For {{ scheme.duration_months|duration }}</dd>{% endif %}
         {% else %}
           <dd class="stat text-light mb-2">N/A</dd>
           <dd class="text-light">{% if scheme.duration_months %}For {{ scheme.duration_months|duration }}. {% endif %}See the official page</dd>
