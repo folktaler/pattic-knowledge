@@ -9,20 +9,20 @@
         {% for label in scheme.restricted_to|label_list:"RestrictedTo" %}<span class="badge" data-variant="secondary">{{ label }}</span>{% endfor %}
       </div>
       {% if scheme.excerpt and not compact %}<p class="text-light clamp"><small>{{ scheme.excerpt }}</small></p>{% endif %}
-    </div>
-    <div class="col-3 vstack justify-between">
-      <div class="vstack gap-1">
-        {% include 'web/includes/deadline.html' %}
-        {% include 'web/includes/days-left.html' %}
-      </div>
       {% with value=scheme|amount %}{% if value %}
-      <div class="vstack gap-1">
-        <strong>{{ value }}</strong>
+      <div class="amount hstack gap-2">
+        <strong class="badge" data-variant="secondary">{{ value }}</strong>
         {% with converted=scheme|inr_amount:exchange_rates %}{% if converted %}
         <small class="text-light">Approx. {{ converted }}</small>
         {% endif %}{% endwith %}
       </div>
       {% endif %}{% endwith %}
+    </div>
+    <div class="col-3">
+      <div class="vstack gap-1">
+        {% include 'web/includes/deadline.html' %}
+        {% include 'web/includes/days-left.html' %}
+      </div>
     </div>
   </article>
 </li>

@@ -21,6 +21,7 @@
   --font-bold: 500;
   --container-max: 1360px;
   --container-pad: clamp(16px, 4vw, 48px);
+  --squiggle: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='6'><path d='M0 3q3-3 6 0t6 0' fill='none' stroke='black' stroke-width='1.5'/></svg>") repeat-x;
   --primary: light-dark(#0046ae, #6fa3ff);
   --primary-foreground: light-dark(#fff, #0a1a33);
   --muted: light-dark(#f8f8f8, #27272a);
@@ -328,13 +329,22 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
 }
 
 .grant-list > li {
+  position: relative;
   margin: 0;
-  padding-block: var(--space-6);
-  border-bottom: 1px solid var(--border);
+  padding-block: var(--space-8);
 
-  &:last-child { border-bottom: 0; }
+  &:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 6px;
+    background: var(--border);
+    mask: var(--squiggle);
+  }
   > .row { column-gap: var(--space-8); }
   h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
+  .amount { align-items: baseline; margin-top: var(--space-5); }
+  .amount .badge { max-width: none; border-radius: var(--radius-medium); font-size: inherit; font-weight: 600; }
 }
 
 .pill,
@@ -598,6 +608,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
 
+    &::after { display: none; }
     .meta > :first-child { flex-basis: 100%; }
 
     .col-3 {
@@ -616,7 +627,7 @@ fieldset.group > button:has(+ .autocomp) { border-radius: 0 var(--radius-medium)
     inset: 0 0 auto;
     height: 6px;
     background: var(--border);
-    mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='6'><path d='M0 3q3-3 6 0t6 0' fill='none' stroke='black' stroke-width='1.5'/></svg>") repeat-x;
+    mask: var(--squiggle);
   }
 
   .filter-toggle:not([hidden]) {
