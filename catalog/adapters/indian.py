@@ -3,7 +3,9 @@ import json
 import re
 from copy import copy
 from dataclasses import dataclass, replace
+from datetime import datetime
 from urllib.parse import parse_qs, quote, urlsplit
+from zoneinfo import ZoneInfo
 
 from ..health import SourceError, observe
 from ..text import html_to_text
@@ -11,6 +13,8 @@ from .base import Adapter
 from .browser import SourceBlocked
 from .listing import Listing, ListingAdapter, NOISE, Programme, absolute
 from .ministry import MinistryAdapter
+
+IST = ZoneInfo('Asia/Kolkata')
 
 # Broad subject fields (Category slugs); a source's `fields` is its remit, see catalog.categories.
 N, E, M, A, S, H = ('natural-sciences', 'engineering-and-technology', 'medical-and-health-sciences',
@@ -133,6 +137,41 @@ class SerendipityAdapter(ListingAdapter):
         yield from ListingAdapter.calls(archive)
 
 
+class DBTAdapter(ListingAdapter):
+    """The call listing renders client-side from this JSON feed; reading it directly skips Chromium."""
+    feed, listing = '/data-view?name=call-for-proposals', '/offerings/call-for-proposals'
+
+    def calls(self):
+        body, _, final = self.download(self.feed)
+        try:
+            items = json.loads(body)
+        except ValueError:  # Eg. a challenge page or a browser-rendered fallback.
+            items = None
+        if not isinstance(items, list):
+            raise SourceError('selector_missing', f'Unexpected DBT feed at {final}', final)
+        listing, seen = absolute(self.base_url, self.listing), set()
+        for item in items:
+            title, url = (item.get('title') or '').strip(), (item.get('file_url') or '').strip()
+            target = absolute(self.base_url, url) if url else ''
+            if not title or not target or target in seen or NOISE.search(title):
+                continue
+            seen.add(target)
+            call = self.make_call(title, target, listing)
+            call.starts_at = dbt_date(item.get('start_date'))
+            # Rolling calls list a display window, not a deadline; leave it to the documents.
+            if not re.search(r'\brolling\b', title, re.I):
+                call.ends_at = dbt_date(item.get('end_date'), end=True)
+            yield call
+
+
+def dbt_date(value, end=False):
+    try:
+        day = datetime.strptime((value or '').strip(), '%d-%m-%Y')
+    except ValueError:
+        return None
+    return day.replace(hour=23, minute=59, second=59, tzinfo=IST) if end else day.replace(tzinfo=IST)
+
+
 @dataclass(frozen=True)
 class Source:
     name: str
@@ -167,8 +206,7 @@ SOURCES = {
         'climate-change-missions-ccm', 'nano-advanced-materials-division-namd', 'state-science-technology-programme-sstp-2',
     ), content='main, article, .entry-content, .about-fellow, #colab, .wrap-style, section.container-fluid, #divprojectformat'),
     'indiaalliance': Source('DBT/Wellcome Trust India Alliance', 'https://www.indiaalliance.org', fields=('biological-sciences', M), kind='private_foundation', adapter=IndiaAllianceAdapter),
-    'dbt': Source('Department of Biotechnology (DBT)', 'https://dbt.gov.in', fields=BIOTECH, rendered=True, listings=(
-        Listing('/offerings/call-for-proposals', 'table tbody tr', 'a[href*=".pdf"]', 'td:nth-child(2)'),)),
+    'dbt': Source('Department of Biotechnology (DBT)', 'https://dbt.gov.in', fields=BIOTECH, adapter=DBTAdapter),
     'birac': Source('Biotechnology Industry Research Assistance Council (BIRAC)', 'https://birac.nic.in', fields=BIOTECH, listings=(
         Listing('/cfp.php', 'a[href^="cfp_view.php?"]', heading='h4.heading'),
     ), programmes=(

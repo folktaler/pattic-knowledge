@@ -799,6 +799,31 @@ class ListingTests(TestCase):
             self.assertEqual(len(list(adapter.calls())), 2)
         self.assertEqual(len(job.health['warnings']), 1)
 
+    def test_dbt_json_feed_preserves_url_slugs_and_parses_ist_dates(self):
+        import json
+        from .adapters import ADAPTERS
+        from .health import SourceError
+        adapter = ADAPTERS['dbt'](None)
+        pdf = 'https://dbt.gov.in/storage/media/WKbbTLFeepwa0BDj5ZGM9yBHK7JyAFPTxFQWBYE4.pdf'
+        dated_pdf = 'https://dbt.gov.in/storage/media/dated.pdf'
+        payload = json.dumps([
+            {'title': 'Rolling Advertisement: Translational Networks', 'start_date': '07-09-2026', 'end_date': '07-09-2027', 'file_url': pdf},
+            {'title': 'Call for Proposals on Genomics', 'start_date': '01-11-2026', 'end_date': '15-01-2027', 'file_url': dated_pdf},
+            {'title': 'Result Notice of Shortlisted Candidates', 'start_date': '01-10-2026', 'end_date': '31-10-2026', 'file_url': 'https://dbt.gov.in/r.pdf'},
+            {'title': 'Call without file', 'start_date': '01-10-2026', 'end_date': '31-10-2026', 'file_url': None},
+        ]).encode()
+        with patch.object(adapter, 'download', return_value=(payload, {'Content-Type': 'application/json'}, adapter.base_url + adapter.feed)):
+            calls = list(adapter.calls())
+        self.assertEqual([c.official_url for c in calls], [pdf, dated_pdf])
+        self.assertEqual(calls[0].slug, 'dbt-7c7309e894b52849')
+        self.assertEqual(calls[0].starts_at.strftime('%Y-%m-%d %Z'), '2026-09-07 IST')
+        self.assertIsNone(calls[0].ends_at)
+        self.assertEqual(calls[1].ends_at.strftime('%Y-%m-%d %H:%M:%S %Z'), '2027-01-15 23:59:59 IST')
+        with patch.object(adapter, 'download', return_value=(b'<html>Blocked</html>', {}, adapter.base_url + adapter.feed)), \
+                self.assertRaisesRegex(SourceError, 'Unexpected DBT feed'):
+            list(adapter.calls())
+
+
 class BrowserFallbackTests(TestCase):
     def test_chromium_launch_has_a_deadline_and_cleans_up_after_attach_failure(self):
         from .adapters import browser

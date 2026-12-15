@@ -9,6 +9,8 @@ from bs4 import BeautifulSoup
 from .indian import A, E, H, M, N, S, SCIENCE, Source
 from .listing import Listing, ListingAdapter, Programme, absolute
 
+WORD = r'\.docx?(?:$|[?#])'
+
 
 class NationalMSAdapter(ListingAdapter):
     """Keep the handbook's shared policies and the two programmes we discover."""
@@ -555,8 +557,9 @@ SOURCES = {
     'mq': Source('MQ Mental Health Research', 'https://www.mqmentalhealth.org', context_limit=180_000, fields=('psychology-and-cognitive-sciences', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
         Programme('MQ Schizophrenia Research Fellowship', '/schizophrenia-research-fellowship/'),
     )),
-    'simons': Source('Simons Foundation', 'https://www.simonsfoundation.org', fields=('mathematics', 'physical-sciences', 'computer-and-information-sciences'), kind='private_foundation', country='US', programmes=(
+    'simons': Source('Simons Foundation', 'https://www.simonsfoundation.org', fields=('mathematics', 'physical-sciences', 'computer-and-information-sciences'), field_rules=((r'SFARI', ('biological-sciences', 'basic-medicine', 'clinical-medicine', 'psychology-and-cognitive-sciences')),), kind='private_foundation', country='US', programmes=(
         Programme('Simons Foundation Targeted Grants in MPS', '/funding/targeted-grants-in-mps/'),
+        Programme('SFARI New Ideas Award', '/funding/new-ideas-request-for-applications/'),
     )),
     'sony': Source('Sony Group Corporation', 'https://www.sony.com', fields=(E, N), kind='corporate', country='JP', programmes=(
         Programme('Sony Research Award Program', '/en/SonyInfo/research-award-program/'),
@@ -1463,4 +1466,73 @@ SOURCES = {
         Programme('MEXT Research Student Scholarship (Japan)', '/Education/Research_Student.html'),
     ), content='body', context_limit=90_000, attachment_hosts=('www.studyinjapan.go.jp',),
        attachment_exclude=r'APPLICATION(?:%20|_| )FORM|Recommendation|CERTIFICATE|Placement|Provisional|Field%20of%20Study'),
+    'gacd': Source('Global Alliance for Chronic Diseases (GACD)', 'https://www.gacd.org', fields=('health-sciences', 'clinical-medicine'), kind='intergovernmental', country='', listings=(
+        Listing('/funding/current-funding-calls',
+                'main a[href*="/funding/current-funding-calls/"]:not([href*="multisectors"]):not([href*="multiple-long-term-conditions"])',
+                heading='h1'),
+    ), content='main', attachment_exclude=WORD + r'|webinar|slides'),
+    'curepsp': Source('CurePSP', 'https://www.psp.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', programmes=(
+        Programme('CurePSP Biomarker Accelerator Program', '/biomarker-accelerator-application'),
+        Programme('CurePSP New Investigator Award', '/for-researchers'),
+    ), content='main'),
+    'runx1': Source("RUNX1 Research Program & Alex's Lemonade Stand Foundation", 'https://www.runx1-fpd.org', fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='US', programmes=(
+        Programme('RRP–ALSF RUNX1 Early Career Investigator Grant', '/runx1-researchers'),
+    ), content='section[data-section-id]:has(a[href*="RRP-ALSF"])'),
+    'rainwater': Source('Rainwater Charitable Foundation', 'https://rainwatercharitablefoundation.org', fields=('basic-medicine', 'clinical-medicine', 'medical-biotechnology'), kind='private_foundation', country='US', programmes=(
+        Programme('Rainwater Sprint-to-Lead Drug Discovery Grant', '/medical-research-program/s2l/'),
+    ), content='main'),
+    'ffb': Source('Foundation Fighting Blindness (FFB)', 'https://www.fightingblindness.org', context_limit=100_000, fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', programmes=(
+        Programme('FFB Career Development Award', '/career-development-program-cda'),
+        Programme('FFB Brint Family Translational Research Award', '/translational-research'),
+        Programme('FFB Individual Investigator Research Award', '/individual-investigator-research-award'),
+    ), content='[role=main]', attachment_exclude=WORD + r'|Proposer|Navigating|Inst-Agreement|TARGET.*PRODUCT.*PROFILE'),
+    'curealz': Source("Cure Alzheimer's Fund", 'https://curealz.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', programmes=(
+        Programme("Cure Alzheimer's Fund Research Grants", '/the-research/grant-process/'),
+    ), content='article'),
+    'markfoundation': Source('The Mark Foundation for Cancer Research', 'https://themarkfoundation.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', listings=(
+        Listing('/aspire/', 'main a[href*="request-for-proposals"]', heading='h1'),
+    ), programmes=(
+        Programme('Mark Foundation Endeavor Award', '/endeavor/'),
+        Programme('Mark Foundation Emerging Leader Award', '/emerging-leader-award-2/'),
+        Programme('Mark Foundation ASPIRE Award', '/aspire/'),
+    ), content='main'),
+    'ocra': Source('Ovarian Cancer Research Alliance (OCRA)', 'https://ocrahope.org', context_limit=120_000, fields=('clinical-medicine', 'basic-medicine', 'health-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('OCRA Research Grants (CRDG, ECIG, Health Equity & Rivkin Pilot)', '/research/information-for-researchers/apply-for-a-grant/'),
+    ), content='main', attachment_exclude=r'AI-Accelerator|Mentored|Terms-and-Conditions'),
+    'wcr': Source('Worldwide Cancer Research', 'https://www.worldwidecancerresearch.org', context_limit=180_000, fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
+        Programme('Worldwide Cancer Research Project Grants', '/for-researchers/'),
+    ), content='main', attachment_exclude=r'exemplar'),
+    'wcrf': Source('World Cancer Research Fund International (WCRF)', 'https://www.wcrf.org', fields=('clinical-medicine', 'health-sciences'), kind='private_foundation', country='GB', programmes=(
+        Programme('WCRF Regular Grant Programme (Investigator Initiated & Pilot Grants)', '/research-policy/our-grant-programmes/regular-grant-programme/',
+                  ('/research-policy/our-grant-programmes/faqs-for-research-grant-applicants/',)),
+        Programme('WCRF INSPIRE Research Challenge', '/research-policy/our-grant-programmes/inspire-research-challenge/',
+                  ('/research-policy/our-grant-programmes/faqs-for-research-grant-applicants/',)),
+    ), content='main'),
+    'cancergrandchallenges': Source('Cancer Grand Challenges', 'https://www.cancergrandchallenges.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='GB', programmes=(
+        Programme('Cancer Grand Challenges', '/apply-for-a-challenge'),
+    ), content='main'),
+    'ash': Source('American Society of Hematology (ASH)', 'https://www.hematology.org', fields=('clinical-medicine', 'basic-medicine'), kind='academy', country='US', programmes=(
+        Programme('ASH Global Research Award', '/career-advancement/awards-and-training-programs/career-enhancement-and-training/global-research-award',
+                  ('/Career-Advancement/Awards-and-Training-Programs/Career-Enhancement-and-Training/Global-Research-Award/Apply',)),
+    ), content='main'),
+    'isneph': Source('International Society of Nephrology (ISN)', 'https://www.theisn.org', context_limit=100_000, fields=('clinical-medicine', 'health-sciences'), kind='academy', country='BE', programmes=(
+        Programme('ISN Clinical Research Program', '/in-action/grants/isn-clinical-research/'),
+    ), content='#content', attachment_exclude=WORD + r'|Regional-Coordinators'),
+    'leducq': Source('Leducq Foundation', 'https://www.fondationleducq.org', fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='FR', programmes=(
+        Programme('Leducq International Networks of Excellence Program', '/international-networks-of-excellence-how-to-apply/how-to-apply/',
+                  ('/international-networks-of-excellence-how-to-apply/how-to-apply/application-timetable/',)),
+    ), content='#content'),
+    'asf': Source('Autism Science Foundation (ASF)', 'https://autismsciencefoundation.org', fields=('basic-medicine', 'clinical-medicine', 'psychology-and-cognitive-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('ASF Profound Autism Pilot Grants', '/apply-for-a-profound-autism-pilot-grant/'),
+        Programme('ASF Research Accelerator Grants', '/apply-for-a-research-accelerator-grant/'),
+    ), content='main', attachment_exclude=r'StrategicPlan'),
+    'escmid': Source('European Society of Clinical Microbiology and Infectious Diseases (ESCMID)', 'https://www.escmid.org', fields=('clinical-medicine', 'basic-medicine', 'health-sciences'), kind='academy', country='CH', programmes=(
+        Programme('ESCMID Research Grants', '/science-research/grants-awards/research-grants/'),
+    ), content='section', attachment_exclude=WORD),
+    'gfi': Source('The Good Food Institute (GFI)', 'https://gfi.org', fields=('industrial-biotechnology', 'agricultural-biotechnology', 'biological-sciences', 'other-agricultural-sciences'), kind='private_foundation', country='US', programmes=(
+        Programme('GFI Competitive Research Grant Program', '/researchgrants/'),
+    ), content='main'),
+    'impetus': Source('Impetus Grants', 'https://norn.group', fields=('biological-sciences', 'basic-medicine', 'computer-and-information-sciences'), kind='private_foundation', country='US', listings=(
+        Listing('/impetus-grants', 'main a[href^="/impetus-grants/round-"]', heading='h1'),
+    ), content='main'),
 }

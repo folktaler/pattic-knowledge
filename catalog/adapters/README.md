@@ -1,13 +1,14 @@
 # Official sources
 
-`indian.py` registers 94 Indian sources in addition to ANRF; `international.py` registers 340
+`indian.py` registers 94 Indian sources in addition to ANRF; `international.py` registers 358
 foreign and multinational institutions open to researchers in India. Settings → Adapters
 uses this registry; existing enabled selections are unchanged. Aggregators and
 university discovery portals are excluded. University-hosted funding programmes
 (STARS, EMSTAR, Azim Premji research grants) are included.
 
 - `Adapter`: bounded downloads, per-host pacing, retries, caching, snapshots and extraction/publication.
-- `ListingAdapter`: HTML selectors, pagination, stable URL identities, programme pages and linked PDF/DOC attachments. Qualcomm, Wellcome, Gates Grand Challenges, DAAD, DBT and Wildlife Acoustics always render HTML. All adapters can use the shared Chromium fallback.
+- `ListingAdapter`: HTML selectors, pagination, stable URL identities, programme pages and linked PDF/DOC attachments. Qualcomm, Wellcome, Gates Grand Challenges, DAAD and Wildlife Acoustics always render HTML. All adapters can use the shared Chromium fallback.
+- `DBTAdapter`: reads DBT's `data-view?name=call-for-proposals` JSON feed without Chromium, keeping stable URL slugs.
 - `MinistryAdapter`: public WordPress feeds and linked central-document records (DST, DHR, DSIR, MoES, MNRE, MeitY), plus standing `schemes_and_services` records read as JSON because their public pages are empty JavaScript shells.
 - `CSIRAdapter`: HRDG page URLs embed rotating content IDs, so programmes are resolved by stable menu ID.
 - `DSTAdapter`: also reads the OnlineDST e-PMS call table, which lists calls the CMS feed omits. e-PMS failures are warnings, and calls already in the feed are skipped.

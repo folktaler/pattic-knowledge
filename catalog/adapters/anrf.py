@@ -7,17 +7,15 @@ returned: older rounds keep what was extracted while they were current.
 import json
 from datetime import datetime
 from urllib.parse import urljoin
-from zoneinfo import ZoneInfo
 
 from django.utils.text import slugify
 
 from .base import Adapter, Call
-from .indian import A, E, H, M, N, S
+from .indian import IST, A, E, H, M, N, S
 
 BASE = 'https://anrfonline.in/ANRF/'
 DATED = BASE + 'resources/app_srv/serb/gl/jssrc/schemeinterval.js'
 ROLLING = BASE + 'resources/app_srv/serb/gl/jssrc/schemeintervalnew.js'
-IST = ZoneInfo('Asia/Kolkata')
 # Schedule links that redirect to the homepage, with the pages the homepage menu links to.
 LINKS = {'MRE': '/ANRF/mahare_anrf', 'MLD': '/ANRF/lpf_anrf'}
 # Standing schemes whose pages are absent from both schedule feeds: code → (name, page).
