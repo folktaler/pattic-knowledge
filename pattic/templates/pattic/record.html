@@ -20,6 +20,7 @@
           {% if item.source_url %}<a class="button" href="{{ item.source_url }}" rel="noopener">{% include 'pattic/includes/out-icon.html' %}<span>{{ source_button }}</span></a>{% endif %}
         </div>
         <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
+          {% if pdf_url %}<a class="button outline small" href="{{ pdf_url }}" rel="nofollow">{% include 'pattic/includes/download-icon.html' %}<span>Download PDF</span></a>{% endif %}
           {% include 'pattic/includes/save-button.html' with label=True %}
           {% include 'web/includes/share-button.html' with small=True %}
           {% if edit_url %}<a class="button outline small" href="{{ edit_url }}"><span>Edit item</span></a>{% endif %}

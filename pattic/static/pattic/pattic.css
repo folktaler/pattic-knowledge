@@ -130,4 +130,5 @@ button.link {
 
 @media (max-width: 768px) {
   .grant-list > li .meta > .kind:first-child { flex: none; }
+  .hero-actions .record-tools :is(.button, button) { flex-basis: auto; }
 }

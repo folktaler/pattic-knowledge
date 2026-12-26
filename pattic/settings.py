@@ -10,6 +10,10 @@ ROOT_URLCONF = 'pattic.urls'
 # "API & MCP" page links to it, and shows nothing while it is empty.
 PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 
+# typst-service, which lays out a record as a PDF (pattic.pdf). Record pages show "Download PDF" once the key is set.
+PATTIC_TYPST_URL = os.getenv('PATTIC_TYPST_URL', 'https://typst.folktaler.com').rstrip('/')
+PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
+
 # Read-only source APIs (pattic.sources).
 DISCOURSE_SITE = os.getenv('DISCOURSE_SITE', '')
 DISCOURSE_API_KEY = os.getenv('DISCOURSE_API_KEY', '')

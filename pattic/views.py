@@ -1,28 +1,32 @@
 """Public pages for the knowledge records, built on web.views, web.search and the web templates."""
 import calendar as cal
+import logging
 from collections import Counter
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.contrib.postgres.search import SearchRank
 from django.core.paginator import Paginator
 from django.db.models import Case, Q, TextField, Value, When
 from django.db.models.functions import Concat
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.cache import cache_control
+from django.views.decorators.cache import cache_control, never_cache
 
 from web import search
 from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import public, seo
+from . import pdf, public, seo
 from .models import JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
 
+logger = logging.getLogger(__name__)
 # A law area that is not published must not be findable either.
 LIVE_LAW = Case(When(law_area__live=True, then=Concat('law_area__name', Value(' '), search._lines('law_area__aliases'),
                                                            output_field=TextField())),
@@ -198,6 +202,7 @@ def record(request, kind, slug):
     trail = [(area.name, 'law', area.slug)] if area else [(plural, c.KIND_PATHS[item.kind])]
     return render(request, 'pattic/record.html', {
         'item': item, 'status_label': STATUS_LABELS[item.status], 'source_button': source_button(item),
+        'pdf_url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf', args=[item.slug]) if settings.PATTIC_TYPST_KEY else '',
         'nav_path': reverse(c.KIND_PATHS[item.kind]),
         'crumb': {'label': trail[0][0], 'url': reverse(trail[0][1], args=trail[0][2:])},
         'related': related(item),
@@ -206,6 +211,23 @@ def record(request, kind, slug):
         'ld': seo.record(request, item),
         'breadcrumbs': seo.breadcrumbs(request, *trail, (item.title, f'{c.KIND_PATHS[item.kind]}-record', item.slug)),
     })
+
+
+@never_cache
+def record_pdf(request, kind, slug):
+    """The record as a PDF, for exactly the records that have a page."""
+    item = get_object_or_404(public.with_details(public.items()), slug=slug)
+    if item.kind != kind:
+        return redirect(f'{c.KIND_PATHS[item.kind]}-pdf', item.slug)
+    try:
+        content = pdf.render(request, item, STATUS_LABELS[item.status], related(item))
+    except pdf.PdfError as error:
+        logger.error('No PDF for %s: %s', item.slug, error)
+        return render(request, 'pattic/pdf_error.html', {'item': item, 'refused': error.refused}, status=503)
+    return HttpResponse(content, content_type='application/pdf', headers={
+        'Content-Disposition': f'attachment; filename="{item.slug}.pdf"',
+        # Search engines should list the page rather than its PDF.
+        'Link': f'<{request.build_absolute_uri(item.get_absolute_url())}>; rel="canonical"'})
 
 
 def contributors(request):
