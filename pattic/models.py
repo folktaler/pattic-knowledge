@@ -3,6 +3,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from modelcluster.fields import ParentalKey
@@ -57,6 +58,9 @@ class LawArea(EditorialRecord, index.Indexed):
     def __str__(self):
         return self.name
 
+    def get_absolute_url(self):
+        return reverse('law', args=[self.slug])
+
 
 class Contributor(EditorialRecord, index.Indexed):
     """Who a record is credited to, as catalog.models.Organization is for funders."""
@@ -84,6 +88,9 @@ class Contributor(EditorialRecord, index.Indexed):
 
     def __str__(self):
         return self.name
+
+    def get_absolute_url(self):
+        return reverse('contributor', args=[self.slug])
 
     def clean(self):
         super().clean()
@@ -173,6 +180,24 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             self.slug = '-'.join(re.findall(r'[a-z0-9]+', slugify(self.title)))[:200].strip('-')
             if not self.slug:
                 raise ValidationError({'slug': 'Enter a slug. One could not be made from the title.'})
+
+    # The date a list shows: the first of these that is set. A library page is kept up to date, so it shows when that was.
+    DATES = ('answered_at', 'asked_at', 'published_at', 'source_updated_at')
+
+    def get_absolute_url(self):
+        return reverse(f'{c.KIND_PATHS[self.kind]}-record', args=[self.slug]) if self.kind else ''
+
+    @property
+    def shown_date(self):
+        labels = dict(zip(self.DATES, ('Answered', 'Asked', 'Published', 'Updated')))
+        names = reversed(self.DATES) if self.source == c.Source.LIBRARY else self.DATES
+        for name, label in ((name, labels[name]) for name in names):
+            if getattr(self, name):
+                return {'label': label, 'at': getattr(self, name)}
+
+    @property
+    def public_law_area(self):
+        return self.law_area if self.law_area and self.law_area.live else None
 
     def with_content_json(self, content):
         # Only live records protect a law area; a revision can name one that has since been deleted.

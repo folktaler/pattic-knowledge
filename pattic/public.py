@@ -1,0 +1,50 @@
+"""What the public site, its API, its MCP tools and the sitemap may show. They all read records through here."""
+from django.db.models import Case, Count, F, Max, Min, Prefetch, Q, Value, When
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from . import choices as c
+from .models import Contributor, Credit, DueDate, KnowledgeItem, LawArea
+
+# A record waits for an editor while it has no kind or its status is "Needs review", even if it was published.
+STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER, c.Status.SUPERSEDED]
+
+
+def contributors():
+    return Contributor.objects.filter(live=True, needs_review=False)
+
+
+def law_areas():
+    return LawArea.objects.filter(live=True)
+
+
+def items():
+    return KnowledgeItem.objects.filter(live=True, kind__in=c.Kind.values, status__in=STATUSES)
+
+
+def with_details(rows):
+    """rows with what a list row or page prints: the law area, public credits, and the due dates around today."""
+    today = timezone.localdate()
+    return rows.select_related('law_area').prefetch_related(
+        Prefetch('credits', Credit.objects.filter(contributor__in=contributors()).select_related('contributor'),
+                 to_attr='public_credits'),
+        Prefetch('due_dates', DueDate.objects.order_by('due_on', 'label'), to_attr='all_due_dates'),
+    ).annotate(next_due=Min('due_dates__due_on', filter=Q(due_dates__due_on__gte=today)),
+               last_due=Max('due_dates__due_on'))
+
+
+def newest(rows):
+    """By KnowledgeItem.shown_date."""
+    updated = Case(When(source=c.Source.LIBRARY, then=F('source_updated_at')))
+    return rows.annotate(shown_at=Coalesce(updated, *KnowledgeItem.DATES)).order_by(F('shown_at').desc(nulls_last=True), '-pk')
+
+
+def by_due_date(rows):
+    """Next due first; those with only past dates follow, the latest first. rows come from with_details."""
+    return rows.order_by(Case(When(next_due=None, then=Value(1)), default=Value(0)), 'next_due', '-last_due', 'title', 'pk')
+
+
+def with_counts(rows, path, **conditions):
+    """Law areas or contributors with `count`, the number of public records on the given relation."""
+    q = Q(**{f'{path}live': True, f'{path}kind__in': c.Kind.values, f'{path}status__in': STATUSES})
+    return rows.annotate(count=Count(path.removesuffix('__') + '__pk', filter=q, distinct=True))

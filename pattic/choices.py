@@ -9,6 +9,9 @@ class Kind(models.TextChoices):
     CONCEPT = 'concept', 'Concept'
 
 
+# Where each kind's list lives. Its records are below it, eg: /answers/can-a-trust-run-a-school/.
+KIND_PATHS = {Kind.QA: 'answers', Kind.ANNOUNCEMENT: 'updates', Kind.DEADLINE: 'deadlines', Kind.COURSE: 'courses',
+              Kind.CONCEPT: 'concepts'}
 NO_KIND = 'none'  # Offered to the LLM step, and to the admin filter, for records that wait on the review list.
 
 
