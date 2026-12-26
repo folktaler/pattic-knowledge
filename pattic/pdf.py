@@ -59,6 +59,8 @@ def card(request, item, status, related):
             boxes.append((credit_label, credits or source, ', '.join(filter(None, [credits and source, dated]))))
         boxes.append(('Status', status, f'Checked {day(item.last_verified_at)}' if item.last_verified_at else ''))
     sections = []
+    if item.kind == c.Kind.QA and item.question:
+        sections.append({'heading': 'Question', 'lines': [item.question]})
     if item.body:
         heading = {c.Kind.QA: 'Short answer', c.Kind.CONCEPT: 'In plain words'}.get(item.kind, 'Summary')
         sections.append({'heading': heading, 'markdown': item.body})

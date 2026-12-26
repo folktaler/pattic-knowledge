@@ -62,9 +62,15 @@
 <div class="container">
   <div class="row record">
     <article class="col-8">
+      {% if item.kind == 'qa' and item.question %}<section id="question">
+        <h2>Question</h2>
+        <div class="prose">{{ item.question|linebreaks }}</div>
+      </section>{% endif %}
+
       {% if item.body %}<section id="body">
         <h2>{% if item.kind == 'qa' %}Short answer{% elif item.kind == 'concept' %}In plain words{% else %}Summary{% endif %}</h2>
         <div class="prose">{{ item.body|markdown }}</div>
+        {% include 'pattic/includes/forum-link.html' %}
       </section>{% endif %}
 
       {% if item.kind == 'deadline' and item.all_due_dates %}<section aria-labelledby="dates-heading">
@@ -89,7 +95,7 @@
           {% if item.source_updated_at %}<div><dt>Original last updated</dt><dd>{{ item.source_updated_at|date:"j M Y" }}</dd></div>{% endif %}
           <div><dt>Status</dt><dd>{{ status_label }}</dd></div>
         </dl>
-        {% if item.kind == 'qa' and item.source == 'forum' and item.status != 'awaiting_answer' %}<p class="mt-4"><a href="{{ item.source_url }}" rel="noopener">Read the full answer and follow-up replies on the PATTIC forum →</a></p>{% endif %}
+        {% if not item.body %}{% include 'pattic/includes/forum-link.html' %}{% endif %}
       </section>
 
       {% if related %}<section aria-labelledby="related-heading">

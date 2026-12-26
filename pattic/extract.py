@@ -4,7 +4,7 @@ As in catalog.llm, unknown is an empty string or list, and every fact comes with
 from catalog import llm
 from catalog.llm import array, enum, optional, rule, text
 
-from .choices import ContributorKind, JobArea
+from .choices import ContributorKind, JobArea, Kind
 
 QUOTE = text('A short excerpt copied word for word from the text that supports it.')
 
@@ -43,7 +43,7 @@ EXTRACT = f'''You draft a short record about one item from a compliance knowledg
 
 What the summary says depends on the kind given with the item:
 - qa: the answer. If no reply answers the question, say only what is asked, without mentioning that nobody has answered.
-- announcement: what changed, for whom and from when.
+- announcement: what changed, for whom and from when. For a compliance calendar: the period it covers and the main filings it lists.
 - course: what it covers, who it is for and, if stated, when it takes place.
 - concept: what the term means.
 Write about the subject itself, not about the item: never "the reply says", "the post asks" or "this item covers".
@@ -54,7 +54,7 @@ ANONYMOUS = f'''{EXTRACT}
 
 The member who asked this question is anonymous. Nothing you write may identify them or their organisation.
 - In identifying, list every such detail in the item, copied exactly: the name of the asker, of their organisation or of people in it; registration numbers, PAN and other numbers issued to them; phone numbers, email and web addresses; and a place or project that points to that one organisation. Not the names of government bodies, banks, laws or forms, and not the people who reply. Empty if there are none.
-- Leave these details out of the title, the summary and every other field, also when a reply repeats them. Never say that something was left out.
+- Leave these details out of the title, the summary, the question, the answer and every other field, also when a reply repeats them. Never say that something was left out.
 - Keep the facts the answer depends on, in general form, eg: "a trust registered in 2019" or "a non-profit in Kerala".'''
 
 
@@ -63,6 +63,7 @@ DEADLINES = f'''You list the filings on a compliance calendar for Indian non-pro
 {RULES}
 - A filing that recurs, eg: every month, is one entry with several dates. Variants with different dates, eg: for different states, are separate entries.
 - A line can hold several filings for one date. Each goes to its own entry.
+- When names used before are listed at the end, use the same name again for the same filing.
 - Include every dated line. Take the year from the heading the line is under.'''
 
 SPLIT = '''You find the questions on an FAQ page. Every heading in the text is preceded by a line such as [[heading 12]].
@@ -85,22 +86,32 @@ def classify_schema(options):
 
 
 def law_area(areas):
-    listed = '; '.join(f'{area.slug} ({", ".join([area.name, *area.aliases])})' for area in areas)
+    listed = '; '.join(f'{area.slug} ({", ".join([area.name, *area.aliases])}{": " + area.description.strip() if area.description.strip() else ""})'
+                       for area in areas)
     return rule(f'The one area of law it is mainly about: {listed}. Empty if none fits.',
                 {'type': 'string', 'enum': ['', *[area.slug for area in areas]]})
 
 
-def extract_schema(areas):
+QUESTION = {
+    'question': text('What is asked, written out in one to three plain sentences as the person asking would put it, with the facts that the '
+                     'answer depends on. No greeting, thanks or name.'),
+    'short_answer': text('The answer in about 100 words, or fewer if the text says less, as Markdown: short paragraphs, or a list with "- " for '
+                         'several conditions or steps. No headings or links. Give what to do, with the conditions and exceptions the text states. '
+                         'Never say how many conditions or steps there are, or shorten a name to its initials, unless the text does. Write about the subject only: '
+                         'never mention a reply, a source or a question that is left open. Empty if nothing in the text answers the question.')}
+
+
+def extract_schema(areas, kind=''):
     return record(
         title=text("The item's own title if it says what the item is about, without numbering, emojis or a site name. "
                    'Otherwise a short factual title in sentence case.'),
         summary=text('Two or three short sentences, under 60 words in all.'),
-        law_area=law_area(areas), sections=SECTIONS, contributors=CONTRIBUTORS,
+        **(QUESTION if kind == Kind.QA else {}), law_area=law_area(areas), sections=SECTIONS, contributors=CONTRIBUTORS,
         posts=rule('Numbers of the forum posts used. Empty for anything that is not a forum item.', array({'type': 'integer'})))
 
 
-def anonymous_schema(areas):
-    schema = extract_schema(areas)
+def anonymous_schema(areas, kind=''):
+    schema = extract_schema(areas, kind)
     return record(identifying=array(record(
         detail={'type': 'string'},
         type={'type': 'string', 'enum': ['person', 'organisation', 'number_or_contact', 'place_or_project']})), **schema['properties'])

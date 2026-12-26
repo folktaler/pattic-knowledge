@@ -31,7 +31,7 @@ TOOLS = dict([
          'non-profits. Returns paginated summaries, each with a link to its original source.',
          api.knowledge, '/api/knowledge/', {**FILTERS, 'kind': one_of(Kind.values, 'Kinds of record. qa is a question with its answer.'),
          'sort': string('Default relevance with q, otherwise newest. due puts the next due date first.', enum=list(api.SORTS)), **PAGING}),
-    tool('get_record', 'One full record: summary, law area, sections cited, credits, due dates, status and source link.',
+    tool('get_record', 'One full record: summary, the question and short answer of a qa, law area, sections cited, credits, due dates, status and source link.',
          api.record, '/api/knowledge/{slug}/', {'slug': SLUG}, ['slug']),
     tool('list_deadlines', 'Compliance due dates in date order, one result per date.', api.deadlines, '/api/deadlines/',
          {**FILTERS, 'from': string('First day, as YYYY-MM-DD. Default today.', **DAY),

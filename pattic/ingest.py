@@ -16,7 +16,7 @@ from catalog import llm
 from catalog.evidence import canonical
 
 from . import extract, privacy, questions
-from .choices import NO_KIND, ContributorKind, Kind, Outcome, Status
+from .choices import NO_KIND, ContributorKind, Kind, Outcome, Source, Status
 from .evidence import Checker
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord, value
 from .sources.base import Item
@@ -25,6 +25,7 @@ from .sources.jobs import JOB
 # Forum accounts that never get a credit: the one that relays anonymous questions, and the software's own.
 UNCREDITED = {privacy.RELAY, 'system', 'discobot'}
 UNTITLED = 'Anonymous question'
+PUBLISHER = 'PATTIC'  # Credited for a library page or newsletter that names no author.
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
 COMPANY_FORMS = {'inc', 'limited', 'llp', 'ltd', 'private', 'pvt'}
 
@@ -81,6 +82,11 @@ def unique_slug(model, slug, length):
         number += 1
         slug = f'{base[:length - len(str(number)) - 1].strip("-")}-{number}'
     return slug
+
+
+def authors(item, credits):
+    """Whoever is credited for the item, or else the publisher. Nobody is credited for a forum post without an answer."""
+    return credits or ([contributor(PUBLISHER, ContributorKind.ORGANISATION)] if item.source in (Source.LIBRARY, Source.NEWSLETTER) else [])
 
 
 def source_text(item):
@@ -143,6 +149,7 @@ class Ingest:
 
     def single(self, item):
         """One source item, one record."""
+        self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
         spent, kind, reason = [], item.kind, item.review
         if item.options:
             answer = self.ask(settings.PATTIC_CLASSIFY_MODEL, extract.CLASSIFY, extract.classify_schema(item.options),
@@ -155,8 +162,8 @@ class Ingest:
         text = source_text(item)
         checker = Checker(text)
         anonymous = privacy.is_anonymous(item)
-        prompt, schema = ((extract.ANONYMOUS, extract.anonymous_schema(areas)) if anonymous else
-                          (extract.EXTRACT, extract.extract_schema(areas)))
+        prompt, schema = ((extract.ANONYMOUS, extract.anonymous_schema(areas, kind)) if anonymous else
+                          (extract.EXTRACT, extract.extract_schema(areas, kind)))
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, prompt, schema, f'Kind: {kind or "not known"}\n\n{text}', spent)
         fallback, identity, askers = item.title, None, set()
         if anonymous:
@@ -168,11 +175,15 @@ class Ingest:
         # A forum answer is credited to whoever replied, not to names within the reply. A record nobody has placed yet
         # is credited to nobody: its posts may be greetings.
         named = [] if not kind or (item.posts and kind == Kind.QA) else checker.contributors(answer['contributors'])
+        waiting = bool(item.posts) and kind == Kind.QA and not posts
         values = {
             'kind': kind, 'title': checker.prose('title', answer['title'])[:500] or fallback,
-            'summary': checker.prose('summary', answer['summary']), 'sections_cited': checker.sections(answer['sections']),
+            'summary': checker.prose('summary', answer['summary']),
+            'question': checker.prose('question', answer['question']) if kind == Kind.QA else '',
+            'body': checker.prose('short answer', answer['short_answer'], markdown=True) if kind == Kind.QA and not waiting else '',
+            'sections_cited': checker.sections(answer['sections']),
             'law_area': next((area for area in areas if area.slug == answer['law_area']), None),
-            'status': Status.AWAITING_ANSWER if item.posts and kind == Kind.QA and not posts else Status.NEEDS_REVIEW,
+            'status': Status.AWAITING_ANSWER if waiting else Status.NEEDS_REVIEW,
             'source_url': item.source_url, 'published_at': item.published_at,
             'asked_at': item.asked_at if kind == Kind.QA else None,
             'answered_at': (item.answered_at or max((post.created_at for post in posts), default=None))
@@ -188,6 +199,8 @@ class Ingest:
             people = {post.username: post.author for post in posts if kind and post.username not in UNCREDITED | askers}
             values['credits'] = [*(contributor(name, ContributorKind.PERSON, username, unsure) for username, name in people.items()),
                                  *(contributor(entry['name'], entry['kind']) for entry in [*credits, *named])]
+            if kind:
+                values['credits'] = authors(item, values['credits'])
             checker.notes += [identity.redact(note) for note in unsure] if identity else unsure
             self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes])
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
@@ -195,9 +208,9 @@ class Ingest:
     @staticmethod
     def anonymise(answer, item, identity, checker):
         """Empty whatever still identifies the asker. Returns the title to use if the drafted one is refused."""
-        for name in ('title', 'summary'):
-            if identity.named_in(answer[name]):
-                checker.notes.append(f'{name} refused: it could identify the member who asked')
+        for name in ('title', 'summary', 'question', 'short_answer'):
+            if identity.named_in(answer.get(name, '')):
+                checker.notes.append(f'{name.replace("_", " ")} refused: it could identify the member who asked')
                 answer[name] = ''
         for name, field in (('sections', 'section'), ('contributors', 'name')):
             answer[name] = [entry for entry in answer[name] if not identity.named_in(entry[field])]
@@ -253,10 +266,14 @@ class Ingest:
         spent, areas, locked = [], list(LawArea.objects.all()), False
         text = source_text(item)
         checker = Checker(text)
-        answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas), text, spent)
+        # A filing is known by its name, so the last reading's names keep its record when the page is read again.
+        last = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
+        names = '\n'.join(last.evidence.get('due_dates', {})) if last else ''
+        answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas),
+                          f'{text}\n\nNames used before:\n{names}' if names else text, spent)
         credits = checker.contributors(answer['contributors'])
         with transaction.atomic():
-            credits = [contributor(entry['name'], entry['kind']) for entry in credits]
+            credits = authors(item, [contributor(entry['name'], entry['kind']) for entry in credits])
             kept = set()
             for filing in answer['filings']:
                 before, name = len(checker.notes), filing['name'].strip()

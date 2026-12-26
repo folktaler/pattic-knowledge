@@ -19,7 +19,7 @@ from catalog.models import EditorialRecord, validate_slug
 from . import choices as c
 
 # Fields that automated filling may set, and that an editor's change therefore protects.
-FIELDS_MANAGED = ('kind', 'title', 'summary', 'body', 'law_area', 'sections_cited', 'status', 'credits', 'applies_to',
+FIELDS_MANAGED = ('kind', 'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'status', 'credits', 'applies_to',
                   'portal', 'due_dates', 'source_url', 'published_at', 'asked_at', 'answered_at')
 
 
@@ -105,7 +105,8 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     slug = models.SlugField(max_length=200, unique=True, blank=True, validators=[validate_slug],
                             help_text='Generated from the title if empty.')
     summary = models.TextField(blank=True)
-    body = models.TextField(blank=True, help_text='Markdown.')
+    question = models.TextField(blank=True, help_text='For a Q&A: what is asked, in one to three sentences.')
+    body = models.TextField(blank=True, help_text='Markdown. For a Q&A: the short answer, in about 100 words.')
     law_area = models.ForeignKey(LawArea, null=True, blank=True, on_delete=models.PROTECT, related_name='items')
     sections_cited = LinesArrayField(models.CharField(max_length=255), blank=True, default=list,
                                      verbose_name='sections of law cited', help_text='One per line.')
@@ -138,7 +139,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             FieldRowPanel([FieldPanel('kind'), FieldPanel('status')]),
             FieldPanel('review_note', read_only=True),
             # The slug comes from the title, so drafts need one too.
-            FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('body'),
+            FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('question'), FieldPanel('body'),
             FieldPanel('law_area'), FieldPanel('sections_cited'),
             InlinePanel('credits', heading='Credits', label='Contributor'), FieldPanel('last_verified_at'),
         ], heading='Details'),
@@ -159,7 +160,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     ])
     search_fields = [
         index.SearchField('title'), index.AutocompleteField('title'), index.SearchField('summary'),
-        index.SearchField('body'), index.SearchField('sections_cited'),
+        index.SearchField('question'), index.SearchField('body'), index.SearchField('sections_cited'),
         # Every filter and sortable column of the admin list, or searching with one fails.
         *[index.FilterField(name) for name in ('title', 'kind', 'status', 'law_area', 'source', 'source_review_required',
                                                'live', 'has_unpublished_changes', 'published_at')],

@@ -1,5 +1,10 @@
 """schema.org JSON-LD, title and description for the knowledge pages. Only stored fields that the page also prints."""
+from html import unescape
+
+from django.utils.html import strip_tags
+
 from web.seo import _url, breadcrumbs, site_name  # noqa: F401  (breadcrumbs is used by the views)
+from web.templatetags.web import markdown
 
 from . import choices as c
 
@@ -41,10 +46,12 @@ def record(request, item):
     if item.kind == c.Kind.QA:
         # The person who asked is never named.
         question = {'@type': 'Question', 'name': item.title, 'answerCount': 0}
+        if item.question:
+            question['text'] = item.question
         if item.asked_at:
             question['datePublished'] = item.asked_at.isoformat()
         if item.status != c.Status.AWAITING_ANSWER and (item.body or item.summary):
-            answer = {'@type': 'Answer', 'text': item.body or item.summary, 'url': url}
+            answer = {'@type': 'Answer', 'text': unescape(strip_tags(markdown(item.body))).strip() or item.summary, 'url': url}
             if item.answered_at:
                 answer['datePublished'] = item.answered_at.isoformat()
             if credited:

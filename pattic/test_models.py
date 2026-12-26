@@ -192,7 +192,8 @@ class SetupTests(TestCase):
         call_command('setup_catalog')
         for _ in range(2):
             call_command('setup_pattic')
-        self.assertEqual(LawArea.objects.filter(live=True).count(), 7)
+        self.assertEqual(LawArea.objects.filter(live=True).count(), 11)
+        self.assertIn('Social Stock Exchange', LawArea.objects.get(slug='company-law-and-governance').description)
         self.assertEqual(Contributor.objects.filter(live=True, needs_review=False).count(), 9)
         self.assertEqual(Contributor.objects.get(slug='noshir').parent.name, 'Centre for Advancement of Philanthropy')
         self.assertEqual(KnowledgeItem.get_default_workflow().name, 'Editorial review')
@@ -201,6 +202,15 @@ class SetupTests(TestCase):
         self.assertFalse(Permission.objects.filter(codename='add_joblisting', group__isnull=False).exists())
         self.assertNotIn('publish_knowledgeitem', permissions('Editors'))
         self.assertIn('publish_knowledgeitem', permissions('Moderators'))
+
+    def test_a_law_area_is_described_unless_an_editor_has_changed_it(self):
+        call_command('setup_catalog')
+        seeded, edited = [LawArea.objects.create(name=slug, slug=slug) for slug in ('labour-codes', 'accounting-and-reporting')]
+        edited.save_revision(user=get_user_model().objects.create_user('editor'))
+        call_command('setup_pattic')
+        for area, description in [(seeded, 'Includes professional tax.'), (edited, '')]:
+            area.refresh_from_db()
+            self.assertEqual((area.description, area.get_latest_revision_as_object().description), (description, description))
 
     def test_contributors_that_ingestion_added_first_get_the_seeded_details(self):
         call_command('setup_catalog')

@@ -25,6 +25,8 @@ WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTH
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
 CAPITALISED = re.compile(r"\b[A-Z][\w&'’-]*")
 SHORT = {'government': ('govt', 'govts')}
+RUPEES = re.compile(r'\b(?:Rs\b\.?|INR\b)\s*(?=\d)')  # Another way to write the source's ₹.
+LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)
 LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulations?|clauses?|chapters?|paras?|paragraphs?|parts?)'
 
 # The number in "Section 80G(5) of the Income Tax Act". Read from the text as written: canonical() would take the
@@ -94,6 +96,7 @@ class Checker:
         missing = [str(tuple(found)) for found in dates(text) if not self.states_date(*found)]
         for found in reversed([*WRITTEN_DATE.finditer(months_only(text))]):
             text = f'{text[:found.start()]} {text[found.end():]}'
+        text = RUPEES.sub('₹', text)
         missing += [code for code in CODE.findall(text) if not self.states(code)]
         missing += [str(number) for number in figures(ONE.sub(' ', text)) - self.figures]
         for sentence in re.split(r'(?:^|(?<=[.!?:]))\s+|\n+', text):
@@ -102,10 +105,11 @@ class Checker:
                         if not CODE.fullmatch(word) and not self.states_word(word)]
         return list(dict.fromkeys(missing))
 
-    def prose(self, name, text):
+    def prose(self, name, text, markdown=False):
         """The text, or nothing when it states a fact that the source does not."""
         text = text.strip()
-        if missing := self.unsupported(text):
+        # The number of a list item is not a figure, and the word after its sign begins a sentence.
+        if missing := self.unsupported(LIST_ITEM.sub('', text).replace('**', '') if markdown else text):
             self.reject(name, text, f'not in the source: {", ".join(missing)}')
             return ''
         return text

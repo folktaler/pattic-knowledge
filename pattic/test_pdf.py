@@ -112,6 +112,11 @@ class PdfTests(SiteTestCase):
         for text in [*details, *details.values()]:
             self.assertIn(text, page)
 
+    def test_a_question_and_its_short_answer(self):
+        data = self.sent(self.item('qa', 'Approval', 'approval', question='What must we do?', body='- Register'))
+        self.assertEqual([section['heading'] for section in data['sections'][:2]], ['Question', 'Short answer'])
+        self.assertEqual(self.section(data, 'Question')['lines'], ['What must we do?'])
+
     def test_a_deadline_lists_every_date(self):
         data = self.sent(self.deadline)
         table = self.section(data, 'Due dates')['table']

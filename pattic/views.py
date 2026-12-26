@@ -36,7 +36,7 @@ search.VECTORS[public.Contributor] = search.VECTORS[LawArea]
 search.VECTORS[KnowledgeItem] = (
     search._vector('title', weight='A')
     + search._vector(search._lines('sections_cited'), LIVE_LAW, weight='B')
-    + search._vector('summary', 'applies_to', weight='C') + search._vector('body', weight='D'))
+    + search._vector('summary', 'applies_to', weight='C') + search._vector('question', 'body', weight='D'))
 
 # Plural name, and what the kind holds.
 KINDS = {

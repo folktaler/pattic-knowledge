@@ -33,7 +33,7 @@ def record_data(request, item, detail=False):
             'credits': [ref(request, credit.contributor, 'contributors') for credit in item.public_credits],
             'due_dates': [{'due_on': due.due_on, 'label': due.label} for due in item.all_due_dates]}
     if detail:
-        data['body'] = item.body
+        data.update(question=item.question, body=item.body)
     return data
 
 

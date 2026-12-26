@@ -177,6 +177,22 @@ class RecordPageTests(SiteTestCase):
         self.assertEqual([author['name'] for author in question['acceptedAnswer']['author']], ['Asha Rao'])
         self.assertNotIn('author', question)  # Whoever asked is not named.
 
+    def test_a_question_and_its_short_answer(self):
+        item = self.item('qa', 'Approval', 'approval', question='What must we do first?', body='- Register & file\n- Keep **accounts**',
+                         source='forum', source_id='9', answered_at=timezone.now())
+        response = self.client.get(item.get_absolute_url())
+        self.assertContains(response, '<h2>Question</h2>')
+        self.assertContains(response, '<p>What must we do first?</p>', html=True)
+        self.assertContains(response, '<strong>accounts</strong>')
+        self.assertContains(response, '<meta name="description" content="Summary of approval.">')
+        question = self.ld(response)[0]['mainEntity']
+        self.assertEqual((question['name'], question['text']), ('Approval', 'What must we do first?'))
+        self.assertEqual(question['acceptedAnswer']['text'].split('\n'), ['Register & file', 'Keep accounts'])
+        for item in [item, self.qa]:
+            self.assertContains(self.client.get(item.get_absolute_url()), 'Read the full answer and follow-up replies', count=1)
+        self.assertNotContains(self.client.get(self.qa.get_absolute_url()), '<h2>Question</h2>')
+        self.assertEqual(self.client.get('/api/knowledge/approval/').json()['question'], 'What must we do first?')
+
     def test_text_cannot_leave_the_structured_data_or_the_page(self):
         item = self.item('announcement', 'A </script><script>alert(1)</script>', 'markup', body='<script>alert(2)</script> [x](javascript:alert(3))')
         response = self.client.get(item.get_absolute_url())

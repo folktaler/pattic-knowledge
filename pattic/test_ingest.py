@@ -34,6 +34,11 @@ class EvidenceTests(SimpleTestCase):
             with self.subTest(text=text):
                 self.assertEqual(checker.unsupported(text), missing)
 
+    def test_markdown_and_ways_to_write_rupees(self):
+        checker = Checker('Apply online. Pay ₹20,000. Keep accounts.')
+        for text, missing in [('1. **Apply:** Yes.\n2. Pay Rs. 20,000 or INR 20,000.\n- Keep accounts.', False), ('Pay Rs. 30,000.', True)]:
+            self.assertEqual(checker.prose('short answer', text, markdown=True), '' if missing else text)
+
     def test_numbers_in_words_are_checked_like_figures(self):
         checker = Checker('File within 60 days and pay two lakh. A penalty of one hundred and twenty rupees a day applies. Keep 2 copies.')
         for text, missing in [
@@ -159,7 +164,7 @@ class QuestionTests(SimpleTestCase):
 
 
 def draft(**values):
-    return {'title': 'Renewal of registration', 'summary': 'Apply under section 16.', 'law_area': 'fcra', 'sections': [],
+    return {'title': 'Renewal of registration', 'summary': 'Apply under section 16.', 'question': '', 'short_answer': '', 'law_area': 'fcra', 'sections': [],
             'contributors': [], 'posts': [], **values}
 
 
@@ -223,6 +228,54 @@ class IngestTests(TestCase):
         self.assertEqual((saved.status, saved.answered_at, list(saved.credits.all())), ('awaiting_answer', None, []))
         self.assertFalse(Contributor.objects.exists())
 
+    def test_a_question_and_its_short_answer_are_written_out_and_checked(self):
+        written = {'question': 'How do we renew under section 16?', 'short_answer': '- **Apply** under section 16.\n- Ravi says so.\n\n1. Apply.'}
+        self.answers[extract.EXTRACT] = draft(posts=[2], **written)
+        self.run_items(self.topic())
+        self.assertEqual((self.latest().question, self.latest().body), tuple(written.values()))
+        self.answers[extract.EXTRACT] = draft(posts=[2], question='How do we renew under section 17?', short_answer='- Apply within 30 days.')
+        self.run_items(self.topic(text='Apply under section 16, says Ravi, again.'))
+        self.assertEqual((self.latest().question, self.latest().body), ('', ''))
+        self.assertEqual(self.latest().review_note.splitlines(), [
+            "evidence rejected question='How do we renew under section 17?': not in the source: 17",
+            "evidence rejected short answer='- Apply within 30 days.': not in the source: 30"])
+
+    def test_only_an_answered_question_has_a_short_answer(self):
+        written = {'question': 'How do we apply?', 'short_answer': 'Apply under section 16.'}
+        self.answers[extract.EXTRACT] = draft(**written)
+        self.run_items(self.topic())
+        self.assertEqual((self.latest().status, self.latest().question, self.latest().body), ('awaiting_answer', 'How do we apply?', ''))
+        # Another kind is not asked for them, and loses those of an earlier reading.
+        self.answers[extract.CLASSIFY] = {'kind': 'announcement', 'reason': 'It is news.'}
+        self.run_items(self.topic(text='Apply under section 16, says Ravi, again.'))
+        self.assertEqual((self.latest().kind, self.latest().question, self.latest().body), ('announcement', '', ''))
+        areas = [self.area]
+        self.assertIn('short_answer', extract.anonymous_schema(areas, 'qa')['required'])
+        self.assertNotIn('short_answer', extract.extract_schema(areas, 'course')['required'])
+
+    def test_a_law_area_is_described_to_the_model(self):
+        self.area.description = 'Foreign contributions.'
+        self.assertIn('fcra (FCRA: Foreign contributions.)', extract.law_area([self.area])['description'])
+
+    def test_a_library_page_or_newsletter_without_an_author_is_credited_to_pattic(self):
+        pattic = Contributor.objects.create(kind='organisation', name='PATTIC', slug='pattic')
+        named = [{'name': 'Ravi', 'kind': 'person', 'quote': 'says Ravi'}]
+        for source, found, credited in [('newsletter', [], ['PATTIC']), ('library', [], ['PATTIC']), ('newsletter', named, ['Ravi']), ('forum', [], [])]:
+            with self.subTest(source=source, found=found):
+                KnowledgeItem.objects.all().delete()
+                self.answers[extract.EXTRACT] = draft(contributors=found)
+                # Its own text for each case: a stored answer is reused for the same one.
+                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {len(found)}, says Ravi. Apply under section 16.'))
+                self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
+        self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
+
+    def test_a_calendar_that_becomes_one_announcement_leaves_its_deadlines_to_an_editor(self):
+        KnowledgeItem.objects.create(source='newsletter', source_id='post-1#epf', kind='deadline', title='EPF', slug='epf', source_values={'kind': 'deadline'})
+        self.answers[extract.EXTRACT] = draft(title='December calendar')
+        self.run_items(self.topic(source='newsletter', source_id='post-1', kind='announcement', options=(), posts={}))
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_id', 'kind', 'source_review_required')),
+                         [('post-1#epf', 'deadline', True), ('post-1', 'announcement', False)])
+
     def test_an_accepted_answer_is_always_credited(self):
         self.run_items(self.topic(posts={1: Post('Asha', 'asha', NOW), 2: Post('Ravi', 'ravi', NOW, accepted=True)}))
         self.assertEqual([str(credit) for credit in self.latest().credits.all()], ['Ravi'])
@@ -254,11 +307,14 @@ class IngestTests(TestCase):
             with self.subTest(summary=summary):
                 KnowledgeItem.objects.all().delete()
                 SourceRecord.objects.all().delete()
-                ingest, saved = self.anonymous(title='Asha Trust renewal', summary=summary)
+                ingest, saved = self.anonymous(title='Asha Trust renewal', summary=summary, question=summary, short_answer=summary)
                 # The source's own title names the trust too, so it cannot stand in.
                 self.assertEqual((saved.title, saved.summary, saved.slug), ('Anonymous question', '', 'anonymous-question'))
+                self.assertEqual((saved.question, saved.body), ('', ''))
                 self.assertEqual(saved.review_note, 'title refused: it could identify the member who asked\n'
-                                                    'summary refused: it could identify the member who asked')
+                                                    'summary refused: it could identify the member who asked\n'
+                                                    'question refused: it could identify the member who asked\n'
+                                                    'short answer refused: it could identify the member who asked')
 
     def test_an_asker_who_replies_under_their_own_name_is_not_credited(self):
         self.answers[extract.ANONYMOUS] = draft(identifying=[{'detail': name, 'type': 'person'} for name in ('Mina', 'curious.rabbit')], posts=[2, 3])
@@ -455,11 +511,13 @@ class IngestTests(TestCase):
         self.assertEqual((epf.kind, epf.applies_to, epf.portal, epf.source_id), ('deadline', 'Every employer', 'EPFO portal', 'page-9#epf'))
         self.assertEqual([str(due) for due in epf.due_dates.all()], ['2026-04-15', '2026-05-15'])
         self.assertEqual([str(due) for due in esi.due_dates.all()], ['2026-04-15'])
+        self.assertNotIn('Names used before', self.calls[-1][2])
         self.assertEqual(len(ingest.notes), 3)  # A date from the wrong line, a filing on nobody's line, and that filing itself.
         self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', april)]}
         page.updated_at += timedelta(days=1)
         page.text += ' '
         self.run_items(page)
+        self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI\nGST'))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
 
     def test_a_locked_deadline_holds_back_the_calendar_but_not_the_other_deadlines(self):
