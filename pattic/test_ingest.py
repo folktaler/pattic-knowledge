@@ -296,19 +296,21 @@ class IngestTests(TestCase):
         self.assertEqual(set(titles.values()), {extract.TITLE['description']})
 
     def test_wording_stays_while_the_source_text_does(self):
-        self.answers[extract.EXTRACT] = draft(title='How do we renew?', question='How do we renew?', short_answer='Apply.', posts=[2])
+        self.answers[extract.EXTRACT] = draft(title='How do we renew?', question='How do we renew?', short_answer='Apply.', posts=[2],
+                                              sections=[{'section': 'Under section 16', 'quote': 'under section 16'}])
         self.run_items(self.topic())
-        wording = lambda: tuple(getattr(self.latest(), name) for name in ('title', 'summary', 'question', 'body'))
+        wording = lambda: tuple(getattr(self.latest(), name) for name in ('title', 'summary', 'question', 'body', 'sections_cited'))
         first = wording()
         # The source's time stamp moves, and a changed law area makes a new request, which is answered in other words.
         LawArea.objects.update(description='Foreign contributions.')
-        self.answers[extract.EXTRACT] = draft(title='Which form renews it?', summary='Apply again.', question='Which form?', short_answer='Apply again.', posts=[2, 3])
+        self.answers[extract.EXTRACT] = draft(title='Which form renews it?', summary='Apply again.', question='Which form?', short_answer='Apply again.', posts=[2, 3],
+                                              sections=[{'section': 'section 16', 'quote': 'under section 16'}])
         later = self.topic(updated_at=NOW + timedelta(days=1))
         self.assertEqual(self.run_items(later).counts['LLM calls'], 1)
         self.assertEqual(wording(), first)
         self.assertEqual([str(credit) for credit in self.latest().credits.all()], ['Ravi', 'Mina'])
         self.run_items(later, force=True)
-        self.assertEqual(wording(), ('Which form renews it?', 'Apply again.', 'Which form?', 'Apply again.'))
+        self.assertEqual(wording(), ('Which form renews it?', 'Apply again.', 'Which form?', 'Apply again.', ['section 16']))
         self.answers[extract.EXTRACT] = draft(title='How do we apply again?', posts=[2])
         self.run_items(self.topic(text='Apply under section 16 again, says Ravi.'))
         self.assertEqual(self.latest().title, 'How do we apply again?')
@@ -594,9 +596,10 @@ class IngestTests(TestCase):
         self.run_items(page)
         self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI'))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
-        # A change elsewhere on the page does not reword a filing whose dates are the same.
-        for text, dates, title in [('16th April: GST', [april], 'EPF'), ('17th April: GST', [april, may], 'Provident fund')]:
-            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', *dates, title='Provident fund')]}
+        # A change elsewhere on the page does not reword a filing of which it says the same.
+        for text, dates, portal, title in [('16th April: GST', [april], '', 'EPF'), ('17th April: GST', [april, may], '', 'Provident fund'),
+                                           ('18th April: GST', [april, may], 'EPFO portal', 'Fund')]:
+            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', *dates, title=title if title != 'EPF' else 'Fund', portal=portal)]}
             page.text += f'\n\n{text}. Provident fund'
             self.run_items(page)
             self.assertEqual(self.latest(source_id='page-9#epf').title, title)
