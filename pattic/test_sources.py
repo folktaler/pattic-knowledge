@@ -15,7 +15,7 @@ from django.test import SimpleTestCase, override_settings
 from .sources import SOURCES
 from .sources.jobs import JOB
 from .sources.base import Item, NoRedirect
-from .sources.ghost import token
+from .sources.ghost import CALENDAR_TITLE, token
 
 GHOST_KEY = 'key-id:' + '0a' * 32
 CREDENTIALS = {
@@ -282,14 +282,22 @@ class GhostTests(SourceTestCase):
                                                    self.entry('members', 'newsletters', visibility='members'),
                                                    self.entry('faq', 'hash-faq'), self.entry('answers', 'forum-library'),
                                                    self.entry('october', 'newsletters', title='October Compliance Calendar'),
+                                                   self.entry('webinar', title='Webinar: How to build your compliance calendar'),
+                                                   self.entry('about', 'hash-faq', title='How to use the PATTIC Compliance Calendar'),
                                                    self.entry('year', 'hash-faq', title='Compliance Calendar')])})
         calendar = ('announcement', ())
         choice = ('', ('announcement', 'course'))
         self.assertEqual({slug: (item.kind, item.options) for slug, item in items.items()}, {
-            'newsletter-post-news': choice, 'newsletter-post-dates': calendar, 'newsletter-post-other': choice,
+            'newsletter-post-news': choice, 'newsletter-post-dates': calendar, 'newsletter-post-other': choice, 'newsletter-post-webinar': choice,
             'newsletter-post-october': calendar, 'newsletter-post-year': calendar})
         self.assertEqual(items['newsletter-post-news'].text, 'news text')
-        self.assertEqual(adapter.left_out, {'not public': 2, 'about PATTIC itself': 2})
+        self.assertEqual(adapter.left_out, {'not public': 2, 'about PATTIC itself': 3})
+        for title, issue in [
+                ('November Compliance Calendar for NPOs', True), ('Compliance Calendar October 2025', True), ('December Compliance Calendar 2025', True),
+                ('October 2026 Compliance Calendar for Non Profits', True), ('Compliance Calendar for FY 2026-27', True),
+                ('Compliance calendar basics: a course', False), ('Our October 2026 webinar on the compliance calendar', False)]:
+            with self.subTest(title=title):
+                self.assertEqual(bool(CALENDAR_TITLE.fullmatch(title)), issue)
 
     def test_token_is_a_short_lived_admin_jwt(self):
         head, claims, signature = token(GHOST_KEY).split('.')

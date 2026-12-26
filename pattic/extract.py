@@ -48,7 +48,7 @@ What the summary says depends on the kind given with the item:
 - concept: what the term means.
 Write about the subject itself, not about the item: never "the reply says", "the post asks" or "this item covers".
 
-Forum items list their posts with numbers. In posts, give the numbers of the posts whose content went into the summary. For a qa, that is only posts that answer: never a post that only asks, thanks or comments.'''
+Forum items list their posts with numbers. In posts, give the numbers of the posts whose content went into the summary or the short answer. For a qa, that is only posts that answer: never a post that only asks, thanks or comments.'''
 
 ANONYMOUS = f'''{EXTRACT}
 
@@ -96,7 +96,7 @@ QUESTION = {
     'question': text('What is asked, written out in one to three plain sentences as the person asking would put it, with the facts that the '
                      'answer depends on. No greeting, thanks or name.'),
     'short_answer': text('The answer in about 100 words, or fewer if the text says less, as Markdown: short paragraphs, or a list with "- " for '
-                         'several conditions or steps. No headings or links. Give what to do, with the conditions and exceptions the text states. '
+                         'several conditions or steps, with an empty line before the list. No headings or links. Give what to do, with the conditions and exceptions the text states. '
                          'Never say how many conditions or steps there are, or shorten a name to its initials, unless the text does. Write about the subject only: '
                          'never mention a reply, a source or a question that is left open. Empty if nothing in the text answers the question.')}
 
@@ -106,7 +106,7 @@ TITLE = text("The item's own title if it says what the item is about, without nu
 QUESTION_TITLE = text(
     'One plain question that ends in a question mark, under 90 characters, in sentence case, as a member would type it, '
     'eg: "Can a trust use foreign funds abroad?". Never a topic such as "Use of foreign funds". '
-    "The item's own title without its numbering if it is already such a question. No detail about who asked, their organisation or place.")
+    "The item's own title without its numbering if it is already such a question. Use the text's own words and only its abbreviations. No detail about who asked, their organisation or place.")
 
 
 def extract_schema(areas, kind=''):

@@ -61,7 +61,7 @@ class Command(BaseCommand):
             WorkflowContentType.objects.update_or_create(content_type=content_type, defaults={'workflow': workflow})
         for slug, (name, description) in LAW_AREAS.items():
             area, created = LawArea.objects.get_or_create(slug=slug, defaults={'name': name})
-            describe = description and not area.description and not area.revisions.exclude(user=None).exists()
+            describe = description and area.live and not area.description and not area.revisions.exclude(user=None).exists()
             if describe:
                 area.description = description
             if created or describe:

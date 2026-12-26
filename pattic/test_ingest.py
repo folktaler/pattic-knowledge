@@ -8,6 +8,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from catalog.llm import LLMError
 from catalog.models import LLMRequest
+from web.templatetags.web import markdown
 
 from . import extract, privacy, questions
 from .evidence import Checker, cites
@@ -38,6 +39,16 @@ class EvidenceTests(SimpleTestCase):
         checker = Checker('Apply online. Pay ₹20,000. Keep accounts.')
         for text, missing in [('1. **Apply:** Yes.\n2. Pay Rs. 20,000 or INR 20,000.\n- Keep accounts.', False), ('Pay Rs. 30,000.', True)]:
             self.assertEqual(checker.prose('short answer', text, markdown=True), '' if missing else text)
+
+    def test_rupees_need_rupees_in_the_source(self):
+        for source, text, missing in [
+                ('Pay a fee of $20,000.', 'Pay a fee of Rs 20,000.', True), ('Pay a fee of $20,000.', 'Pay a fee of ₹20,000.', True),
+                ('Pay a fee of 20,000.', 'Pay a fee of INR 20,000.', True), ('Pay a fee of 20,000.', 'Pay 20,000 rupees.', True),
+                ('Pay a fee of ₹20,000.', 'Pay a fee of Rs 20,000.', False), ('Pay a fee of ₹20,000.', 'Pay INR20,000 or Rs.20,000.', False),
+                ('Pay a fee of Rs. 20,000.', 'Pay a fee of ₹20,000.', False), ('Pay 2 lakh.', 'Pay Rs. 2 lakh.', False)]:
+            with self.subTest(source=source, text=text):
+                self.assertEqual('rupees' in Checker(source).unsupported(text), missing)
+                self.assertEqual(Checker(source).prose('summary', text), '' if missing else text)
 
     def test_numbers_in_words_are_checked_like_figures(self):
         checker = Checker('File within 60 days and pay two lakh. A penalty of one hundred and twenty rupees a day applies. Keep 2 copies.')
@@ -240,6 +251,26 @@ class IngestTests(TestCase):
             "evidence rejected question='How do we renew under section 17?': not in the source: 17",
             "evidence rejected short answer='- Apply within 30 days.': not in the source: 30"])
 
+    def test_a_list_under_a_line_is_a_list_on_the_page(self):
+        answer = 'You need to:\n- Register\n- File the form\n\nThen:\n1. Wait\n2. Apply'
+        self.answers[extract.EXTRACT] = draft(posts=[2], short_answer=answer)
+        self.run_items(self.topic(text='You need to register, file the form, wait and apply. File 2 of them.'))
+        self.assertEqual(self.latest().body, 'You need to:\n\n- Register\n- File the form\n\nThen:\n\n1. Wait\n2. Apply')
+        page = markdown(self.latest().body)
+        self.assertEqual((page.count('<ul>'), page.count('<ol>'), page.count('<li>')), (1, 1, 4))
+        self.assertIn('summary or the short answer', extract.EXTRACT)
+
+    def test_a_body_that_an_editor_wrote_is_no_change_in_the_source(self):
+        news = lambda text: self.topic(kind='announcement', options=(), posts={}, text=text)
+        self.run_items(news('Apply under section 16.'))
+        item = self.latest()
+        item.body = 'Written by an editor.'
+        item.save_revision(user=get_user_model().objects.create_user('editor'))
+        record = KnowledgeItem.objects.get()  # As it was read before bodies were filled.
+        KnowledgeItem.objects.update(source_values={name: each for name, each in record.source_values.items() if name not in ('question', 'body')})
+        self.run_items(news('Apply under section 16 again.'))
+        self.assertEqual((self.latest().body, KnowledgeItem.objects.get().source_review_required), ('Written by an editor.', False))
+
     def test_only_an_answered_question_has_a_short_answer(self):
         written = {'question': 'How do we apply?', 'short_answer': 'Apply under section 16.'}
         self.answers[extract.EXTRACT] = draft(**written)
@@ -282,6 +313,12 @@ class IngestTests(TestCase):
         self.run_items(self.topic(text='Apply under section 16 again, says Ravi.'))
         self.assertEqual(self.latest().title, 'How do we apply again?')
 
+    def test_questions_are_not_credited_to_pattic_when_the_page_names_an_author(self):
+        for quote, credited in [('Written by Asha Rao', []), ('By Asha Rao', ['Asha Rao'])]:
+            self.answers[extract.SPLIT] = {'questions': [2], 'contributors': [{'name': 'Asha Rao', 'kind': 'person', 'quote': quote}]}
+            self.run_items(self.faq(title=f'FAQ, {len(credited)}'))
+            self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
+
     def test_a_law_area_is_described_to_the_model(self):
         self.area.description = 'Foreign contributions.'
         self.assertIn('fcra (FCRA: Foreign contributions.)', extract.law_area([self.area])['description'])
@@ -289,12 +326,14 @@ class IngestTests(TestCase):
     def test_a_library_page_or_newsletter_without_an_author_is_credited_to_pattic(self):
         pattic = Contributor.objects.create(kind='organisation', name='PATTIC', slug='pattic')
         named = [{'name': 'Ravi', 'kind': 'person', 'quote': 'says Ravi'}]
-        for source, found, credited in [('newsletter', [], ['PATTIC']), ('library', [], ['PATTIC']), ('newsletter', named, ['Ravi']), ('forum', [], [])]:
+        for source, found, credited in [('newsletter', [], ['PATTIC']), ('library', [], ['PATTIC']), ('newsletter', named, ['Ravi']), ('forum', [], []),
+                                        # A name the evidence does not support waits for an editor.
+                                        ('library', [*named, {**named[0], 'quote': 'by Ravi'}][1:], [])]:
             with self.subTest(source=source, found=found):
                 KnowledgeItem.objects.all().delete()
                 self.answers[extract.EXTRACT] = draft(contributors=found)
                 # Its own text for each case: a stored answer is reused for the same one.
-                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {len(found)}, says Ravi. Apply under section 16.'))
+                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited}, says Ravi. Apply under section 16.'))
                 self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
         self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
 
@@ -304,6 +343,13 @@ class IngestTests(TestCase):
         self.run_items(self.topic(source='newsletter', source_id='post-1', kind='announcement', options=(), posts={}))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_id', 'kind', 'source_review_required')),
                          [('post-1#epf', 'deadline', True), ('post-1', 'announcement', False)])
+
+    def test_deadlines_are_not_flagged_when_the_announcement_is_not_saved(self):
+        KnowledgeItem.objects.create(source='newsletter', source_id='post-1#epf', kind='deadline', title='EPF', slug='epf', source_values={'kind': 'deadline'})
+        self.answers[extract.EXTRACT] = LLMError('HTTP 500')
+        with self.assertRaises(LLMError):
+            self.run_items(self.topic(source='newsletter', source_id='post-1', kind='announcement', options=(), posts={}))
+        self.assertFalse(KnowledgeItem.objects.get().source_review_required)
 
     def test_an_accepted_answer_is_always_credited(self):
         self.run_items(self.topic(posts={1: Post('Asha', 'asha', NOW), 2: Post('Ravi', 'ravi', NOW, accepted=True)}))
@@ -460,7 +506,7 @@ class IngestTests(TestCase):
         ingest = self.run_items(self.topic())
         saved = self.latest()
         self.assertEqual((saved.title, saved.summary), ('How to renew?', ''))
-        self.assertIn("evidence rejected summary='Pay Rs. 900.': not in the source: 900", saved.review_note)
+        self.assertIn("evidence rejected summary='Pay Rs. 900.': not in the source: rupees, 900, Rs", saved.review_note)
         self.assertEqual(len(ingest.notes), 2)
         self.assertEqual(SourceRecord.objects.get().notes, [note for *_, note in ingest.notes])
 
@@ -546,7 +592,7 @@ class IngestTests(TestCase):
         page.updated_at += timedelta(days=1)
         page.text += ' '
         self.run_items(page)
-        self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI\nGST'))
+        self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI'))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
         # A change elsewhere on the page does not reword a filing whose dates are the same.
         for text, dates, title in [('16th April: GST', [april], 'EPF'), ('17th April: GST', [april, may], 'Provident fund')]:

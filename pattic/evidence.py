@@ -25,7 +25,8 @@ WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTH
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
 CAPITALISED = re.compile(r"\b[A-Z][\w&'’-]*")
 SHORT = {'government': ('govt', 'govts')}
-RUPEES = re.compile(r'\b(?:Rs\b\.?|INR\b)\s*(?=\d)')  # Another way to write the source's ₹.
+RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
+RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b', re.I)
 LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)
 LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulations?|clauses?|chapters?|paras?|paragraphs?|parts?)'
 
@@ -96,7 +97,11 @@ class Checker:
         missing = [str(tuple(found)) for found in dates(text) if not self.states_date(*found)]
         for found in reversed([*WRITTEN_DATE.finditer(months_only(text))]):
             text = f'{text[:found.start()]} {text[found.end():]}'
-        text = RUPEES.sub('₹', text)
+        # A lakh or a crore is an amount in rupees too. In a source without any of these, rupees are a made-up currency.
+        if re.search(evidence.CURRENCIES['INR'], self.source, re.I):
+            text = RUPEES.sub('₹', text)
+        elif RUPEE.search(text):
+            missing.append('rupees')
         missing += [code for code in CODE.findall(text) if not self.states(code)]
         missing += [str(number) for number in figures(ONE.sub(' ', text)) - self.figures]
         for sentence in re.split(r'(?:^|(?<=[.!?:]))\s+|\n+', text):

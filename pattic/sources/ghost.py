@@ -11,8 +11,12 @@ from pattic.choices import Kind
 from .base import ApiAdapter, Item
 
 # By tag or by title: a few calendar posts lack the tag. Their dates are in the library's calendar, which is kept up to
-# date, so each post is one announcement and no deadlines.
-CALENDAR, CALENDAR_TITLE = 'compliance-calendar', re.compile(r'\bcompliance calendar\b', re.I)
+# date, so each post is one announcement and no deadlines. The title is that of an issue, eg: "October 2026 Compliance
+# Calendar for Non Profits", or "Compliance Calendar" alone, which is the one for the year. Not one about calendars.
+PERIOD = (r'(?:(?:january|february|march|april|may|june|july|august|september|october|november|december)(?:\s+\d{4})?'
+          r'|(?:fy\s*)?\d{4}(?:\s*[-–]\s*\d{2,4})?)')
+CALENDAR, CALENDAR_TITLE = 'compliance-calendar', re.compile(
+    rf'(?:{PERIOD}\s+)?compliance calendar(?:\s+(?:for\s+)?{PERIOD})?(?:\s+for\s+(?:indian\s+)?(?:ngos|npos|csos|non[\s-]?profits))?', re.I)
 ABOUT_PATTIC = {'hash-faq', 'forum-library'}  # Tags "#faq" and "500+ Answers": posts that explain PATTIC itself.
 # Named fields keep authors' account details out of the responses.
 FIELDS = 'id,title,slug,html,url,status,visibility,created_at,updated_at,published_at'
@@ -51,7 +55,7 @@ class Ghost(ApiAdapter):
             if post['status'] != 'published' or post['visibility'] != 'public':
                 self.left_out['not public'] += 1
                 continue
-            calendar = CALENDAR in tags or CALENDAR_TITLE.search(post['title'])
+            calendar = CALENDAR in tags or CALENDAR_TITLE.fullmatch(post['title'].strip())
             if ABOUT_PATTIC & set(tags) and not calendar:
                 self.left_out['about PATTIC itself'] += 1
             elif self.wanted(source_id):

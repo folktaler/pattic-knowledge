@@ -212,6 +212,15 @@ class SetupTests(TestCase):
             area.refresh_from_db()
             self.assertEqual((area.description, area.get_latest_revision_as_object().description), (description, description))
 
+    def test_a_law_area_that_was_taken_down_stays_down(self):
+        call_command('setup_catalog')
+        area = LawArea.objects.create(name='Labour Codes', slug='labour-codes')
+        area.save_revision().publish()
+        area.unpublish()
+        call_command('setup_pattic')
+        area.refresh_from_db()
+        self.assertFalse(area.live)
+
     def test_contributors_that_ingestion_added_first_get_the_seeded_details(self):
         call_command('setup_catalog')
         first = contributor('India Leaders for Social Sector', 'person')

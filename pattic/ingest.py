@@ -87,9 +87,17 @@ def unique_slug(model, slug, length):
     return slug
 
 
-def authors(item, credits):
-    """Whoever is credited for the item, or else the publisher. Nobody is credited for a forum post without an answer."""
-    return credits or ([contributor(PUBLISHER, ContributorKind.ORGANISATION)] if item.source in (Source.LIBRARY, Source.NEWSLETTER) else [])
+def authors(item, credits, found):
+    """Whoever is credited for the item, or else the publisher. Nobody is credited for a forum post without an answer, or
+    while an editor has to check the names that the model found and the evidence did not support."""
+    if credits or found or item.source not in (Source.LIBRARY, Source.NEWSLETTER):
+        return credits
+    return [contributor(PUBLISHER, ContributorKind.ORGANISATION)]
+
+
+def spaced(markdown):
+    """With an empty line between a paragraph and the list under it: without one the site prints a single paragraph."""
+    return re.sub(r'^(?![ \t]|[-*+][ \t]|\d{1,2}\.[ \t])(.*\S.*)\n(?=(?:[-*+]|\d{1,2}\.)[ \t])', r'\1\n\n', markdown, flags=re.M)
 
 
 def source_text(item):
@@ -152,7 +160,6 @@ class Ingest:
 
     def single(self, item):
         """One source item, one record."""
-        self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
         spent, kind, reason = [], item.kind, item.review
         if item.options:
             answer = self.ask(settings.PATTIC_CLASSIFY_MODEL, extract.CLASSIFY, extract.classify_schema(item.options),
@@ -160,7 +167,8 @@ class Ingest:
             kind, reason = (answer['kind'], '') if answer['kind'] != NO_KIND else ('', answer['reason'])
         self.draft(item, kind, spent, reason=reason)
 
-    def draft(self, item, kind, spent, reason='', credits=()):
+    def draft(self, item, kind, spent, reason='', credits=(), found=()):
+        """credits and found: the contributors of the whole page, checked and as the model gave them."""
         areas = list(LawArea.objects.all())
         text = source_text(item)
         checker = Checker(text)
@@ -183,7 +191,7 @@ class Ingest:
             'kind': kind, 'title': checker.prose('title', answer['title'])[:500] or fallback,
             'summary': checker.prose('summary', answer['summary']),
             'question': checker.prose('question', answer['question']) if kind == Kind.QA else '',
-            'body': checker.prose('short answer', answer['short_answer'], markdown=True) if kind == Kind.QA and not waiting else '',
+            'body': spaced(checker.prose('short answer', answer['short_answer'], markdown=True)) if kind == Kind.QA and not waiting else '',
             'sections_cited': checker.sections(answer['sections']),
             'law_area': next((area for area in areas if area.slug == answer['law_area']), None),
             'status': Status.AWAITING_ANSWER if waiting else Status.NEEDS_REVIEW,
@@ -205,9 +213,10 @@ class Ingest:
             values['credits'] = [*(contributor(name, ContributorKind.PERSON, username, unsure) for username, name in people.items()),
                                  *(contributor(entry['name'], entry['kind']) for entry in [*credits, *named])]
             if kind:
-                values['credits'] = authors(item, values['credits'])
+                values['credits'] = authors(item, values['credits'], [*found, *answer['contributors']])
             checker.notes += [identity.redact(note) for note in unsure] if identity else unsure
             self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], text)
+            self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
 
     @staticmethod
@@ -223,7 +232,7 @@ class Ingest:
 
     @staticmethod
     def used_posts(item, kind, numbers, checker):
-        """The posts behind the summary, in order. An accepted answer always counts."""
+        """The posts behind the summary and the short answer, in order. An accepted answer always counts."""
         for number in set(numbers) - set(item.posts):
             checker.reject('post', number, 'no post with this number')
         return [post for number, post in sorted(item.posts.items())
@@ -238,7 +247,6 @@ class Ingest:
                           f'Book: {page.category}\nPage: {page.title}\n\n{text}', spent)
         found = sorted(set(answer['questions']) & set(headings))
         if not found:
-            self.flag_missing(page, [page.source_id])
             return self.draft(page, '', spent, reason='No questions were found on this FAQ page.')
         credits = checker.contributors(answer['contributors'])
         kept, locked = [], False
@@ -254,7 +262,7 @@ class Ingest:
                 self.counts['unchanged'] += 1
                 continue
             try:
-                self.draft(question, Kind.QA, [], credits=credits)
+                self.draft(question, Kind.QA, [], credits=credits, found=answer['contributors'])
             except Locked:
                 self.counts['locked by an editor'] += 1
                 locked = True
@@ -273,12 +281,13 @@ class Ingest:
         checker = Checker(text)
         # A filing is known by its name, so the last reading's names keep its record when the page is read again.
         last = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
-        names = '\n'.join(last.evidence.get('due_dates', {})) if last else ''
+        names = '\n'.join(name for name, found in last.evidence.get('due_dates', {}).items()
+                          if any(entry['status'] != 'rejected' for entry in found)) if last else ''
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas),
                           f'{text}\n\nNames used before:\n{names}' if names else text, spent)
         credits = checker.contributors(answer['contributors'])
         with transaction.atomic():
-            credits = authors(item, [contributor(entry['name'], entry['kind']) for entry in credits])
+            credits = authors(item, [contributor(entry['name'], entry['kind']) for entry in credits], answer['contributors'])
             kept = set()
             for filing in answer['filings']:
                 before, name = len(checker.notes), filing['name'].strip()
@@ -355,7 +364,8 @@ class Ingest:
                 continue
             if name in record.protected_fields:
                 # An editor's wording always differs from the source's. Only a new value there is news.
-                review = review or seen[name] != last.get(name)
+                # A field that an earlier reading did not have yet counts as empty.
+                review = review or (seen[name] or None) != (last.get(name) or None)
                 continue
             assign(record, name, new)
             changed = True
