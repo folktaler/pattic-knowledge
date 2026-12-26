@@ -1,4 +1,6 @@
 """Knowledge records, using the same Wagtail publishing lifecycle as catalog.models."""
+import re
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.text import slugify
@@ -39,8 +41,11 @@ class LawArea(EditorialRecord, index.Indexed):
     slug = models.SlugField(max_length=100, unique=True, validators=[validate_slug])
     description = models.TextField(blank=True, help_text='Markdown.')
 
-    panels = [FieldPanel('name'), FieldPanel('aliases'), FieldPanel('slug'), FieldPanel('description')]
-    search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name')]
+    # Slugs are unique, so a second draft without one could not be saved.
+    panels = [FieldPanel('name', required_on_save=True), FieldPanel('aliases'),
+              FieldPanel('slug', required_on_save=True), FieldPanel('description')]
+    search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name'),
+                     index.FilterField('name'), index.FilterField('slug')]
 
     class Meta:
         ordering = ['name']
@@ -85,7 +90,8 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     edit_handler = TabbedInterface([
         ObjectList([
             FieldRowPanel([FieldPanel('kind'), FieldPanel('status')]),
-            FieldPanel('title'), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('body'),
+            # The slug comes from the title, so drafts need one too.
+            FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('body'),
             FieldPanel('law_area'), FieldPanel('sections_cited'), FieldPanel('last_verified_at'),
         ], heading='Details'),
         ObjectList([
@@ -106,7 +112,9 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     search_fields = [
         index.SearchField('title'), index.AutocompleteField('title'), index.SearchField('summary'),
         index.SearchField('body'), index.SearchField('sections_cited'),
-        index.FilterField('kind'), index.FilterField('status'), index.FilterField('law_area'),
+        # Every filter and sortable column of the admin list, or searching with one fails.
+        *[index.FilterField(name) for name in ('title', 'kind', 'status', 'law_area', 'source', 'source_review_required',
+                                               'live', 'has_unpublished_changes', 'published_at')],
     ]
 
     class Meta:
@@ -120,9 +128,16 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     def clean(self):
         super().clean()
         if not self.slug and self.title:
-            self.slug = slugify(self.title)[:200].strip('-')
+            # slugify keeps underscores, which validate_slug refuses.
+            self.slug = '-'.join(re.findall(r'[a-z0-9]+', slugify(self.title)))[:200].strip('-')
             if not self.slug:
                 raise ValidationError({'slug': 'Enter a slug. One could not be made from the title.'})
+
+    def with_content_json(self, content):
+        # Only live records protect a law area; a revision can name one that has since been deleted.
+        if content.get('law_area') and not LawArea.objects.filter(pk=content['law_area']).exists():
+            content = {**content, 'law_area': None}
+        return super().with_content_json(content)
 
     def save_revision(self, *args, automated=False, **kwargs):
         """Editors' changes become protected fields, as in catalog.models.Scheme.save_revision."""

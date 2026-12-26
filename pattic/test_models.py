@@ -55,7 +55,54 @@ class KnowledgeItemTests(TestCase):
         self.assertIn('slug', raised.exception.message_dict)
 
 
+    def test_generated_slugs_are_valid(self):
+        for title, slug in [('Form_10B due', 'form-10b-due'), ('_a_-_b_', 'a-b'), ('x' * 199 + ' yz', 'x' * 199)]:
+            with self.subTest(title=title):
+                item = KnowledgeItem(kind='qa', title=title)
+                item.full_clean()
+                self.assertEqual(item.slug, slug)
+                item.full_clean()  # The slug's own validator now sees it.
+
+    def test_revision_naming_a_deleted_law_area_still_opens(self):
+        area = LawArea.objects.create(name='Old', slug='old')
+        self.item.law_area = area
+        self.item.save_revision()
+        area.delete()
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        self.assertEqual(self.client.get(reverse('wagtailsnippets_pattic_knowledgeitem:edit', args=[self.item.pk])).status_code, 200)
+        draft = self.item.get_latest_revision_as_object()
+        self.assertEqual((draft.law_area, draft.title), (None, 'FC-4 annual return'))
+
+
 class AdminTests(TestCase):
+    def test_lists_can_be_searched_with_every_filter_and_order(self):
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        area = LawArea.objects.create(name='FCRA', slug='fcra')
+        KnowledgeItem.objects.create(kind='qa', title='FCRA renewal', slug='fcra-renewal', source='forum', law_area=area)
+        orders = lambda *names: [{'ordering': prefix + name} for name in names for prefix in ('', '-')]
+        columns = self.client.get(reverse('wagtailsnippets_pattic_knowledgeitem:list')).context['table'].columns.values()
+        self.assertEqual({column.sort_key for column in columns if column.sort_key},
+                         {'title', 'kind', 'status', 'source', 'source_review_required', '_updated_at'})
+        for model, queries in [
+                ('knowledgeitem', [{}, {'kind': 'qa'}, {'status': 'needs_review'}, {'law_area': area.pk}, {'source': 'forum'},
+                                   {'source_review_required': 'false'}, {'live': 'true'}, {'has_unpublished_changes': 'false'},
+                                   *orders('title', 'kind', 'status', 'source', 'source_review_required', '_updated_at')]),
+                ('lawarea', [{}, *orders('name', 'slug')])]:
+            for query in queries:
+                with self.subTest(model=model, query=query):
+                    response = self.client.get(reverse(f'wagtailsnippets_pattic_{model}:list'), {'q': 'FCRA', **query})
+                    self.assertEqual(len(response.context['object_list']), 1)
+
+    def test_drafts_need_a_title(self):
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        dates = {f'due_dates-{name}': value for name, value in
+                 {'TOTAL_FORMS': 0, 'INITIAL_FORMS': 0, 'MIN_NUM_FORMS': 0, 'MAX_NUM_FORMS': 1000}.items()}
+        for model, missing in [('knowledgeitem', 'title'), ('lawarea', 'slug')]:
+            response = self.client.post(reverse(f'wagtailsnippets_pattic_{model}:add'),
+                                        {'kind': 'qa', 'status': 'needs_review', 'name': 'Area', **dates})
+            self.assertIn(missing, response.context['form'].errors)
+        self.assertFalse(KnowledgeItem.objects.exists() or LawArea.objects.exists())
+
     def test_editor_can_publish_a_deadline_and_find_it(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
         area = LawArea.objects.create(name='FCRA', slug='fcra')
