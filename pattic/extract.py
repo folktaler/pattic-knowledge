@@ -101,10 +101,17 @@ QUESTION = {
                          'never mention a reply, a source or a question that is left open. Empty if nothing in the text answers the question.')}
 
 
+TITLE = text("The item's own title if it says what the item is about, without numbering, emojis or a site name. "
+             'Otherwise a short factual title in sentence case.')
+QUESTION_TITLE = text(
+    'One plain question that ends in a question mark, under 90 characters, in sentence case, as a member would type it, '
+    'eg: "Can a trust use foreign funds abroad?". Never a topic such as "Use of foreign funds". '
+    "The item's own title without its numbering if it is already such a question. No detail about who asked, their organisation or place.")
+
+
 def extract_schema(areas, kind=''):
     return record(
-        title=text("The item's own title if it says what the item is about, without numbering, emojis or a site name. "
-                   'Otherwise a short factual title in sentence case.'),
+        title=QUESTION_TITLE if kind == Kind.QA else TITLE,
         summary=text('Two or three short sentences, under 60 words in all.'),
         **(QUESTION if kind == Kind.QA else {}), law_area=law_area(areas), sections=SECTIONS, contributors=CONTRIBUTORS,
         posts=rule('Numbers of the forum posts used. Empty for anything that is not a forum item.', array({'type': 'integer'})))

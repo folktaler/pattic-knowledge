@@ -34,7 +34,8 @@ class Command(BaseCommand):
                                                               'failed. An FAQ page is one item.')
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
-                                                                 'still answered from the stored responses.')
+                                                                 'still answered from the stored responses, but after a change to the '
+                                                                 'prompts or law areas the drafts are worded anew.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. No LLM calls or database writes.')
 
     def handle(self, source, limit, ids, force, dry_run, **options):

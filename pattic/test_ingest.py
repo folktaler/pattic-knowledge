@@ -164,7 +164,7 @@ class QuestionTests(SimpleTestCase):
 
 
 def draft(**values):
-    return {'title': 'Renewal of registration', 'summary': 'Apply under section 16.', 'question': '', 'short_answer': '', 'law_area': 'fcra', 'sections': [],
+    return {'title': 'Renewal of registration?', 'summary': 'Apply under section 16.', 'question': '', 'short_answer': '', 'law_area': 'fcra', 'sections': [],
             'contributors': [], 'posts': [], **values}
 
 
@@ -253,6 +253,35 @@ class IngestTests(TestCase):
         self.assertIn('short_answer', extract.anonymous_schema(areas, 'qa')['required'])
         self.assertNotIn('short_answer', extract.extract_schema(areas, 'course')['required'])
 
+    def test_the_title_of_a_question_is_a_question(self):
+        noted = 'title to check: it should be one question of up to 90 characters'
+        for title, note in [('How do we renew?', ''), ('Renewal under section 16', noted), (f'How do we {"re" * 45}new?', noted)]:
+            with self.subTest(title=title):
+                self.answers[extract.EXTRACT] = draft(title=title, posts=[2])
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {title}'))
+                self.assertEqual((self.latest().title, self.latest().review_note), (title, note))
+        titles = {kind: extract.extract_schema([self.area], kind)['properties']['title']['description'] for kind in ('qa', 'announcement', 'course', '')}
+        self.assertIn('question mark', titles.pop('qa'))
+        self.assertEqual(set(titles.values()), {extract.TITLE['description']})
+
+    def test_wording_stays_while_the_source_text_does(self):
+        self.answers[extract.EXTRACT] = draft(title='How do we renew?', question='How do we renew?', short_answer='Apply.', posts=[2])
+        self.run_items(self.topic())
+        wording = lambda: tuple(getattr(self.latest(), name) for name in ('title', 'summary', 'question', 'body'))
+        first = wording()
+        # The source's time stamp moves, and a changed law area makes a new request, which is answered in other words.
+        LawArea.objects.update(description='Foreign contributions.')
+        self.answers[extract.EXTRACT] = draft(title='Which form renews it?', summary='Apply again.', question='Which form?', short_answer='Apply again.', posts=[2, 3])
+        later = self.topic(updated_at=NOW + timedelta(days=1))
+        self.assertEqual(self.run_items(later).counts['LLM calls'], 1)
+        self.assertEqual(wording(), first)
+        self.assertEqual([str(credit) for credit in self.latest().credits.all()], ['Ravi', 'Mina'])
+        self.run_items(later, force=True)
+        self.assertEqual(wording(), ('Which form renews it?', 'Apply again.', 'Which form?', 'Apply again.'))
+        self.answers[extract.EXTRACT] = draft(title='How do we apply again?', posts=[2])
+        self.run_items(self.topic(text='Apply under section 16 again, says Ravi.'))
+        self.assertEqual(self.latest().title, 'How do we apply again?')
+
     def test_a_law_area_is_described_to_the_model(self):
         self.area.description = 'Foreign contributions.'
         self.assertIn('fcra (FCRA: Foreign contributions.)', extract.law_area([self.area])['description'])
@@ -292,9 +321,9 @@ class IngestTests(TestCase):
         return ingest, self.latest()
 
     def test_an_anonymous_question_keeps_its_facts_and_loses_the_asker(self):
-        ingest, saved = self.anonymous(title='Renewal for a trust', summary='A trust registered in 2019 can apply under section 16 for 2024-2025.')
+        ingest, saved = self.anonymous(title='Renewal for a trust?', summary='A trust registered in 2019 can apply under section 16 for 2024-2025.')
         self.assertEqual((saved.title, saved.summary, saved.review_note),
-                         ('Renewal for a trust', 'A trust registered in 2019 can apply under section 16 for 2024-2025.', ''))
+                         ('Renewal for a trust?', 'A trust registered in 2019 can apply under section 16 for 2024-2025.', ''))
         self.assertEqual([str(credit) for credit in saved.credits.all()], ['Ravi'])
         self.assertEqual(SourceRecord.objects.get().evidence['identifying'], ['number_or_contact', 'organisation', 'person'])
         prompt = self.calls[-1][1]
@@ -393,7 +422,7 @@ class IngestTests(TestCase):
         self.run_items(self.topic(text='Apply again.'))
         published = KnowledgeItem.objects.get()
         self.assertEqual((published.title, published.summary, published.live, published.has_unpublished_changes, published.source_review_required),
-                         ('Renewal of registration', 'Edited', True, True, True))
+                         ('Renewal of registration?', 'Edited', True, True, True))
         saved = published.get_latest_revision_as_object()
         self.assertEqual((saved.title, saved.summary, saved.protected_fields), ('Renewing registration', 'Edited', ['summary']))
 
@@ -519,6 +548,12 @@ class IngestTests(TestCase):
         self.run_items(page)
         self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI\nGST'))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
+        # A change elsewhere on the page does not reword a filing whose dates are the same.
+        for text, dates, title in [('16th April: GST', [april], 'EPF'), ('17th April: GST', [april, may], 'Provident fund')]:
+            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', *dates, title='Provident fund')]}
+            page.text += f'\n\n{text}. Provident fund'
+            self.run_items(page)
+            self.assertEqual(self.latest(source_id='page-9#epf').title, title)
 
     def test_a_locked_deadline_holds_back_the_calendar_but_not_the_other_deadlines(self):
         def calendar(day, days):

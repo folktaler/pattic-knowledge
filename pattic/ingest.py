@@ -27,6 +27,9 @@ UNCREDITED = {privacy.RELAY, 'system', 'discobot'}
 UNTITLED = 'Anonymous question'
 PUBLISHER = 'PATTIC'  # Credited for a library page or newsletter that names no author.
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
+# What the model writes rather than copies. It stays as it is while the source's own text does.
+WORDING = {'title', 'summary', 'question', 'body', 'applies_to'}
+TITLE_LENGTH = 90  # Of a question.
 COMPANY_FORMS = {'inc', 'limited', 'llp', 'ltd', 'private', 'pvt'}
 
 
@@ -190,6 +193,8 @@ class Ingest:
             if kind == Kind.QA else None}
         if any(post.username in askers for post in posts):
             checker.notes.append('a reply is not credited: its author could be the member who asked')
+        if kind == Kind.QA and values['title'] != UNTITLED and not (values['title'].endswith('?') and len(values['title']) <= TITLE_LENGTH):
+            checker.notes.append(f'title to check: it should be one question of up to {TITLE_LENGTH} characters')
         checker.evidence['posts'] = answer['posts']
         if identity:
             checker.evidence['identifying'] = identity.types()
@@ -202,7 +207,7 @@ class Ingest:
             if kind:
                 values['credits'] = authors(item, values['credits'])
             checker.notes += [identity.redact(note) for note in unsure] if identity else unsure
-            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes])
+            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], text)
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
 
     @staticmethod
@@ -292,7 +297,8 @@ class Ingest:
                     'source_url': item.source_url, 'published_at': item.published_at}
                 kept.add(source_id)
                 try:
-                    self.save(item, source_id, values, checker.notes[before:])
+                    # Its own lines on the page: a change to another filing is no change to this one.
+                    self.save(item, source_id, values, checker.notes[before:], str([due for due, _ in due_dates]))
                 except Locked:
                     self.counts['locked by an editor'] += 1
                     locked = True
@@ -311,9 +317,10 @@ class Ingest:
                     source_review_required=True, source_values={**record.source_values, 'missing': True})
                 self.counts['no longer on the page'] += 1
 
-    def save(self, item, source_id, values, notes):
-        """Write a draft on top of the latest one, leaving protected fields alone."""
-        note = '\n'.join(notes)
+    def save(self, item, source_id, values, notes, text):
+        """Write a draft on top of the latest one, leaving protected fields alone. While the text the record is made from
+        is the same, its wording stays too, unless the run is forced: a new prompt or law area is no news from the source."""
+        note, text = '\n'.join(notes), hashlib.sha256(text.encode()).hexdigest()
         values = {**values, 'credits': list(dict.fromkeys(values['credits']))}
         existing = KnowledgeItem.objects.select_for_update().filter(source=item.source, source_id=source_id).first()
         if existing is None:
@@ -322,6 +329,7 @@ class Ingest:
             for name, new in values.items():
                 assign(record, name, new)
                 record.source_values[name] = plain(value(record, name))
+            record.source_values['text'] = text
             try:
                 record.clean()
             except ValidationError:  # No Latin letters in the title.
@@ -335,7 +343,9 @@ class Ingest:
         if existing.locked or existing.current_workflow_state:
             raise Locked
         record = existing.get_latest_revision_as_object()
-        candidate = KnowledgeItem()
+        candidate, last = KnowledgeItem(), existing.source_values
+        if not self.force and last.get('text') == text and all(last.get(name) == values[name] for name in ('kind', 'status')):
+            values = {name: new for name, new in values.items() if name not in WORDING or not last.get(name)}
         # Without protected fields, a flag can only mean that the source had dropped this record, and here it is again.
         review, seen, changed = existing.source_review_required and bool(record.protected_fields), {}, False
         for name, new in values.items():
@@ -345,7 +355,7 @@ class Ingest:
                 continue
             if name in record.protected_fields:
                 # An editor's wording always differs from the source's. Only a new value there is news.
-                review = review or seen[name] != existing.source_values.get(name)
+                review = review or seen[name] != last.get(name)
                 continue
             assign(record, name, new)
             changed = True
@@ -355,7 +365,7 @@ class Ingest:
             record.save_revision(automated=True, clean=False)
             self.counts['records updated'] += 1
         KnowledgeItem.objects.filter(pk=record.pk).update(
-            source_review_required=review, source_values={**existing.source_values, **seen, 'missing': False})
+            source_review_required=review, source_values={**last, **seen, 'text': text, 'missing': False})
         return record
 
     # Jobs
