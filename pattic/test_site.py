@@ -332,6 +332,7 @@ class OtherPageTests(SiteTestCase):
     def test_languages(self):
         codes = dict(LANGUAGES)
         self.assertLessEqual({*codes, *FIRST, *IN_FOOTER}, set(REQUESTED.split(',')))
+        self.assertEqual((len(codes), 'ur' in REQUESTED.split(',')), (15, False))
         response = self.client.get('/answers/answer/')
         self.assertContains(response, f"includedLanguages: '{REQUESTED}'")
         self.assertContains(response, 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit')

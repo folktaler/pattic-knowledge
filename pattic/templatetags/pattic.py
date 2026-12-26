@@ -4,12 +4,12 @@ from django.utils import timezone
 
 register = template.Library()
 
-# What the library asks Google Translate for, in its order. Google does not offer Kashmiri (ks) for web pages, so the
+# What the library asks Google Translate for, in its order, without Urdu (the owner's decision). Google does not offer Kashmiri (ks) for web pages, so the
 # site does not name it: asking for it again here picks it up in Google's own list if that changes.
-REQUESTED = 'hi,en,as,bn,gu,kn,ml,mr,or,pa,te,ur,ta,ks,ne,sa,mni-Mtei'
+REQUESTED = 'hi,en,as,bn,gu,kn,ml,mr,or,pa,te,ta,ks,ne,sa,mni-Mtei'
 LANGUAGES = [('hi', 'हिन्दी'), ('en', 'English'), ('as', 'অসমীয়া'), ('bn', 'বাংলা'), ('gu', 'ગુજરાતી'), ('kn', 'ಕನ್ನಡ'),
-             ('ml', 'മലയാളം'), ('mr', 'मराठी'), ('or', 'ଓଡ଼ିଆ'), ('pa', 'ਪੰਜਾਬੀ'), ('te', 'తెలుగు'), ('ur', 'اردو'),
-             ('ta', 'தமிழ்'), ('ne', 'नेपाली'), ('sa', 'संस्कृतम्'), ('mni-Mtei', 'ꯃꯩꯇꯩꯂꯣꯟ')]
+             ('ml', 'മലയാളം'), ('mr', 'मराठी'), ('or', 'ଓଡ଼ିଆ'), ('pa', 'ਪੰਜਾਬੀ'), ('te', 'తెలుగు'), ('ta', 'தமிழ்'),
+             ('ne', 'नेपाली'), ('sa', 'संस्कृतम्'), ('mni-Mtei', 'ꯃꯩꯇꯩꯂꯣꯟ')]
 FIRST = ['hi', 'bn', 'ta', 'te', 'ml', 'kn', 'mr', 'gu']  # Named on the card; the rest are in the header's list.
 IN_FOOTER = ['hi', 'ta', 'ml', 'bn']
 
