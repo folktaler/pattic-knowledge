@@ -38,6 +38,9 @@
 #set text(font: fonts, size: 10.5pt, fill: ink, lang: "en", region: "IN")
 #set par(leading: 0.7em, spacing: 1em, justify: false)
 #set block(spacing: 15pt)
+// A run of letters and digits with nowhere to break (a file's id in an address) may break after every 8th: a space of no
+// width is printed there. Only the printed text has it, not a link's target.
+#show regex("[0-9A-Za-z%_]{25,}"): run => run.text.replace(regex(".{8}"), part => part.text + sym.zws)
 #show heading: set text(weight: 600)
 #show heading.where(level: 1): set text(size: 21pt)
 #show heading.where(level: 1): set par(leading: 0.45em)
