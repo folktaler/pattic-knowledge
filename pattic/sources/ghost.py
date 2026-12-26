@@ -9,8 +9,8 @@ from pattic.choices import Kind
 
 from .base import ApiAdapter, Item
 
-NEWSLETTERS_TAG = 'newsletters'
-CALENDAR = 'compliance-calendar'  # Both a tag on posts and the slug of a page.
+CALENDAR = 'compliance-calendar'
+ABOUT_PATTIC = {'hash-faq', 'forum-library'}  # Tags "#faq" and "500+ Answers": posts that explain PATTIC itself.
 # Named fields keep authors' account details out of the responses.
 FIELDS = 'id,title,slug,html,url,status,visibility,created_at,updated_at,published_at'
 
@@ -26,35 +26,33 @@ def token(key):
 
 
 class Ghost(ApiAdapter):
-    """Published public posts and pages with their tags. The key can do anything; only these two lists are read."""
+    """Published public posts with their tags. The key can do anything; only this list is read."""
     source = 'newsletter'
     site_setting = 'GHOST_URL'
 
     def credentials(self):
         return {'Authorization': f'Ghost {token(self.secret("GHOST_ADMIN_API_KEY"))}', 'Accept-Version': 'v5.0'}
 
-    def listing(self, name):
+    def listing(self):
         page = 1
         while page:
-            data = self.get(f'/ghost/api/admin/{name}/?filter=status:published&formats=html&fields={FIELDS}'
+            data = self.get(f'/ghost/api/admin/posts/?filter=status:published&formats=html&fields={FIELDS}'
                             f'&include=tags&limit=100&page={page}')
-            yield from data[name]
+            yield from data['posts']
             page = data['meta']['pagination']['next']
 
     def calls(self):
-        for name, prefix in [('posts', 'post'), ('pages', 'page')]:
-            for entry in self.listing(name):
-                if entry['status'] != 'published' or entry['visibility'] != 'public':
-                    self.left_out['not public'] += 1
-                    continue
-                tags = [tag['slug'] for tag in entry.get('tags', [])]
-                if CALENDAR in tags or (prefix == 'page' and entry['slug'] == CALENDAR):
-                    kind = Kind.DEADLINE
-                elif NEWSLETTERS_TAG in tags:
-                    kind = Kind.ANNOUNCEMENT
-                else:
-                    kind = ''
-                yield Item(source=self.source, source_id=f'{prefix}-{entry["id"]}', kind=kind, title=entry['title'],
-                           source_url=entry['url'], updated_at=datetime.fromisoformat(entry['updated_at']),
-                           published_at=datetime.fromisoformat(entry['published_at']), tags=tags,
-                           text=self.markdown(entry['html'], entry['url']))
+        for post in self.listing():
+            source_id = f'post-{post["id"]}'
+            tags = [tag['slug'] for tag in post.get('tags', [])]
+            if post['status'] != 'published' or post['visibility'] != 'public':
+                self.left_out['not public'] += 1
+            elif ABOUT_PATTIC & set(tags):
+                self.left_out['about PATTIC itself'] += 1
+            elif self.wanted(source_id):
+                calendar = CALENDAR in tags
+                yield Item(source=self.source, source_id=source_id, kind=Kind.DEADLINE if calendar else '',
+                           options=() if calendar else (Kind.ANNOUNCEMENT, Kind.COURSE), title=post['title'],
+                           source_url=post['url'], updated_at=datetime.fromisoformat(post['updated_at']),
+                           published_at=datetime.fromisoformat(post['published_at']), tags=tags,
+                           text=self.markdown(post['html'], post['url']))

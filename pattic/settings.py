@@ -13,3 +13,9 @@ BOOKSTACK_TOKEN_ID = os.getenv('BOOKSTACK_TOKEN_ID', '')
 BOOKSTACK_TOKEN_SECRET = os.getenv('BOOKSTACK_TOKEN_SECRET', '')
 GHOST_URL = os.getenv('GHOST_URL', '')
 GHOST_ADMIN_API_KEY = os.getenv('GHOST_ADMIN_API_KEY', '')
+JOBS_URL = os.getenv('JOBS_URL', 'https://aikyamjobs.org')  # Public, no key.
+
+# LLM step (pattic.extract).
+ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
+PATTIC_CLASSIFY_MODEL = os.getenv('PATTIC_CLASSIFY_MODEL', 'claude-haiku-5-5')
+PATTIC_EXTRACT_MODEL = os.getenv('PATTIC_EXTRACT_MODEL', 'claude-sonnet-5-6')

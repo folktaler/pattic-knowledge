@@ -1,11 +1,13 @@
 from datetime import datetime
 from urllib.parse import urlencode
 
-from pattic.choices import Kind
+from pattic.choices import NO_KIND, Kind
 
-from .base import ApiAdapter, Item
+from .base import ApiAdapter, Item, Post
 
-UPDATES_TAG = 'updates'
+TRAINING = 'training'  # Category slugs.
+SITE_FEEDBACK = 'site-feedback'
+SYSTEM = 'system'  # The forum software's own account, which posts the welcome topic.
 REGULAR_POST = 1  # Others are moderator actions, small actions and staff-only whispers.
 CHUNK = 20
 
@@ -43,11 +45,18 @@ class Discourse(ApiAdapter):
 
     def calls(self):
         self.require_public('/site.json')
-        categories = {category['id']: category['name'] for category in self.get('/site.json')['categories']
+        categories = {category['id']: category for category in self.get('/site.json')['categories']
                       if category.get('read_restricted') is False}
+        # The topics that describe a category, eg: /t/about-the-general-category/3.
+        about = {(category.get('topic_url') or '').rpartition('/')[2] for category in categories.values()}
         for listed in self.topics():
             if listed['category_id'] not in categories:
                 self.left_out['in a restricted category'] += 1
+                continue
+            if str(listed['id']) in about:
+                self.left_out['about a category'] += 1
+                continue
+            if not self.wanted(str(listed['id'])):
                 continue
             if not listed['visible']:
                 self.left_out['unlisted'] += 1
@@ -66,16 +75,20 @@ class Discourse(ApiAdapter):
             return None
         tags = [tag['slug'] if isinstance(tag, dict) else tag for tag in topic['tags']]
         url = f'{self.base_url}/t/{topic["slug"]}/{topic["id"]}'
-        kind = Kind.ANNOUNCEMENT if UPDATES_TAG in tags else Kind.QA
+        category = categories[topic['category_id']]
+        review = ('The topic is in the Site Feedback category.' if category['slug'] == SITE_FEEDBACK else
+                  'The topic was posted by the forum itself, not a member.' if posts[0]['username'] == SYSTEM else '')
+        kind = Kind.COURSE if category['slug'] == TRAINING and not review else ''
         created = datetime.fromisoformat(topic['created_at'])
         answer = next((post for post in posts if post.get('accepted_answer')), None)
         return Item(
             source=self.source, source_id=str(topic['id']), kind=kind, title=topic['title'], source_url=url,
+            options=() if kind or review else (Kind.QA, Kind.ANNOUNCEMENT, Kind.COURSE, NO_KIND), review=review,
             updated_at=max(datetime.fromisoformat(post['updated_at']) for post in posts), published_at=created,
-            asked_at=created if kind == Kind.QA else None,
-            answered_at=datetime.fromisoformat(answer['created_at']) if answer else None,
-            answered_by=self.author(answer) if answer else '',
-            category=categories[topic['category_id']], tags=tags,
+            asked_at=created, answered_at=datetime.fromisoformat(answer['created_at']) if answer else None,
+            category=category['name'], tags=tags,
+            posts={post['post_number']: Post(self.author(post), post['username'], datetime.fromisoformat(post['created_at']),
+                                             post is answer) for post in posts},
             text='\n\n'.join(
                 f'--- Post {post["post_number"]} by {self.author(post)}, {post["created_at"][:10]}'
                 f'{", accepted answer" if post is answer else ""} ---\n{self.markdown(post["cooked"], url)}'

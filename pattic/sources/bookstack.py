@@ -57,19 +57,19 @@ class BookStack(ApiAdapter):
                 return True
         return False
 
-    def page_text(self, page, public, url):
+    def page_html(self, page, public):
         """BookStack fills in {{@page}} includes with what the token can see, which may be hidden from visitors."""
         content = self.get(f'/api/pages/{page["id"]}')
         html = content['html']
         if self.includes_hidden(content['raw_html'], public, {page['id']}):
             self.left_out['includes on pages that include hidden text'] += 1
             html = INCLUDE.sub('', content['raw_html'])
-        return self.markdown(html, url)
+        return html
 
     def page_item(self, page, book, kind):
         return Item(source=self.source, source_id=f'page-{page["id"]}', kind=kind, title=page['name'],
                     source_url=page['url'], updated_at=datetime.fromisoformat(page['updated_at']),
-                    published_at=datetime.fromisoformat(page['created_at']), category=book['name'] if book['public'] else '', text=page['text'])
+                    published_at=datetime.fromisoformat(page['created_at']), category=book['name'] if book['public'] else '', text=page['text'], html=page['html'])
 
     def calls(self):
         self.require_public('/')
@@ -103,12 +103,15 @@ class BookStack(ApiAdapter):
             # A public page's permalink does not carry the name of a hidden book.
             url = (f'{self.base_url}/books/{book["slug"]}/page/{page["slug"]}' if book['public'] else
                    f'{self.base_url}/link/{page["id"]}')
-            text = None
-            with self.skip_deleted():
-                text = self.page_text(page, public, url)
-            if text is None:
+            single = CALENDAR.search(page['name']) or FAQ.search(page['name'])
+            if not self.wanted(f'page-{page["id"]}' if single else f'book-{book["id"]}'):
                 continue
-            page = {**page, 'url': url, 'text': text}
+            html = None
+            with self.skip_deleted():
+                html = self.page_html(page, public)
+            if html is None:
+                continue
+            page = {**page, 'url': url, 'html': html, 'text': self.markdown(html, url)}
             if CALENDAR.search(page['name']):
                 yield self.page_item(page, book, Kind.DEADLINE)
             elif FAQ.search(page['name']):

@@ -4,6 +4,13 @@ from django.core.management.base import BaseCommand, CommandError
 
 from pattic.choices import Kind
 from pattic.sources import SOURCES
+from pattic.sources.jobs import JOB
+
+
+def label(item):
+    if item.kind == JOB:
+        return 'Job'
+    return Kind(item.kind).label if item.kind else 'Kind picked by the LLM step' if item.options else 'Review list'
 
 
 class Command(BaseCommand):
@@ -33,9 +40,9 @@ class Command(BaseCommand):
                 self.stdout.write(f'  left out, {reason}: {count}')
             kinds = defaultdict(list)
             for item in items:
-                kinds[item.kind].append(item)
+                kinds[label(item)].append(item)
             for kind, group in sorted(kinds.items()):
-                self.stdout.write(f'  {Kind(kind).label if kind else "No kind"}: {len(group)}')
+                self.stdout.write(f'  {kind}: {len(group)}')
                 for item in group[:max(options['samples'], 0)]:
                     self.stdout.write(f'    {item.slug}  {item.updated_at:%Y-%m-%d}  {item.title}')
         if failed:

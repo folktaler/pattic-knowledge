@@ -13,6 +13,7 @@ from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, override_settings
 
 from .sources import SOURCES
+from .sources.jobs import JOB
 from .sources.base import Item, NoRedirect
 from .sources.ghost import token
 
@@ -53,7 +54,9 @@ def post(number, **values):
 
 
 class DiscourseTests(SourceTestCase):
-    site = {'categories': [{'id': 1, 'name': 'FCRA', 'read_restricted': False},
+    site = {'categories': [{'id': 1, 'name': 'FCRA', 'slug': 'fcra', 'topic_url': '/t/about-the-fcra-category/90', 'read_restricted': False},
+                           {'id': 2, 'name': 'Training', 'slug': 'training', 'read_restricted': False},
+                           {'id': 5, 'name': 'Site Feedback', 'slug': 'site-feedback', 'read_restricted': False},
                            {'id': 3, 'name': 'Staff', 'read_restricted': True}, {'id': 4, 'name': 'Unknown'}]}
 
     def listing(self, *topics, more=None):
@@ -70,7 +73,9 @@ class DiscourseTests(SourceTestCase):
         _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?order=created&ascending=true&page=0&per_page=100': self.listing({'id': 7}),
                                            '/t/7.json': self.topic(7, posts)})
         item = items['forum-7']
-        self.assertEqual((item.kind, item.category, item.answered_by), ('qa', 'FCRA', 'Ravi'))
+        self.assertEqual((item.kind, item.options, item.review, item.category), ('', ('qa', 'announcement', 'course', 'none'), '', 'FCRA'))
+        self.assertEqual([(number, p.author, p.username, p.accepted) for number, p in item.posts.items()],
+                         [(1, 'Asha', 'user1', False), (2, 'Ravi', 'user2', True)])
         self.assertEqual(item.source_url, 'https://forum.example.org/t/topic-7/7')
         self.assertEqual(item.asked_at, datetime(2026, 1, 1, 10, tzinfo=timezone.utc))
         self.assertEqual(item.answered_at, datetime(2026, 1, 2, 10, tzinfo=timezone.utc))
@@ -81,17 +86,29 @@ class DiscourseTests(SourceTestCase):
     def test_a_reply_that_is_not_accepted_names_nobody_as_the_answerer(self):
         _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?order=created&ascending=true&page=0&per_page=100': self.listing({'id': 7}),
                                            '/t/7.json': self.topic(7, [post(1), post(2)])})
-        self.assertEqual((items['forum-7'].answered_by, items['forum-7'].answered_at), ('', None))
+        self.assertIsNone(items['forum-7'].answered_at)
+        self.assertFalse(any(p.accepted for p in items['forum-7'].posts.values()))
         self.assertIn('Post 2 by user2', items['forum-7'].text)
 
-    def test_updates_tag_makes_an_announcement(self):
-        for tags in ([{'id': 2, 'name': 'Updates', 'slug': 'updates'}], ['updates']):
-            with self.subTest(tags=tags):
-                _, items = self.discover('forum', {
-                    '/site.json': self.site, '/latest.json?order=created&ascending=true&page=0&per_page=100': self.listing({'id': 7}),
-                    '/t/7.json': self.topic(7, [post(1)], tags=tags)})
-                self.assertEqual((items['forum-7'].kind, items['forum-7'].tags), ('announcement', ['updates']))
-                self.assertIsNone(items['forum-7'].asked_at)
+    LIST = '/latest.json?order=created&ascending=true&page=0&per_page=100'
+
+    def test_training_is_a_course_and_feedback_and_the_welcome_topic_wait_for_an_editor(self):
+        for values, author, kind, reviewed in [({'category_id': 2}, 'user1', 'course', False), ({'category_id': 5}, 'user1', '', True),
+                                               ({}, 'system', '', True)]:
+            with self.subTest(values=values, author=author):
+                _, items = self.discover('forum', {'/site.json': self.site, self.LIST: self.listing({'id': 7, **values}),
+                                                   '/t/7.json': self.topic(7, [post(1, username=author)], **values)})
+                item = items['forum-7']
+                self.assertEqual((item.kind, item.options, bool(item.review)), (kind, (), reviewed))
+
+    def test_category_descriptions_are_left_out_and_only_wanted_topics_are_fetched(self):
+        adapter = SOURCES['forum'](None)
+        adapter.only = {'8', '90'}
+        responses = {'/site.json': self.site, self.LIST: self.listing({'id': 7}, {'id': 8}, {'id': 90}),
+                     '/t/8.json': self.topic(8, [post(1)])}
+        with patch.object(adapter, 'get', side_effect=responses.__getitem__), patch.object(adapter, 'anonymous'):
+            self.assertEqual([item.source_id for item in adapter.calls()], ['8'])
+        self.assertEqual(adapter.left_out, {'about a category': 1})
 
     def test_private_topics_are_never_fetched(self):
         adapter, items = self.discover('forum', {
@@ -256,19 +273,19 @@ class GhostTests(SourceTestCase):
         return (f'/ghost/api/admin/{name}/?filter=status:published&formats=html&fields=id,title,slug,html,url,status,'
                 f'visibility,created_at,updated_at,published_at&include=tags&limit=100&page={page}')
 
-    def test_kinds_paging_and_unpublished_entries(self):
+    def test_posts_become_records_and_pages_do_not(self):
         paged = lambda name, rows, following=None: {name: rows, 'meta': {'pagination': {'next': following}}}
         adapter, items = self.discover('newsletter', {
             self.path('posts'): paged('posts', [self.entry('news', 'newsletters', 'fcra'),
                                                 self.entry('dates', 'newsletters', 'compliance-calendar')], 2),
             self.path('posts', 2): paged('posts', [self.entry('other'), self.entry('emailed', 'newsletters', status='sent'),
-                                                   self.entry('members', 'newsletters', visibility='members')]),
-            self.path('pages'): paged('pages', [self.entry('compliance-calendar'), self.entry('about')])})
-        self.assertEqual({slug: item.kind for slug, item in items.items()}, {
-            'newsletter-post-news': 'announcement', 'newsletter-post-dates': 'deadline', 'newsletter-post-other': '',
-            'newsletter-page-compliance-calendar': 'deadline', 'newsletter-page-about': ''})
+                                                   self.entry('members', 'newsletters', visibility='members'),
+                                                   self.entry('faq', 'hash-faq'), self.entry('answers', 'forum-library')])})
+        choice = ('', ('announcement', 'course'))
+        self.assertEqual({slug: (item.kind, item.options) for slug, item in items.items()}, {
+            'newsletter-post-news': choice, 'newsletter-post-dates': ('deadline', ()), 'newsletter-post-other': choice})
         self.assertEqual(items['newsletter-post-news'].text, 'news text')
-        self.assertEqual(adapter.left_out, {'not public': 2})
+        self.assertEqual(adapter.left_out, {'not public': 2, 'about PATTIC itself': 2})
 
     def test_token_is_a_short_lived_admin_jwt(self):
         head, claims, signature = token(GHOST_KEY).split('.')
@@ -277,6 +294,30 @@ class GhostTests(SourceTestCase):
         claims_data = json.loads(decode(claims))
         self.assertEqual((claims_data['aud'], claims_data['exp'] - claims_data['iat']), ('/admin/', 300))
         self.assertEqual(decode(signature), hmac.new(bytes.fromhex('0a' * 32), f'{head}.{claims}'.encode(), hashlib.sha256).digest())
+
+
+class JobsTests(SourceTestCase):
+    def path(self, page):
+        return f'/api/jobs?pagination%5Bpage%5D={page}&pagination%5BpageSize%5D=100'
+
+    def feed(self, *jobs, pages=1, total=None):
+        return {'data': [{'title': f'Job {pk}', 'slug': f'job-{pk}', 'updatedAt': T1, 'publishedAt': T1, 'closingDate': None,
+                          'location': None, 'salary': None, 'skills': ['Tally'], 'excerpt': 'Keep books', 'jobType': 'full-time',
+                          'description': 'Long text', 'id': pk} for pk in jobs],
+                'meta': {'pagination': {'pageCount': pages, 'total': total or len(jobs)}}}
+
+    def test_every_page_is_read(self):
+        adapter, items = self.discover('jobs', {self.path(1): self.feed(1, pages=2, total=2), self.path(2): self.feed(2, pages=2, total=2)})
+        item = items['jobs-2']
+        self.assertEqual((item.kind, item.source_url), (JOB, 'https://aikyamjobs.org/jobs/job-2'))
+        self.assertEqual((item.data['location'], item.data['skills'], item.data['closes_at']), ('', ['Tally'], None))
+        self.assertEqual(adapter.listed, {'1', '2'})
+
+    def test_an_incomplete_feed_is_an_error(self):
+        # Jobs missing from the feed are dropped, so half a feed must not pass for a whole one.
+        for feed in (self.feed(1, total=2), self.feed()):
+            with self.assertRaisesMessage(ValueError, 'The jobs feed gave'):
+                self.discover('jobs', {self.path(1): feed})
 
 
 @patch('pattic.sources.base.cooldown')

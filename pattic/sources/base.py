@@ -20,9 +20,18 @@ from catalog.transport import RequiredProxy, proxy_url
 MAX_BYTES = 30 * 1024 * 1024
 
 
+@dataclass(frozen=True)
+class Post:
+    author: str
+    username: str
+    created_at: datetime
+    accepted: bool = False
+
+
 @dataclass(kw_only=True)
 class Item:
-    """One discovered source record. Its kind is empty when none of the kinds describes it."""
+    """One discovered source record. Without a kind, the LLM step picks one of its options; without options either,
+    an editor places it, for the reason in review."""
     source: str
     source_id: str
     kind: str
@@ -32,10 +41,14 @@ class Item:
     published_at: datetime | None = None
     asked_at: datetime | None = None
     answered_at: datetime | None = None
-    answered_by: str = ''
+    options: tuple[str, ...] = ()
+    review: str = ''
     category: str = ''
     tags: list[str] = field(default_factory=list)
     text: str = ''
+    html: str = field(default='', repr=False)  # Kept where links to headings are needed.
+    posts: dict[int, Post] = field(default_factory=dict)  # Forum posts by number.
+    data: dict = field(default_factory=dict)  # Fields a source provides ready-made.
 
     @property
     def slug(self):
@@ -68,6 +81,7 @@ class ApiAdapter(Adapter):
         self.base_url = getattr(settings, self.site_setting).rstrip('/')
         if not self.base_url.startswith('https://'):
             raise ValueError(f'{self.site_setting} must be set to an https:// address.')
+        self.only = set()  # Source IDs to read; everything when empty.
         self.left_out = Counter()  # Reason: number of source records not yielded.
 
     def secret(self, name):
@@ -78,6 +92,9 @@ class ApiAdapter(Adapter):
     def credentials(self):
         """Request headers that authenticate. Kept out of download(), whose cache is keyed by headers."""
         raise NotImplementedError
+
+    def wanted(self, source_id):
+        return not self.only or source_id in self.only
 
     def get(self, path):
         return json.loads(self.download(path)[0])
