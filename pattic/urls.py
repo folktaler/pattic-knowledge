@@ -1,0 +1,34 @@
+"""The PATTIC site: knowledge pages first, then everything India Grants serves (admin, documents, its API, pages)."""
+from django.contrib.sitemaps.views import sitemap
+from django.urls import include, path
+
+from . import api, mcp, views
+from .choices import KIND_PATHS
+from .sitemaps import SITEMAPS
+
+urlpatterns = [
+    path('', views.home, name='home'),
+    path('browse/', views.browse, name='browse'),
+    path('browse/suggest/', views.suggest, name='browse-suggest'),
+    *[path(f'{route}/', views.browse, {'kind': kind}, name=route) for kind, route in KIND_PATHS.items()],
+    *[path(f'{route}/<slug:slug>/', views.record, {'kind': kind}, name=f'{route}-record')
+      for kind, route in KIND_PATHS.items()],
+    # Not below /deadlines/, where a record could have the same slug.
+    path('compliance-calendar/', views.calendar, name='deadline-calendar'),
+    path('law/', views.laws, name='laws'),
+    path('law/<slug:slug>/', views.law, name='law'),
+    path('contributors/', views.contributors, name='contributors'),
+    path('contributors/<slug:slug>/', views.contributor, name='contributor'),
+    path('saved/', views.saved, name='saved'),
+    path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='sitemap'),
+    path('api/', api.index, name='api-index'),
+    path('api/knowledge/', api.knowledge, name='api-knowledge'),
+    path('api/knowledge/<slug:slug>/', api.record, name='api-record'),
+    path('api/deadlines/', api.deadlines, name='api-deadlines'),
+    path('api/contributors/', api.contributors, name='api-contributors'),
+    path('api/contributors/<slug:slug>/', api.contributor, name='api-contributor'),
+    path('api/law-areas/', api.law_areas, name='api-law-areas'),
+    path('api/law-areas/<slug:slug>/', api.law_area, name='api-law-area'),
+    path('mcp/knowledge/', mcp.mcp, name='mcp-knowledge'),
+    path('', include('grants.urls')),
+]

@@ -1,9 +1,13 @@
+from pathlib import Path
+
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from wagtail.models import Workflow, WorkflowContentType
+from wagtail.models import Site, Workflow, WorkflowContentType
 
+from catalog.models import InformationPage, PipelineSettings
+from pattic.choices import KIND_PATHS
 from pattic.ingest import known_contributor
 from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea
 
@@ -21,10 +25,19 @@ CONTRIBUTORS = {
     'ca-chhabil-gadia': ('person', 'CA Chhabil Gadia', ['Chhabil Gadia', 'CA_Chhabil_Gadia'], None),
     'noshir': ('person', 'Noshir', [], 'centre-for-advancement-of-philanthropy'),
 }
+SITE = {
+    'site_name': 'PATTIC',
+    'hero_title': 'Simplifying compliance for India’s non-profits',
+    'hero_description': 'Answers from experts, filing deadlines, announcements, courses and plain-language explanations of the law, '
+                        'in one place. Built from the PATTIC forum, library and newsletters.',
+}
+NAVIGATION = ['Q&A', 'Announcements', 'Deadlines', 'Courses', 'Concepts']  # In the order of KIND_PATHS.
+API_PAGE = Path(__file__).resolve().parents[2] / 'api_mcp.md'
 
 
 class Command(BaseCommand):
-    help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas and contributors (idempotent). ' \
+    help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas, contributors, the ' \
+           'website settings and the API & MCP page (idempotent). ' \
            'Run after setup_catalog.'
 
     @transaction.atomic
@@ -54,3 +67,17 @@ class Command(BaseCommand):
             contributor.parent = Contributor.objects.filter(slug=parent).first()
             contributor.save()
             contributor.save_revision().publish()
+        self.setup_site()
+
+    def setup_site(self):
+        """Only what is still empty: editors change these in the admin."""
+        settings = PipelineSettings.load()
+        for name, text in SITE.items():
+            setattr(settings, name, getattr(settings, name) or text)
+        if not settings.navigation:
+            settings.navigation = [('link', {'label': label, 'url': f'/{path}/'})
+                                   for label, path in zip(NAVIGATION, KIND_PATHS.values())]
+        settings.save()
+        root = Site.objects.get(is_default_site=True).root_page
+        if not root.get_children().filter(slug='api-mcp').exists():
+            root.add_child(instance=InformationPage(title='API & MCP', slug='api-mcp', body=API_PAGE.read_text()))

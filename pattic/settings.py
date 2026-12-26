@@ -3,7 +3,12 @@ import os
 
 from grants.settings import *  # noqa: F403
 
-INSTALLED_APPS = ['pattic', *INSTALLED_APPS]  # noqa: F405
+INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps']  # noqa: F405
+ROOT_URLCONF = 'pattic.urls'
+
+# Where the source of this deployment can be downloaded. The AGPL asks for it once a changed version is public. The
+# "API & MCP" page links to it, and shows nothing while it is empty.
+PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 
 # Read-only source APIs (pattic.sources).
 DISCOURSE_SITE = os.getenv('DISCOURSE_SITE', '')

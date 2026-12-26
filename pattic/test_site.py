@@ -1,0 +1,383 @@
+import json
+from datetime import timedelta
+from io import StringIO
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from catalog.models import InformationPage, PipelineSettings
+
+from .choices import KIND_PATHS, Kind
+from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
+from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED
+
+
+class SiteTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.today = timezone.localdate()
+        cls.fcra = LawArea.objects.create(name='FCRA', slug='fcra', aliases=['Foreign Contribution'])
+        cls.gst = LawArea.objects.create(name='GST', slug='gst')
+        cls.org = Contributor.objects.create(kind='organisation', name='Helpful Trust', slug='helpful-trust')
+        cls.person = Contributor.objects.create(kind='person', name='Asha Rao', slug='asha-rao', parent=cls.org)
+        cls.flagged = Contributor.objects.create(kind='person', name='Unchecked Name', slug='unchecked-name', parent=cls.org,
+                                                 needs_review=True)
+        cls.qa = cls.item('qa', 'Can a trust use FCRA funds abroad?', 'answer', law_area=cls.fcra, credited=[cls.person, cls.flagged],
+                          sections_cited=['Section 7'], source='forum', source_id='1', answered_at=timezone.now(),
+                          asked_at=timezone.now() - timedelta(days=2))
+        cls.news = cls.item('announcement', 'New GST rules', 'news', law_area=cls.gst, credited=[cls.org], source='newsletter',
+                            source_id='post-1', published_at=timezone.now() - timedelta(days=5))
+        cls.deadline = cls.item('deadline', 'FC-4 annual return', 'fc-4', law_area=cls.fcra, applies_to='Every FCRA holder',
+                                source='library', source_id='page-1#fc-4',
+                                dates=[(-40, 'Last year'), (10, 'This year'), (375, 'Next year')])
+        cls.course = cls.item('course', 'Basics of GST', 'gst-basics', law_area=cls.gst, credited=[cls.org])
+
+    @staticmethod
+    def item(kind, title, slug, *, credited=(), dates=(), status='current', live=True, **fields):
+        item = KnowledgeItem(kind=kind, title=title, slug=slug, status=status, live=live,
+                             summary=fields.pop('summary', f'Summary of {slug}.'),
+                             source_url=fields.pop('source_url', f'https://source.example/{slug}'), **fields)
+        item.credits = [Credit(contributor=contributor) for contributor in credited]
+        item.due_dates = [DueDate(due_on=timezone.localdate() + timedelta(days=days), label=label) for days, label in dates]
+        item.save()
+        return item
+
+    def ld(self, response):
+        return [json.loads(part.split('</script>')[0])
+                for part in response.content.decode().split('<script type="application/ld+json">')[1:]]
+
+    def slugs(self, url, **params):
+        return [row['slug'] for row in self.client.get(url, params).json()['results']]
+
+    def rpc(self, method, **params):
+        return self.client.post('/mcp/knowledge/', json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}),
+                                content_type='application/json')
+
+    def tool(self, name, **arguments):
+        return self.rpc('tools/call', name=name, arguments=arguments).json()['result']
+
+
+class HiddenRecordTests(SiteTestCase):
+    """What waits for an editor appears nowhere: not on a page, in the sitemap, in the API or in MCP."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        shared = {'law_area': cls.fcra, 'credited': [cls.org], 'source': 'forum', 'answered_at': timezone.now(),
+                  'dates': [(3, 'Secret period')]}
+        cls.hidden = [cls.item('', 'Secret unplaced', 'secret-unplaced', source_id='90', **shared),
+                      cls.item('qa', 'Secret draft', 'secret-draft', live=False, source_id='91', **shared),
+                      cls.item('deadline', 'Secret unreviewed', 'secret-unreviewed', status='needs_review', source_id='92', **shared)]
+        cls.draft_law = LawArea.objects.create(name='Secret law', slug='secret-law', live=False)
+        cls.draft_contributor = Contributor.objects.create(kind='person', name='Secret person', slug='secret-person', live=False)
+        cls.placed = cls.item('qa', 'On a draft law', 'on-a-draft-law', law_area=cls.draft_law, credited=[cls.draft_contributor])
+
+    def assertHidden(self, response):
+        self.assertEqual(response.status_code, 200)
+        text = response.content.decode().lower()
+        for word in ['secret', 'unchecked']:
+            self.assertNotIn(word, text)
+
+    def test_record_law_and_contributor_pages_are_missing(self):
+        urls = [f'/{path}/{item.slug}/' for item in self.hidden for path in KIND_PATHS.values()]
+        for url in [*urls, '/law/secret-law/', '/contributors/secret-person/', '/contributors/unchecked-name/']:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+    def test_lists_pages_and_the_sitemap_do_not_mention_them(self):
+        month = (self.today + timedelta(days=3)).strftime('%Y-%m')
+        for url in ['/', '/browse/?status=all&per_page=100', '/answers/', '/deadlines/?status=needs_review', '/deadlines/?status=all',
+                    '/law/', '/law/fcra/', '/contributors/', '/contributors/helpful-trust/', self.qa.get_absolute_url(),
+                    self.placed.get_absolute_url(), f'/compliance-calendar/?month={month}', '/sitemap.xml']:
+            with self.subTest(url=url):
+                self.assertHidden(self.client.get(url))
+        for url in ['/browse/suggest/', '/browse/', '/answers/', '/compliance-calendar/']:
+            self.assertEqual(self.client.get(url, {'q': 'secret', 'format': 'json'}).json(), [], url)
+
+    def test_api_and_mcp_do_not_return_them(self):
+        for url in ['/api/knowledge/?status=all', '/api/knowledge/answer/', '/api/knowledge/on-a-draft-law/', '/api/deadlines/?status=all',
+                    '/api/contributors/', '/api/contributors/helpful-trust/', '/api/contributors/asha-rao/', '/api/law-areas/']:
+            with self.subTest(url=url):
+                self.assertHidden(self.client.get(url))
+        for url in [*(f'/api/knowledge/{item.slug}/' for item in self.hidden), '/api/contributors/unchecked-name/',
+                    '/api/contributors/secret-person/', '/api/law-areas/secret-law/']:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        for name, arguments in [('search_knowledge', {'status': ['all']}), ('list_deadlines', {}), ('search_contributors', {}),
+                                ('list_law_areas', {})]:
+            self.assertNotIn('secret', json.dumps(self.tool(name, **arguments)).lower())
+        self.assertTrue(self.tool('get_record', slug='secret-draft')['isError'])
+
+    def test_unplaced_records_are_not_counted(self):
+        self.assertEqual(self.client.get('/api/contributors/helpful-trust/').json()['records'], 2)
+        self.assertEqual(self.client.get('/api/law-areas/fcra/').json()['records'], 2)
+        self.assertEqual(self.client.get('/').context['counts'], {'forum': 1, 'library': 1, 'newsletter': 1})
+
+    def test_editorial_fields_stay_private(self):
+        KnowledgeItem.objects.filter(pk=self.qa.pk).update(review_note='Private note', source_values={'title': 'Private note'})
+        for url in ['/api/knowledge/answer/', '/api/knowledge/', self.qa.get_absolute_url()]:
+            self.assertNotContains(self.client.get(url), 'Private note')
+
+
+class RecordPageTests(SiteTestCase):
+    def test_every_kind_has_one_address(self):
+        for item, url in [(self.qa, '/answers/answer/'), (self.news, '/updates/news/'), (self.deadline, '/deadlines/fc-4/'),
+                          (self.course, '/courses/gst-basics/'), (self.item('concept', 'Tax year', 'tax-year'), '/concepts/tax-year/')]:
+            self.assertEqual(item.get_absolute_url(), url)
+            response = self.client.get(url)
+            self.assertContains(response, f'<link rel="canonical" href="http://testserver{url}">')
+            self.assertContains(response, f'<meta name="description" content="Summary of {item.slug}.">')
+            self.assertContains(response, f'<title>{item.title} · ')
+            self.assertContains(response, f'href="https://source.example/{item.slug}"')
+        self.assertRedirects(self.client.get('/updates/answer/'), '/answers/answer/', status_code=301)
+
+    def test_credits_link_to_contributors_on_pages_and_rows(self):
+        for url in [self.qa.get_absolute_url(), '/', '/answers/', '/law/fcra/']:
+            self.assertContains(self.client.get(url), '<a href="/contributors/asha-rao/">Asha Rao</a>')
+
+    def test_deadline_page_lists_every_date_and_leads_with_the_next(self):
+        response = self.client.get('/deadlines/fc-4/')
+        for label in ['Last year', 'This year', 'Next year', '10 days left', 'Date passed', 'Every FCRA holder']:
+            self.assertContains(response, label)
+        self.assertEqual(response.context['item'].next_due, self.today + timedelta(days=10))
+
+    def test_an_unanswered_question_says_so(self):
+        self.item('qa', 'What now?', 'what-now', status='awaiting_answer', source='forum', asked_at=timezone.now())
+        response = self.client.get('/answers/what-now/')
+        self.assertContains(response, 'Awaiting an answer')
+        self.assertContains(response, 'Read the question on the forum')
+        self.assertNotContains(response, 'Answered by')
+        self.assertEqual(self.ld(response)[0]['mainEntity']['answerCount'], 0)
+        self.assertNotIn('acceptedAnswer', self.ld(response)[0]['mainEntity'])
+
+    def test_structured_data(self):
+        for item, kind in [(self.qa, 'QAPage'), (self.news, 'Article'), (self.deadline, 'WebPage'), (self.course, 'Course')]:
+            data, crumbs = self.ld(self.client.get(item.get_absolute_url()))
+            self.assertEqual((data['@type'], crumbs['@type']), (kind, 'BreadcrumbList'))
+        question = self.ld(self.client.get('/answers/answer/'))[0]['mainEntity']
+        self.assertEqual(question['acceptedAnswer']['text'], 'Summary of answer.')
+        self.assertEqual([author['name'] for author in question['acceptedAnswer']['author']], ['Asha Rao'])
+        self.assertNotIn('author', question)  # Whoever asked is not named.
+
+    def test_text_cannot_leave_the_structured_data_or_the_page(self):
+        item = self.item('announcement', 'A </script><script>alert(1)</script>', 'markup', body='<script>alert(2)</script> [x](javascript:alert(3))')
+        response = self.client.get(item.get_absolute_url())
+        for text in ['<script>alert', 'href="javascript:']:
+            self.assertNotContains(response, text)
+
+    def test_editors_get_an_edit_link(self):
+        edit = reverse('wagtailsnippets_pattic_knowledgeitem:edit', args=[self.qa.pk])
+        self.assertNotContains(self.client.get('/answers/answer/'), edit)
+        self.client.force_login(get_user_model().objects.create_superuser('admin', password='test'))
+        self.assertContains(self.client.get('/answers/answer/'), edit)
+
+
+class BrowseTests(SiteTestCase):
+    def results(self, url, **params):
+        return [item.slug for item in self.client.get(url, params).context['results']]
+
+    def test_filters(self):
+        self.assertEqual(self.results('/answers/'), ['answer'])
+        self.assertCountEqual(self.results('/browse/'), ['answer', 'news', 'fc-4', 'gst-basics'])
+        self.assertCountEqual(self.results('/browse/', kind=['qa', 'course']), ['answer', 'gst-basics'])
+        self.assertCountEqual(self.results('/browse/', law='gst'), ['news', 'gst-basics'])
+        self.assertEqual(self.results('/browse/', source='newsletter'), ['news'])
+        self.assertEqual(self.results('/browse/', contributor=['asha-rao', 'unchecked-name']), ['answer'])
+        self.assertEqual(self.results('/browse/', contributor='unchecked-name'), [])
+        self.assertCountEqual(self.results('/law/gst/'), ['news', 'gst-basics'])
+        self.assertCountEqual(self.results('/contributors/helpful-trust/'), ['news', 'gst-basics'])
+
+    def test_a_record_credited_to_two_contributors_is_listed_once(self):
+        self.item('course', 'Joint course', 'joint', credited=[self.org, self.person])
+        self.assertEqual(self.results('/browse/', contributor=['asha-rao', 'helpful-trust'], kind='course', q='joint'), ['joint'])
+
+    def test_superseded_records_are_shown_when_asked_for(self):
+        self.item('qa', 'Old rule', 'old-rule', status='superseded')
+        self.assertEqual(self.results('/answers/'), ['answer'])
+        self.assertEqual(self.results('/answers/', status='superseded'), ['old-rule'])
+        self.assertContains(self.client.get('/answers/old-rule/'), 'Superseded by a newer law')
+
+    def test_search_covers_titles_sections_law_names_and_summaries(self):
+        for text, slug in [('trust abroad', 'answer'), ('section 7', 'answer'), ('foreign contrib annual', 'fc-4'), ('summary gst-basics', 'gst-basics')]:
+            self.assertEqual(self.results('/browse/', q=text)[0], slug, text)
+        self.assertEqual(self.results('/browse/', q='nothing like this'), [])
+        self.assertContains(self.client.get('/browse/', {'q': 'fcra'}), '<meta name="robots" content="noindex, follow">')
+
+    def test_facet_counts_apply_the_other_filters(self):
+        facets = {facet.key: {o['value']: o['count'] for o in facet.options}
+                  for facet in self.client.get('/browse/', {'law': 'gst'}).context['facets']}
+        self.assertEqual(facets['kind'], {'announcement': 1, 'course': 1})
+        self.assertEqual(facets['law'], {'fcra': 2, 'gst': 2})
+        self.assertEqual(facets['contributor'], {'helpful-trust': 2})
+
+    def test_deadlines_put_the_next_due_first_and_past_ones_last(self):
+        self.item('deadline', 'Past', 'past', dates=[(-5, '')])
+        self.item('deadline', 'Tomorrow', 'tomorrow', dates=[(1, '')])
+        self.assertEqual(self.results('/deadlines/'), ['tomorrow', 'fc-4', 'past'])
+        self.assertEqual([item.slug for item in self.client.get('/').context['due']], ['tomorrow', 'fc-4'])
+
+    def test_lists_are_in_the_order_of_the_dates_they_show(self):
+        now = timezone.now()
+        self.item('qa', 'Library page', 'library-page', source='library', published_at=now - timedelta(days=900),
+                  source_updated_at=now + timedelta(minutes=5))
+        response = self.client.get('/answers/')
+        self.assertEqual([(item.slug, item.shown_date['label']) for item in response.context['results']],
+                         [('library-page', 'Updated'), ('answer', 'Answered')])
+
+    def test_bad_values_are_ignored(self):
+        for query in ['kind=x', 'law=%00', 'q=%00', 'page=x', 'sort=x', 'status=x']:
+            self.assertEqual(self.client.get('/browse/?' + query).status_code, 200, query)
+
+    def test_suggestions(self):
+        titles = [row['title'] for row in self.client.get('/browse/suggest/', {'q': 'fcr'}).json()]
+        self.assertEqual(titles[0], 'FCRA')
+        self.assertIn('Can a trust use FCRA funds abroad?', titles)
+        self.assertEqual([row['url'] for row in self.client.get('/browse/suggest/', {'q': 'asha'}).json()], ['/contributors/asha-rao/'])
+        self.assertEqual([row['title'] for row in self.client.get('/answers/', {'q': 'fcra', 'kind': 'qa', 'format': 'json'}).json()],
+                         ['Can a trust use FCRA funds abroad?'])
+
+
+class OtherPageTests(SiteTestCase):
+    def test_calendar_shows_each_due_date_on_its_day(self):
+        day = self.today + timedelta(days=10)
+        response = self.client.get('/compliance-calendar/', {'month': day.strftime('%Y-%m')})
+        events = {d: [event.name for _, event in rows] for week in response.context['weeks'] for d, rows in week if rows}
+        self.assertEqual(events, {day: ['FC-4 annual return']})
+        self.assertContains(response, 'href="/deadlines/fc-4/"')
+        self.assertEqual(self.client.get('/compliance-calendar/', {'month': day.strftime('%Y-%m'), 'law': 'gst'}).context['count'], 0)
+        for month in ['x', '0001-01', '9999-12']:
+            self.assertEqual(self.client.get('/compliance-calendar/', {'month': month}).status_code, 200, month)
+
+    def test_contributor_page_shows_parent_and_public_members(self):
+        self.assertContains(self.client.get('/contributors/asha-rao/'), 'Part of <a href="/contributors/helpful-trust/">')
+        response = self.client.get('/contributors/helpful-trust/')
+        self.assertContains(response, 'Members: <a href="/contributors/asha-rao/">Asha Rao</a></p>')
+
+    def test_home_links_open_jobs_to_aikyam_jobs(self):
+        now = timezone.now()
+        for number, fields in enumerate([{}, {'closes_at': now - timedelta(days=1)}, {'left_feed_at': now}, {'live': False}]):
+            JobListing.objects.create(source_id=str(number), title=f'Accountant {number}', area='accounts',
+                                      source_url=f'https://aikyamjobs.org/jobs/{number}', **fields)
+        response = self.client.get('/')
+        self.assertContains(response, 'href="https://aikyamjobs.org/jobs/0"')
+        for number in '123':
+            self.assertNotContains(response, f'Accountant {number}')
+
+    def test_saved_page_and_buttons(self):
+        self.assertContains(self.client.get('/saved/'), 'data-saved-list')
+        self.assertContains(self.client.get('/answers/answer/'), 'data-url="/answers/answer/" data-title="Can a trust use FCRA funds abroad?"')
+
+    def test_languages(self):
+        codes = dict(LANGUAGES)
+        self.assertLessEqual({*codes, *FIRST, *IN_FOOTER}, set(REQUESTED.split(',')))
+        response = self.client.get('/answers/answer/')
+        self.assertContains(response, f"includedLanguages: '{REQUESTED}'")
+        self.assertContains(response, 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit')
+        for code in codes:
+            self.assertContains(response, f'data-language="{code}"')
+
+    def test_sitemap_lists_the_public_pages(self):
+        response = self.client.get('/sitemap.xml')
+        self.assertEqual(response['Content-Type'], 'application/xml')
+        for path in ['/', '/answers/', '/answers/answer/', '/updates/news/', '/deadlines/fc-4/', '/courses/gst-basics/', '/law/fcra/',
+                     '/contributors/asha-rao/']:
+            self.assertContains(response, f'<loc>http://testserver{path}</loc>')
+        self.assertNotContains(response, '/concepts/')  # Empty for now.
+
+
+class SetupTests(TestCase):
+    def setUp(self):
+        call_command('setup_catalog', stdout=StringIO())
+        call_command('setup_pattic', stdout=StringIO())
+
+    def test_site_name_menu_and_api_page(self):
+        response = self.client.get('/')
+        self.assertContains(response, '<title>PATTIC</title>')
+        self.assertContains(response, '<h1>Simplifying compliance for India’s non-profits</h1>')
+        self.assertContains(response, '<li><a href="/updates/">Announcements</a></li>')
+        self.assertContains(self.client.get('/api-mcp/'), '/mcp/knowledge/')
+        self.assertTrue(self.client.get('/api-mcp/?txt')['Content-Type'].startswith('text/plain'))
+
+    def test_running_it_again_keeps_what_editors_changed(self):
+        settings = PipelineSettings.load()
+        settings.hero_title = 'Edited'
+        settings.save()
+        InformationPage.objects.filter(slug='api-mcp').update(body='Edited')
+        call_command('setup_pattic', stdout=StringIO())
+        self.assertEqual(PipelineSettings.load().hero_title, 'Edited')
+        self.assertEqual(InformationPage.objects.get(slug='api-mcp').body, 'Edited')
+
+    def test_source_code_link_appears_once_an_address_is_set(self):
+        with override_settings(PATTIC_SOURCE_URL=''):
+            self.assertNotContains(self.client.get('/api-mcp/'), 'Source code')
+        with override_settings(PATTIC_SOURCE_URL='https://code.example/pattic'):
+            self.assertContains(self.client.get('/api-mcp/'), '<a href="https://code.example/pattic">Source code</a>')
+            self.assertNotContains(self.client.get('/'), 'code.example')
+
+
+class ApiTests(SiteTestCase):
+    def test_index_adds_to_the_existing_one(self):
+        data = self.client.get('/api/').json()
+        self.assertEqual(data['knowledge'], 'http://testserver/api/knowledge/')
+        self.assertIn('grants', data)
+
+    def test_record(self):
+        data = self.client.get('/api/knowledge/answer/').json()
+        self.assertEqual((data['law_area']['slug'], [row['name'] for row in data['credits']], data['sections_cited']),
+                         ('fcra', ['Asha Rao'], ['Section 7']))
+        self.assertEqual(data['source_url'], 'https://source.example/answer')
+        self.assertEqual(self.client.post('/api/knowledge/').status_code, 405)
+
+    def test_filters_sorts_and_errors(self):
+        self.assertEqual(self.slugs('/api/knowledge/', kind='deadline'), ['fc-4'])
+        self.assertCountEqual(self.slugs('/api/knowledge/', law='gst'), ['news', 'gst-basics'])
+        self.assertEqual(self.slugs('/api/knowledge/', q='fcra abroad'), ['answer'])
+        self.assertEqual(self.slugs('/api/knowledge/', sort='due')[0], 'fc-4')
+        self.assertEqual(self.slugs('/api/contributors/', q='asha'), ['asha-rao'])
+        self.assertEqual(self.slugs('/api/law-areas/'), ['fcra', 'gst'])
+        for query in ['kind=x', 'status=needs_review', 'source=x', 'sort=x', 'sort=relevance', 'per_page=1000']:
+            self.assertEqual(self.client.get('/api/knowledge/?' + query).status_code, 400, query)
+        self.assertEqual(self.client.get('/api/deadlines/?from=soon').status_code, 400)
+
+    def test_deadlines_are_one_result_per_date_from_today(self):
+        labels = lambda **params: [row['label'] for row in self.client.get('/api/deadlines/', params).json()['results']]
+        self.assertEqual(labels(), ['This year', 'Next year'])
+        self.assertEqual(labels(**{'from': '2000-01-01', 'to': str(self.today)}), ['Last year'])
+        self.assertEqual(labels(law='gst'), [])
+
+
+class McpTests(SiteTestCase):
+    def test_describes_itself_and_its_own_tools(self):
+        info = self.rpc('initialize', protocolVersion='2025-06-18').json()['result']
+        self.assertEqual((info['serverInfo']['name'], info['protocolVersion']), ('pattic-knowledge', '2025-06-18'))
+        names = [tool['name'] for tool in self.rpc('tools/list').json()['result']['tools']]
+        self.assertEqual(names, ['search_knowledge', 'get_record', 'list_deadlines', 'search_contributors', 'get_contributor', 'list_law_areas'])
+
+    def test_tools_return_what_the_api_returns(self):
+        for name, arguments, url in [
+                ('search_knowledge', {'q': 'fcra', 'kind': ['qa']}, '/api/knowledge/?q=fcra&kind=qa'),
+                ('get_record', {'slug': 'answer'}, '/api/knowledge/answer/'),
+                ('list_deadlines', {'from': '2000-01-01'}, '/api/deadlines/?from=2000-01-01'),
+                ('search_contributors', {}, '/api/contributors/'), ('get_contributor', {'slug': 'asha-rao'}, '/api/contributors/asha-rao/'),
+                ('list_law_areas', {}, '/api/law-areas/')]:
+            result = self.tool(name, **arguments)
+            self.assertFalse(result['isError'], name)
+            self.assertEqual(result['structuredContent'], self.client.get(url).json())
+
+    def test_bad_requests(self):
+        for arguments in [{'kind': ['x']}, {'unknown': 1}, {'q': 5}]:
+            self.assertTrue(self.tool('search_knowledge', **arguments)['isError'])
+        self.assertTrue(self.tool('get_record')['isError'])
+        for params in [{'name': 'search_grants', 'arguments': {}}, {'name': []}, {'name': 'get_record', 'arguments': 'x'}]:
+            self.assertEqual(self.rpc('tools/call', **params).json()['error']['code'], -32602, params)
+        self.assertEqual(self.client.get('/mcp/knowledge/').status_code, 405)
+        self.assertEqual(self.client.post('/mcp/knowledge/', '{', content_type='application/json').json()['error']['code'], -32700)
+        self.assertEqual(self.client.post('/mcp/knowledge/', '{}', content_type='application/json',
+                                          headers={'origin': 'https://elsewhere.example'}).status_code, 403)
+        notice = json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
+        self.assertEqual(self.client.post('/mcp/knowledge/', notice, content_type='application/json').status_code, 202)
+
+
+class KindTests(TestCase):
+    def test_every_kind_has_a_path(self):
+        self.assertEqual(set(KIND_PATHS), set(Kind))
