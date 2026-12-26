@@ -26,6 +26,7 @@ from .sources.jobs import JOB
 UNCREDITED = {privacy.RELAY, 'system', 'discobot'}
 UNTITLED = 'Anonymous question'
 PUBLISHER = 'PATTIC'  # Credited for a library page or newsletter that names no author.
+OWN_NAMES = {'library', 'pattic library', 'pattic forum', 'pattic newsletter'}  # The publisher again: "Source: Library, ...".
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
 # What the model words or chooses. It stays as it is while the source's own text does.
 WORDING = {'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'applies_to', 'portal'}
@@ -67,6 +68,8 @@ def contributor(name, kind, username='', notes=None):
         for known in Contributor.objects.order_by('pk'):
             if username.casefold() in {alias.casefold() for alias in known.aliases}:
                 return known
+    if not username and name_key(name) in OWN_NAMES:
+        name, kind = PUBLISHER, ContributorKind.ORGANISATION
     if known := known_contributor(name):
         if username:
             notes.append(f'credit to check: forum account {username} matched {known.name} by display name only')

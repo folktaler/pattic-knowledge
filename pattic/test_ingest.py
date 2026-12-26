@@ -55,7 +55,8 @@ class EvidenceTests(SimpleTestCase):
         for text, missing in [
                 ('File within thirty days.', ['30']), ('File within sixty days.', []), ('Pay three lakh.', ['300000']), ('Pay two lakh.', []),
                 ('File within one month.', ['1']), ('The penalty is 120 rupees.', []), ('Pay two hundred rupees.', ['200']),
-                ('It needs one director.', ['1']), ('Keep one of the copies, or the one that is signed.', []), ('No one is exempt.', [])]:
+                ('It needs one director.', ['1']), ('It needs one.', []), ('A branch is one where copies are kept.', []),
+                ('File a different one.', []), ('It has one director.', ['1']), ('How can I file, and what if I’m late?', []), ('Keep one of the copies, or the one that is signed.', []), ('No one is exempt.', [])]:
             with self.subTest(text=text):
                 self.assertEqual(checker.unsupported(text), missing)
 
@@ -329,13 +330,14 @@ class IngestTests(TestCase):
         pattic = Contributor.objects.create(kind='organisation', name='PATTIC', slug='pattic')
         named = [{'name': 'Ravi', 'kind': 'person', 'quote': 'says Ravi'}]
         for source, found, credited in [('newsletter', [], ['PATTIC']), ('library', [], ['PATTIC']), ('newsletter', named, ['Ravi']), ('forum', [], []),
+                                        ('library', [{'name': 'Library', 'kind': 'organisation', 'quote': 'Source: Library, Risks'}], ['PATTIC']),
                                         # A name the evidence does not support waits for an editor.
                                         ('library', [*named, {**named[0], 'quote': 'by Ravi'}][1:], [])]:
             with self.subTest(source=source, found=found):
                 KnowledgeItem.objects.all().delete()
                 self.answers[extract.EXTRACT] = draft(contributors=found)
                 # Its own text for each case: a stored answer is reused for the same one.
-                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited}, says Ravi. Apply under section 16.'))
+                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {len(found)}, Source: Library, Risks, says Ravi. Apply under section 16.'))
                 self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
         self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
 
