@@ -210,12 +210,21 @@ class PdfTests(SiteTestCase):
         with patch('django.core.cache.backends.locmem.time.time', return_value=time.time() + pdf.KEEP_FAILED + 1):
             self.assertEqual(self.get(self.qa).status_code, 200)
 
-    def test_a_service_that_does_not_answer_is_left_alone_for_every_record(self):
+    def test_a_service_that_cannot_be_reached_is_left_alone_for_every_record(self):
+        with override_settings(PATTIC_TYPST_URL='http://127.0.0.1:9'):
+            self.assertNoPdf()
+        self.assertEqual(self.get(self.news).status_code, 503)
+        self.assertEqual(self.service.requests, [])
+
+    def test_a_slow_answer_holds_back_its_own_record_only(self):
         self.service.wait = 1
         with patch('pattic.pdf.TIMEOUT', 0.1):
             self.assertNoPdf()
-        self.assertEqual(self.get(self.news).status_code, 503)
-        self.assertEqual(len(self.service.requests), 1)
+        self.service.wait = 0
+        self.assertEqual(self.get(self.qa).status_code, 503)
+        self.assertEqual(self.get(self.news).status_code, 200)
+        self.assertEqual(len(self.service.requests), 2)
+        self.assertGreater(pdf.TIMEOUT, 10)  # typst-service lets a card wait that long for its turn.
 
     def render_together(self, titles):
         """pdf.render in one thread for each title, all at once. The threads cannot see the test's records."""

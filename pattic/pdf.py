@@ -20,7 +20,7 @@ from . import choices as c
 from .sources.base import NoRedirect
 
 VERSION = 1  # The shape of the data, named in the template's first line.
-TIMEOUT = 5  # Seconds without an answer. A card takes under one second.
+TIMEOUT = 15  # Seconds without an answer. A card takes under one, after up to 10 in typst-service's queue (RECEIPT_QUEUE_MS).
 KEEP = 60 * 60 * 24 * 30
 KEEP_REFUSED = 60 * 60 * 24  # The service may get a font that it lacks now.
 KEEP_FAILED = 30  # Seconds before the service is asked again.
@@ -41,7 +41,7 @@ DISCLAIMER = ('This content is for educational purposes. Laws change. Check the 
 
 
 class PdfError(Exception):
-    """No PDF. refused: the service will not lay this record out, so trying again does not help. down: it did not answer.
+    """No PDF. refused: the service will not lay this record out, so trying again does not help. down: it cannot be reached.
     known: remembered from an earlier request, which logged it."""
     def __init__(self, message, refused=False, down=False, known=False):
         super().__init__(message)
@@ -134,7 +134,8 @@ def lay_out(data):
                 reason = repr(lost)
         raise PdfError(f'{error.code}: {reason}', refused=error.code in (400, 413, 422)) from error
     except LOST as error:
-        raise PdfError(repr(error), down=True) from error
+        # urllib wraps a failed connection only. A service that was reached and is slow can still serve other records.
+        raise PdfError(repr(error), down=isinstance(error, urllib.error.URLError)) from error
     if not pdf.startswith(b'%PDF'):
         raise PdfError('The answer is not a PDF.')
     return pdf
