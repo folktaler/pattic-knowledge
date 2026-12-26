@@ -31,7 +31,8 @@ SPELLINGS = {'govt': 'government', 'labor': 'labour'}
 TABLE = re.compile(r'(?:^[ \t]*\|.*(?:\n|\Z))+', re.M)
 LAW_COLUMN = re.compile(r'\b(?:sections?|rules?|act)\b', re.I)
 RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
-RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b', re.I)
+RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b|\brs(?=\d)', re.I)
+RUPEES_STATED = re.compile(rf"{evidence.CURRENCIES['INR']}|\brs(?=\d)|\d/-(?!\w)", re.I)  # Also "Rs500" and "5,000/-".
 LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)
 LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulations?|clauses?|chapters?|paras?|paragraphs?|parts?)'
 
@@ -97,8 +98,10 @@ class Checker:
         self.dates = dates(source)
         self.figures = figures(source)
         self.evidence, self.notes = {}, []
+        self.refused = []  # (name, value) of everything that this reading refused.
 
     def reject(self, name, value, reason):
+        self.refused.append((name, value))
         self.notes.append(f'evidence rejected {name}={value!r}: {reason}')
 
     def has(self, quote):
@@ -122,7 +125,7 @@ class Checker:
         for found in reversed([*WRITTEN_DATE.finditer(months_only(text))]):
             text = f'{text[:found.start()]} {text[found.end():]}'
         # A lakh or a crore is an amount in rupees too. In a source without any of these, rupees are a made-up currency.
-        if re.search(evidence.CURRENCIES['INR'], self.source, re.I):
+        if RUPEES_STATED.search(self.source):
             text = RUPEES.sub('₹', text)
         elif RUPEE.search(text):
             missing.append('rupees')
@@ -243,6 +246,37 @@ class Checker:
 # Words that do not say which filing a calendar line is about.
 COMMON = set('a an and annual by category filing for form in is monthly of on or quarterly return returns scheme state states statement the to under'.split())
 LAW_NAMES = {'section', 'sections', 'rule', 'rules', 'schedule', 'article', 'regulation', 'clause'}
+
+
+def passage(name, names, text):
+    """What a calendar says of one of its filings (names): the lines that fit its name best, with the plain lines after
+    them or under their heading. A line of several filings, "15th June: EPF; Form 16", counts by its parts."""
+    words = {each: set(canonical(each).split()) - COMMON for each in names}
+
+    def fits(line):
+        held, best = set(canonical(line).split()), {}
+        for each, own in words.items():
+            # The 1 of GSTR-1 alone says nothing.
+            telling = {word for word in own if len(word) > 1 and not word.isdigit()} or own
+            best[each] = len(own & held) if telling & held else 0
+        top = max(best.values())
+        return top > 0, top > 0 and best[name] == top
+
+    kept, section, follows = [], False, False
+    for line in filter(None, map(str.strip, text.splitlines())):
+        row, dated = line.startswith('|'), bool(dates(line))
+        parts = [(part.strip(), *fits(part)) for part in (line.split(';') if dated and not row else [line])]
+        own, named = [part for part, _, mine in parts if mine], any(some for _, some, _ in parts)
+        if line.startswith('#'):
+            section = follows = bool(own)
+        elif named:
+            follows = bool(own)
+        else:
+            if row or dated:
+                follows = section
+            own = [line] if follows else []
+        kept += own
+    return kept
 
 
 def hundreds(found):

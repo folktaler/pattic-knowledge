@@ -17,7 +17,7 @@ from catalog.evidence import canonical
 
 from . import extract, privacy, questions
 from .choices import NO_KIND, ContributorKind, Kind, Outcome, Source, Status
-from .evidence import Checker
+from .evidence import Checker, passage
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord, value
 from .sources.base import Item
 from .sources.jobs import JOB
@@ -31,6 +31,8 @@ OWN_NAMES = {'library', 'team pattic', 'pattic team', 'the pattic team', 'pattic
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
 # What the model words or chooses. It stays as it is while the source's own text does.
 WORDING = {'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'applies_to', 'portal'}
+ANSWERED = {'credits', 'answered_at'}  # Whose posts are behind the wording, and when: they stay or go with it.
+ABOUT_WORDING = ('title to check', 'credit to check', 'a reply is not credited')  # Notes that stay with it too.
 TITLE_LENGTH = 90  # Of a question.
 COMPANY_FORMS = {'inc', 'limited', 'llp', 'ltd', 'private', 'pvt'}
 
@@ -219,7 +221,13 @@ class Ingest:
             if kind:
                 values['credits'] = authors(item, values['credits'], [*found, *answer['contributors']])
             checker.notes += [identity.redact(note) for note in unsure] if identity else unsure
-            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], [text])
+
+            def identifies(record):
+                """Whether an earlier reading's draft names the asker, as this one now knows."""
+                return any(map(identity.named_in, [record.title, record.summary, record.question, record.body, *record.sections_cited])) or any(
+                    {name.casefold() for name in askers} & {alias.casefold() for alias in credit.contributor.aliases} or identity.named_in(credit.contributor.name) for credit in record.credits.all())
+            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], [text], checker.refused,
+                      identifies if identity else None)
             self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
 
@@ -229,8 +237,10 @@ class Ingest:
         for name in ('title', 'summary', 'question', 'short_answer'):
             if identity.named_in(answer.get(name, '')):
                 checker.notes.append(f'{name.replace("_", " ")} refused: it could identify the member who asked')
+                checker.refused.append((name.replace('_', ' '), answer[name]))
                 answer[name] = ''
         for name, field in (('sections', 'section'), ('contributors', 'name')):
+            checker.refused += [(field, entry[field].strip()) for entry in answer[name] if identity.named_in(entry[field])]
             answer[name] = [entry for entry in answer[name] if not identity.named_in(entry[field])]
         return UNTITLED if identity.named_in(item.title) else item.title
 
@@ -294,7 +304,7 @@ class Ingest:
             credits = authors(item, [contributor(entry['name'], entry['kind']) for entry in credits], answer['contributors'])
             kept = set()
             for filing in answer['filings']:
-                before, name = len(checker.notes), filing['name'].strip()
+                before, refused, name = len(checker.notes), len(checker.refused), filing['name'].strip()
                 due_dates = checker.due_dates(name, filing['due_dates'])
                 source_id = f'{item.source_id}#{slugify(name)}'[:255]
                 if not due_dates or source_id in kept:
@@ -311,8 +321,9 @@ class Ingest:
                 kept.add(source_id)
                 try:
                     # The page, or what it says of this filing: a change to another filing is no change to this one.
-                    stated = [[due for due, _ in due_dates], filing['applies_to_quote'], values['portal'], values['sections_cited']]
-                    self.save(item, source_id, values, checker.notes[before:], [text, str(stated)])
+                    stated = [[due for due, _ in due_dates], filing['applies_to_quote'], values['portal'], values['sections_cited'],
+                              passage(name, [each['name'].strip() for each in answer['filings']], text)]
+                    self.save(item, source_id, values, checker.notes[before:], [text, str(stated)], checker.refused[refused:])
                 except Locked:
                     self.counts['locked by an editor'] += 1
                     locked = True
@@ -331,9 +342,19 @@ class Ingest:
                     source_review_required=True, source_values={**record.source_values, 'missing': True})
                 self.counts['no longer on the page'] += 1
 
-    def save(self, item, source_id, values, notes, texts):
+    @staticmethod
+    def outdated(values, last, refused):
+        """Whether the last wording holds something that this reading refused, or lacks a summary or an answer that it has."""
+        names = {'body' if name == 'short answer' else name for name, _ in refused} & WORDING
+        sections = {value for name, value in refused if name == 'section'}
+        return (any(last.get(name) and last[name] != values.get(name) for name in names) or
+                bool(sections & set(last.get('sections_cited') or [])) or
+                any(values.get(name) and not last.get(name) for name in ('summary', 'body')))
+
+    def save(self, item, source_id, values, notes, texts, refused=(), identifies=None):
         """Write a draft on top of the latest one, leaving protected fields alone. While one of the texts the record is made
-        from is the same, its wording stays too, unless the run is forced: a new prompt or law area is no news from the source."""
+        from is the same, its wording stays too, with its credits, unless the run is forced: a new prompt or law area is no
+        news from the source. A refusal always wins, though: then the whole of the new reading replaces the last one."""
         note, texts = '\n'.join(notes), [hashlib.sha256(text.encode()).hexdigest() for text in texts]
         values = {**values, 'credits': list(dict.fromkeys(values['credits']))}
         existing = KnowledgeItem.objects.select_for_update().filter(source=item.source, source_id=source_id).first()
@@ -358,8 +379,13 @@ class Ingest:
             raise Locked
         record = existing.get_latest_revision_as_object()
         candidate, last = KnowledgeItem(), existing.source_values
-        if not self.force and set(texts) & set(last.get('texts', [])) and all(last.get(name) == values[name] for name in ('kind', 'status')):
+        if (not self.force and set(texts) & set(last.get('texts', [])) and all(last.get(name) == values[name] for name in ('kind', 'status'))
+                and not self.outdated(values, last, refused) and not (identifies and identifies(record))):
             values = {name: new for name, new in values.items() if name not in WORDING or not last.get(name)}
+            if texts[0] in last['texts']:  # A changed page can name another author.
+                values = {name: new for name, new in values.items() if name not in ANSWERED or name not in last}
+                note = '\n'.join([line for line in notes if not line.startswith(ABOUT_WORDING)] +
+                                 [line for line in record.review_note.splitlines() if line.startswith(ABOUT_WORDING)])
         # Without protected fields, a flag can only mean that the source had dropped this record, and here it is again.
         review, seen, changed = existing.source_review_required and bool(record.protected_fields), {}, False
         for name, new in values.items():
