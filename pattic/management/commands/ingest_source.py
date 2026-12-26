@@ -1,6 +1,9 @@
+import re
 from collections import Counter
+from http.client import HTTPException
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import InterfaceError, OperationalError
 
 from catalog import llm
 from pattic.choices import Kind
@@ -10,7 +13,16 @@ from pattic.questions import QUESTION, cut
 from pattic.sources import SOURCES
 from pattic.sources.jobs import JOB
 
-GIVE_UP = 3  # Failures in a row.
+GIVE_UP = 3  # Failures in a row that are not about the item.
+# LLM errors about one item: too long, refused, or answered in a way that cannot be read.
+ITEM_ERROR = re.compile(r'LLM request exceeds|HTTP 413|HTTP 400:.*too long|stop_reason|Malformed|No output text', re.S)
+
+
+def service_failed(error):
+    """Whether the next item would fail too: no key, no access, no credit, a rate limit, an outage."""
+    if isinstance(error, llm.LLMError):
+        return not ITEM_ERROR.match(str(error))
+    return isinstance(error, (OSError, HTTPException, OperationalError, InterfaceError))
 
 
 class Command(BaseCommand):
@@ -18,7 +30,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('source', choices=SOURCES)
-        parser.add_argument('--limit', type=int, help='Stop after this many new or changed items. An FAQ page is one item.')
+        parser.add_argument('--limit', type=int, help='Stop after this many new or changed items, not counting any that '
+                                                              'failed. An FAQ page is one item.')
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
                                                                  'still answered from the stored responses.')
@@ -40,8 +53,7 @@ class Command(BaseCommand):
                 done += ingest.process(item)
                 in_a_row = 0
             except Exception as error:
-                done += 1
-                in_a_row += 1
+                in_a_row += service_failed(error)
                 failed.append(item.source_id)
                 self.stderr.write(f'{item.source_id} {item.title}: {error!r}')
                 if in_a_row == GIVE_UP:

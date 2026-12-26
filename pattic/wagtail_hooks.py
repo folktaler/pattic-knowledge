@@ -1,6 +1,8 @@
 import django_filters
 from wagtail.admin.filters import WagtailFilterSet
 from wagtail.admin.ui.tables import Column, UpdatedAtColumn
+from wagtail.permission_policies import ModelPermissionPolicy
+from wagtail.permissions import register_permission_policy
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
@@ -42,8 +44,18 @@ class ContributorViewSet(SnippetViewSet):
     list_select_related = ['parent']
 
 
+class FeedPermissionPolicy(ModelPermissionPolicy):
+    """Records that only a feed can add."""
+    def user_has_permission(self, user, action):
+        return action != 'add' and super().user_has_permission(user, action)
+
+
+register_permission_policy(JobListing, FeedPermissionPolicy(JobListing))
+
+
 class JobListingViewSet(SnippetViewSet):
     model = JobListing
+    copy_view_enabled = False
     icon = 'clipboard-list'
     list_display = ['title', 'area', 'closes_at', UpdatedAtColumn()]
     list_filter = ['area', 'live']

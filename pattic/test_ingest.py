@@ -287,6 +287,25 @@ class IngestTests(TestCase):
         self.run_items(self.topic(posts={2: Post('Chhabil Gadia', 'x', NOW), 3: Post('chhabil_g', 'y', NOW)}))
         self.assertEqual([credit.contributor for credit in self.latest().credits.all()], [known])
 
+    def test_forum_accounts_are_matched_before_names(self):
+        gadia = Contributor.objects.create(kind='person', name='CA Chhabil Gadia', slug='gadia', aliases=['CA_Chhabil_Gadia'])
+        sharad = Contributor.objects.create(kind='person', name='Sharad', slug='sharad')
+        self.answers[extract.EXTRACT] = draft(posts=[2, 3])
+        topic = self.topic(posts={2: Post('Chhabil', 'CA_Chhabil_Gadia', NOW), 3: Post('Sharad', 'sharad_99', NOW)})
+        self.run_items(topic)
+        saved = self.latest()
+        self.assertEqual([credit.contributor for credit in saved.credits.all()], [gadia, sharad])
+        self.assertEqual(saved.review_note, 'credit to check: forum account sharad_99 matched Sharad by display name only')
+        # Once an editor has added the account to the contributor, there is nothing left to check.
+        Contributor.objects.filter(pk=sharad.pk).update(aliases=['sharad_99'])
+        self.run_items(topic, force=True)
+        self.assertEqual(self.latest().review_note, '')
+
+    def test_a_new_contributor_keeps_the_account_and_gets_a_valid_slug(self):
+        self.answers[extract.EXTRACT] = draft(posts=[2])
+        self.run_items(self.topic(posts={2: Post('Ravi_ Kumar', 'ravik', NOW)}))
+        self.assertEqual(list(Contributor.objects.values_list('name', 'slug', 'aliases')), [('Ravi_ Kumar', 'ravi-kumar', ['ravik'])])
+
     def test_items_without_a_kind_go_to_the_review_list(self):
         self.answers[extract.CLASSIFY] = {'kind': 'none', 'reason': 'It is a greeting.'}
         self.answers[extract.EXTRACT] = draft(posts=[2])
@@ -321,6 +340,27 @@ class IngestTests(TestCase):
                          ('Renewal of registration', 'Edited', True, True, True))
         saved = published.get_latest_revision_as_object()
         self.assertEqual((saved.title, saved.summary, saved.protected_fields), ('Renewing registration', 'Edited', ['summary']))
+
+    def test_publishing_deals_with_a_change_in_the_source(self):
+        user = get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused')
+        flagged = lambda: KnowledgeItem.objects.get().source_review_required
+        self.run_items(self.topic())
+        item = self.latest()
+        item.summary = 'Edited'
+        item.save_revision(user=user).publish()
+        # The same summary from the source again is not news, although the editor's differs.
+        self.run_items(self.topic(text='Apply under section 16, says Ravi again.'))
+        self.assertFalse(flagged())
+        self.answers[extract.EXTRACT] = draft(summary='Apply again.')
+        changed = self.topic(text='Apply again.')
+        self.run_items(changed)
+        self.assertTrue(flagged())
+        self.latest().save_revision(user=user)
+        self.assertTrue(flagged())  # Saving a draft settles nothing.
+        KnowledgeItem.objects.get().latest_revision.publish(user=user)
+        self.assertEqual((flagged(), self.latest().source_review_required, self.latest().protected_fields), (False, False, ['summary']))
+        self.run_items(changed, force=True)
+        self.assertFalse(flagged())
 
     def test_locked_records_are_left_for_the_next_run(self):
         self.run_items(self.topic())
@@ -372,6 +412,22 @@ class IngestTests(TestCase):
         self.run_items(self.faq())
         self.assertEqual((self.latest().kind, self.latest().review_note.splitlines()[0]), ('', 'No questions were found on this FAQ page.'))
 
+    def test_records_are_flagged_when_a_page_gains_or_loses_its_questions(self):
+        flags = lambda: dict(KnowledgeItem.objects.values_list('source_id', 'source_review_required'))
+        page = lambda day: self.faq(html=QuestionTests.HTML.replace('One', f'One {day}'), updated_at=NOW + timedelta(days=day))
+        none, some = {'questions': [], 'contributors': []}, {'questions': [2], 'contributors': []}
+        for day, answer, expected in [(0, none, {'page-5': False}), (1, some, {'page-5': True, 'page-5#bkmrk-q1': False}),
+                                      (2, none, {'page-5': False, 'page-5#bkmrk-q1': True})]:
+            with self.subTest(day=day):
+                self.answers[extract.SPLIT] = answer
+                self.run_items(page(day))
+                self.assertEqual(flags(), expected)
+        # An editor who publishes a record that the page dropped is not asked again at the page's next change.
+        gone = KnowledgeItem.objects.get(source_id='page-5#bkmrk-q1')
+        gone.latest_revision.publish()
+        self.run_items(page(3))
+        self.assertEqual(flags(), {'page-5': False, 'page-5#bkmrk-q1': False})
+
     def test_a_locked_question_holds_back_the_page_but_not_the_other_questions(self):
         self.answers[extract.SPLIT] = {'questions': [2, 4], 'contributors': []}
         self.answers[extract.EXTRACT] = lambda text: draft(title='What is it?' if 'One' in text else 'Who files?', summary='')
@@ -406,6 +462,28 @@ class IngestTests(TestCase):
         self.run_items(page)
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
 
+    def test_a_locked_deadline_holds_back_the_calendar_but_not_the_other_deadlines(self):
+        def calendar(day, days):
+            text = f'April, 2026\n\n{day}th April: EPF under Section 6\n\n{day}th April: GSTR 3B'
+            filing = lambda name, section='': {
+                'name': name, 'title': name, 'summary': '', 'law_area': '', 'applies_to': '', 'applies_to_quote': '', 'portal': '',
+                'sections': [{'section': section, 'quote': 'EPF under Section 6'}] if section else [],
+                'due_dates': [{'date': f'2026-04-{day}', 'label': '', 'quote': line} for line in text.split('\n\n')[1:] if name in line]}
+            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', 'Section 6'), filing('GSTR 3B')]}
+            return self.run_items(Item(source='library', source_id='page-9', kind='deadline', title='Compliance Calendar', text=text,
+                                       source_url='https://library.example.org/c', updated_at=NOW + timedelta(days=days), published_at=NOW))
+        due = lambda title: [str(each) for each in self.latest(title=title).due_dates.all()]
+        calendar(15, 0)
+        # Each filing keeps the quotes behind its own sections.
+        self.assertEqual({name: len(found) for name, found in SourceRecord.objects.get().evidence['sections'].items()}, {'EPF': 1, 'GSTR 3B': 0})
+        KnowledgeItem.objects.filter(title='EPF').update(locked=True)
+        for _ in range(2):  # The page is read again until the lock is gone.
+            self.assertEqual(calendar(20, 1).counts['locked by an editor'], 1)
+        self.assertEqual((due('EPF'), due('GSTR 3B')), (['2026-04-15'], ['2026-04-20']))
+        KnowledgeItem.objects.update(locked=False)
+        calendar(20, 1)
+        self.assertEqual((due('EPF'), calendar(20, 1).counts['unchanged']), (['2026-04-20'], 1))
+
     def job(self, pk='1', closes_at=None, **values):
         return Item(**{'source': 'jobs', 'source_id': pk, 'kind': JOB, 'title': 'Accountant', 'source_url': f'https://aikyamjobs.org/jobs/{pk}',
                        'updated_at': NOW, 'published_at': NOW, 'text': 'Keep the books of accounts',
@@ -425,6 +503,27 @@ class IngestTests(TestCase):
         self.run_items(self.job(title='Senior accountant', updated_at=NOW + timedelta(days=1)))
         saved = JobListing.objects.get().get_latest_revision_as_object()
         self.assertEqual((saved.title, saved.area, len(self.calls)), ('Senior accountant', 'finance', 2))
+
+    def test_a_job_whose_quote_is_not_in_the_advert_is_not_listed(self):
+        self.answers[extract.RELEVANCE] = {'area': 'finance', 'quote': 'Manage the finances'}
+        ingest = self.run_items(self.job())
+        self.assertFalse(JobListing.objects.exists())
+        self.assertEqual(SourceRecord.objects.get().outcome, 'review')
+        self.assertEqual([reason for *_, reason in ingest.review], ['It may be a finance job, but the quote given for that is not in the advert.'])
+
+    def test_a_published_job_follows_the_closing_date_of_the_feed(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        now = datetime.now(timezone.utc)
+        soon, later = now + timedelta(days=1), now + timedelta(days=20)
+        self.run_items(self.job(closes_at=soon))
+        JobListing.objects.get().latest_revision.publish()
+        self.run_items(self.job(closes_at=later, updated_at=NOW + timedelta(days=1)))
+        self.assertEqual(JobListing.objects.get().closes_at, later)
+        JobListing.objects.get().revisions.earliest('pk').publish()  # An older revision does not bring the old date back.
+        self.assertEqual(JobListing.objects.get().closes_at, later)
+        JobListing.objects.update(locked=True)
+        self.run_items(self.job(closes_at=now, updated_at=NOW + timedelta(days=2)))
+        self.assertFalse(JobListing.open_now().exists())
 
     def test_jobs_are_dropped_when_they_close_or_leave_the_feed(self):
         future = datetime.now(timezone.utc) + timedelta(days=1)
@@ -480,6 +579,28 @@ class IngestTests(TestCase):
         self.assertIn('input_tokens: 30', out)
         self.assertNotIn('llm-secret', out + err)
         self.assertFalse(SourceRecord.objects.exists() or KnowledgeItem.objects.exists())
+
+    def test_items_that_always_fail_do_not_stop_the_rest(self):
+        def answer(text):
+            if 'broken' in text:
+                raise error
+            return {'kind': 'qa', 'reason': ''}
+        self.answers[extract.CLASSIFY] = answer
+        for error in (LLMError('LLM request exceeds the 250,000-byte input budget.'), ValueError('broken')):
+            with self.subTest(error=error):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                items = [self.topic(source_id=str(n), text=f'{"broken" if n < 4 else "Apply under section 16"} {n}') for n in range(7)]
+                out, err = self.command(*items, options=['--limit', '2'])
+                self.assertEqual(sorted(KnowledgeItem.objects.values_list('source_id', flat=True)), ['4', '5'])
+                self.assertIn('2 new or changed items', out)
+                self.assertIn('Items that failed: 0, 1, 2, 3', err)
+
+    def test_a_dropped_connection_is_reported_as_what_it_is_and_counted(self):
+        self.answers[extract.CLASSIFY] = ConnectionResetError('reset by peer')
+        out, err = self.command(*[self.topic(source_id=str(n), text=str(n)) for n in range(5)])
+        self.assertIn("ConnectionResetError('reset by peer')", err)
+        self.assertIn('LLM calls made: 3', out)
 
     def test_the_key_has_to_be_set(self):
         with override_settings(ANTHROPIC_API_KEY=''):

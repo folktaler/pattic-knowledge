@@ -4,6 +4,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from wagtail.models import Workflow, WorkflowContentType
 
+from pattic.ingest import known_contributor
 from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea
 
 LAW_AREAS = {'income-tax': 'Income Tax', 'fcra': 'FCRA', 'csr': 'CSR', 'gst': 'GST', 'epf-esi': 'EPF/ESI',
@@ -16,7 +17,7 @@ CONTRIBUTORS = {
     'ilss': ('organisation', 'ILSS', ['India Leaders for Social Sector'], None),
     'centre-for-advancement-of-philanthropy': ('organisation', 'Centre for Advancement of Philanthropy', ['CAP'], None),
     'dasra': ('organisation', 'Dasra', [], None),
-    'sharad': ('person', 'Sharad', ['Sharad Bhargava'], None),
+    'sharad': ('person', 'Sharad', ['Sharad', 'Sharad Bhargava'], None),  # The first is the forum username.
     'ca-chhabil-gadia': ('person', 'CA Chhabil Gadia', ['Chhabil Gadia', 'CA_Chhabil_Gadia'], None),
     'noshir': ('person', 'Noshir', [], 'centre-for-advancement-of-philanthropy'),
 }
@@ -34,14 +35,22 @@ class Command(BaseCommand):
             for group, actions in [('Editors', ['add', 'change', 'view']),
                                    ('Moderators', ['add', 'change', 'view', 'publish', 'lock', 'unlock', 'delete'])]:
                 Group.objects.get(name=group).permissions.add(*Permission.objects.filter(
-                    content_type=content_type, codename__in=[f'{a}_{model._meta.model_name}' for a in actions]))
+                    content_type=content_type, codename__in=[f'{a}_{model._meta.model_name}' for a in actions
+                                                             if (a, model) != ('add', JobListing)]))  # The feed adds jobs.
             WorkflowContentType.objects.update_or_create(content_type=content_type, defaults={'workflow': workflow})
         for slug, name in LAW_AREAS.items():
             area, created = LawArea.objects.get_or_create(slug=slug, defaults={'name': name})
             if created:
                 area.save_revision().publish()
         for slug, (kind, name, aliases, parent) in CONTRIBUTORS.items():
-            contributor, created = Contributor.objects.get_or_create(slug=slug, defaults={
-                'kind': kind, 'name': name, 'aliases': aliases, 'parent': Contributor.objects.filter(slug=parent).first()})
-            if created:
-                contributor.save_revision().publish()
+            contributor = Contributor.objects.filter(slug=slug).first() or next(
+                filter(None, map(known_contributor, [name, *aliases])), None) or Contributor(slug=slug)
+            # One that ingestion added before this command ran, and nobody has edited, gets the seeded details.
+            if contributor.pk and (contributor.live or not contributor.needs_review or
+                                   contributor.revisions.exclude(user=None).exists()):
+                continue
+            contributor.slug, contributor.kind, contributor.name, contributor.needs_review = slug, kind, name, False
+            contributor.aliases = list(dict.fromkeys([*aliases, *contributor.aliases]))
+            contributor.parent = Contributor.objects.filter(slug=parent).first()
+            contributor.save()
+            contributor.save_revision().publish()

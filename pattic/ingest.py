@@ -1,11 +1,14 @@
 """Turn source items into drafts: LLM step, evidence check, unpublished revision. Nothing here publishes."""
 import hashlib
 import json
+import re
 from collections import Counter
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -47,14 +50,25 @@ def name_key(name):
     return ' '.join(words)
 
 
-def contributor(name, kind):
-    """The contributor with this name. One that is not in the list yet is added unpublished, for an editor to check."""
+def known_contributor(name):
     key = name_key(name)
-    for known in Contributor.objects.order_by('pk'):
-        if key in {name_key(each) for each in [known.name, *known.aliases]}:
-            return known
-    slug = unique_slug(Contributor, slugify(name).replace('_', '-') or 'contributor', 100)
-    added = Contributor(name=name[:255], kind=kind, slug=slug, needs_review=True, live=False)
+    return next((known for known in Contributor.objects.order_by('pk')
+                 if key in {name_key(each) for each in [known.name, *known.aliases]}), None)
+
+
+def contributor(name, kind, username='', notes=None):
+    """The contributor with this forum account or name. One that is not in the list yet is added unpublished, for an
+    editor to check. Two members can show the same name, so a match on a member's name alone adds a note."""
+    if username:
+        for known in Contributor.objects.order_by('pk'):
+            if username.casefold() in {alias.casefold() for alias in known.aliases}:
+                return known
+    if known := known_contributor(name):
+        if username:
+            notes.append(f'credit to check: forum account {username} matched {known.name} by display name only')
+        return known
+    slug = unique_slug(Contributor, '-'.join(re.findall(r'[a-z0-9]+', slugify(name))) or 'contributor', 100)
+    added = Contributor(name=name[:255], aliases=[username] if username else [], kind=kind, slug=slug, needs_review=True, live=False)
     added.full_clean()
     added.save()
     added.save_revision()
@@ -170,10 +184,11 @@ class Ingest:
             checker.evidence['identifying'] = identity.types()
             checker.notes, reason = [identity.redact(note) for note in checker.notes], identity.redact(reason)
         with transaction.atomic():
-            people = [(post.author, ContributorKind.PERSON) for post in posts
-                      if kind and post.username not in UNCREDITED | askers]
-            values['credits'] = [contributor(name, kind_) for name, kind_ in [
-                *people, *((entry['name'], entry['kind']) for entry in [*credits, *named])]]
+            unsure = []
+            people = {post.username: post.author for post in posts if kind and post.username not in UNCREDITED | askers}
+            values['credits'] = [*(contributor(name, ContributorKind.PERSON, username, unsure) for username, name in people.items()),
+                                 *(contributor(entry['name'], entry['kind']) for entry in [*credits, *named])]
+            checker.notes += [identity.redact(note) for note in unsure] if identity else unsure
             self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes])
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
 
@@ -205,6 +220,7 @@ class Ingest:
                           f'Book: {page.category}\nPage: {page.title}\n\n{text}', spent)
         found = sorted(set(answer['questions']) & set(headings))
         if not found:
+            self.flag_missing(page, [page.source_id])
             return self.draft(page, '', spent, reason='No questions were found on this FAQ page.')
         credits = checker.contributors(answer['contributors'])
         kept, locked = [], False
@@ -234,14 +250,14 @@ class Ingest:
 
     def calendar(self, item):
         """A compliance calendar: one record for each filing, with all its dates."""
-        spent, areas = [], list(LawArea.objects.all())
+        spent, areas, locked = [], list(LawArea.objects.all()), False
         text = source_text(item)
         checker = Checker(text)
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas), text, spent)
         credits = checker.contributors(answer['contributors'])
         with transaction.atomic():
             credits = [contributor(entry['name'], entry['kind']) for entry in credits]
-            kept = {}
+            kept = set()
             for filing in answer['filings']:
                 before, name = len(checker.notes), filing['name'].strip()
                 due_dates = checker.due_dates(name, filing['due_dates'])
@@ -253,21 +269,30 @@ class Ingest:
                     'kind': Kind.DEADLINE, 'title': checker.prose('title', filing['title'])[:500] or name,
                     'summary': checker.prose('summary', filing['summary']),
                     'law_area': next((area for area in areas if area.slug == filing['law_area']), None),
-                    'sections_cited': checker.sections(filing['sections']), 'status': Status.NEEDS_REVIEW,
+                    'sections_cited': checker.sections(filing['sections'], name), 'status': Status.NEEDS_REVIEW,
                     'applies_to': checker.quoted('applies_to', filing['applies_to'], filing['applies_to_quote']),
                     'portal': checker.portal(filing['portal'])[:500], 'due_dates': due_dates, 'credits': credits,
                     'source_url': item.source_url, 'published_at': item.published_at}
-                kept[source_id] = self.save(item, source_id, values, checker.notes[before:])
+                kept.add(source_id)
+                try:
+                    self.save(item, source_id, values, checker.notes[before:])
+                except Locked:
+                    self.counts['locked by an editor'] += 1
+                    locked = True
             if not kept:
                 raise ValueError('No filing with a date was found on the calendar.')
             self.flag_missing(item, kept)
-            self.finish(item, Outcome.SPLIT, spent, checker, reason=f'{len(kept)} filings')
+            if not locked:  # Otherwise the page is read again next time.
+                self.finish(item, Outcome.SPLIT, spent, checker, reason=f'{len(kept)} filings')
 
     def flag_missing(self, item, kept):
         """Records from an earlier reading that the page no longer yields wait for an editor's decision."""
-        self.counts['no longer on the page'] += KnowledgeItem.objects.filter(
-            source=item.source, source_id__startswith=f'{item.source_id}#', source_review_required=False,
-        ).exclude(source_id__in=kept).update(source_review_required=True)
+        for record in KnowledgeItem.objects.filter(
+                Q(source_id=item.source_id) | Q(source_id__startswith=f'{item.source_id}#'), source=item.source).exclude(source_id__in=kept):
+            if not record.source_values.get('missing'):  # Once: an editor may have decided to keep it.
+                KnowledgeItem.objects.filter(pk=record.pk).update(
+                    source_review_required=True, source_values={**record.source_values, 'missing': True})
+                self.counts['no longer on the page'] += 1
 
     def save(self, item, source_id, values, notes):
         """Write a draft on top of the latest one, leaving protected fields alone."""
@@ -279,6 +304,7 @@ class Ingest:
                                    source_updated_at=item.updated_at)
             for name, new in values.items():
                 assign(record, name, new)
+                record.source_values[name] = plain(value(record, name))
             try:
                 record.clean()
             except ValidationError:  # No Latin letters in the title.
@@ -293,28 +319,32 @@ class Ingest:
             raise Locked
         record = existing.get_latest_revision_as_object()
         candidate = KnowledgeItem()
-        changed = False
+        # Without protected fields, a flag can only mean that the source had dropped this record, and here it is again.
+        review, seen, changed = existing.source_review_required and bool(record.protected_fields), {}, False
         for name, new in values.items():
             assign(candidate, name, new)
+            seen[name] = plain(value(candidate, name))
             if value(candidate, name) == value(record, name):
                 continue
             if name in record.protected_fields:
-                record.source_review_required = True
+                # An editor's wording always differs from the source's. Only a new value there is news.
+                review = review or seen[name] != existing.source_values.get(name)
                 continue
             assign(record, name, new)
             changed = True
-        if changed or record.review_note != note or record.source_review_required != existing.source_review_required:
+        if changed or record.review_note != note:
             record.review_note, record.source_updated_at = note, item.updated_at
             record.full_clean(exclude=['kind'])
             record.save_revision(automated=True, clean=False)
-            KnowledgeItem.objects.filter(pk=record.pk).update(source_review_required=record.source_review_required)
             self.counts['records updated'] += 1
+        KnowledgeItem.objects.filter(pk=record.pk).update(
+            source_review_required=review, source_values={**existing.source_values, **seen, 'missing': False})
         return record
 
     # Jobs
 
     def job(self, item):
-        spent = []
+        spent, reason = [], ''
         existing = JobListing.objects.filter(source_id=item.source_id).first()
         feed = {**item.data, 'title': item.title, 'source_url': item.source_url, 'published_at': item.published_at,
                 'source_updated_at': item.updated_at}
@@ -325,10 +355,13 @@ class Ingest:
             checker.evidence['area'] = answer
             if area and not checker.has(answer['quote']):
                 checker.reject('area', area, f'quote not found in the source: {answer["quote"]!r}')
+                area, reason = '', 'It may be a finance job, but the quote given for that is not in the advert.'
+        if existing and existing.closes_at != feed['closes_at']:  # The feed decides, also for a published or locked job.
+            JobListing.objects.filter(pk=existing.pk).update(closes_at=feed['closes_at'])
         with transaction.atomic():
             if area:
                 self.save_job(item, area, feed)
-            self.finish(item, Outcome.DRAFTED if area else Outcome.NOT_RELEVANT, spent, checker)
+            self.finish(item, Outcome.DRAFTED if area else Outcome.REVIEW if reason else Outcome.NOT_RELEVANT, spent, checker, reason)
 
     def save_job(self, item, area, feed):
         existing = JobListing.objects.select_for_update().filter(source_id=item.source_id).first()
@@ -357,6 +390,11 @@ class Ingest:
 
 def closed(item):
     return item.data['closes_at'] is not None and item.data['closes_at'] <= timezone.now()
+
+
+def plain(new):
+    """As a JSON field gives it back."""
+    return json.loads(json.dumps(new, cls=DjangoJSONEncoder))
 
 
 def assign(record, name, new):

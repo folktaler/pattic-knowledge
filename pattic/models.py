@@ -122,6 +122,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         models.CharField(max_length=64, choices=managed_field_choices), blank=True, default=list,
         help_text='Automated filling does not change these fields. Editing a field adds it here.')
     source_review_required = models.BooleanField(default=False, editable=False)
+    source_values = models.JSONField(default=dict, editable=False)  # What the source last gave for each managed field.
     review_note = models.TextField(blank=True, help_text='Written by automated filling: why the record could not be placed, '
                                                          'and extracted facts that were not found in the source.')
 
@@ -181,7 +182,10 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             known = set(Contributor.objects.filter(pk__in=[row['contributor'] for row in content['credits']])
                         .values_list('pk', flat=True))
             content = {**content, 'credits': [row for row in content['credits'] if row['contributor'] in known]}
-        return super().with_content_json(content)
+        item = super().with_content_json(content)
+        # What the source says is not a matter of revisions.
+        item.source_review_required, item.source_values = self.source_review_required, self.source_values
+        return item
 
     def save_revision(self, *args, automated=False, **kwargs):
         """Editors' changes become protected fields, as in catalog.models.Scheme.save_revision."""
@@ -207,6 +211,11 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             # record leaves the review list once an editor has given it a kind.
             self.save(update_fields=['kind', 'title', 'status', 'law_area'])
         return revision
+
+    def publish(self, *args, **kwargs):
+        """Whoever publishes has seen the record beside its source, so a change in the source is dealt with."""
+        super().publish(*args, **kwargs)
+        type(self).objects.filter(pk=self.pk).update(source_review_required=False)
 
 
 class DueDate(Orderable):
@@ -263,9 +272,9 @@ class JobListing(EditorialRecord, index.Indexed):
         return self.title
 
     def with_content_json(self, content):
-        # Whether the job is still listed is a fact about the feed, not about a revision.
+        # Whether the job is still listed and when it closes are facts about the feed, not about a revision.
         item = super().with_content_json(content)
-        item.left_feed_at = self.left_feed_at
+        item.left_feed_at, item.closes_at = self.left_feed_at, self.closes_at
         return item
 
     @classmethod

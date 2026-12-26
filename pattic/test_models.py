@@ -1,12 +1,13 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import TestCase
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 
+from .ingest import contributor, known_contributor
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
 
 EMPTY = {'TOTAL_FORMS': 0, 'INITIAL_FORMS': 0, 'MIN_NUM_FORMS': 0, 'MAX_NUM_FORMS': 1000}
@@ -124,7 +125,18 @@ class AdminTests(TestCase):
         for record, shown in [(person, 'Asha'), (job, 'Tally'), (item, 'A note for the editor')]:
             url = f'wagtailsnippets_pattic_{record._meta.model_name}'
             self.assertContains(self.client.get(reverse(f'{url}:edit', args=[record.pk])), shown)
-            self.assertEqual(self.client.get(reverse(f'{url}:add')).status_code, 200)
+            if record is not job:
+                self.assertEqual(self.client.get(reverse(f'{url}:add')).status_code, 200)
+
+    def test_jobs_cannot_be_added_or_copied_by_hand(self):
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        add = reverse('wagtailsnippets_pattic_joblisting:add')
+        self.client.post(add, {'area': 'audit'})
+        self.assertFalse(JobListing.objects.exists())
+        self.assertRedirects(self.client.get(add), reverse('wagtailadmin_home'))
+        self.assertNotContains(self.client.get(reverse('wagtailsnippets_pattic_joblisting:list')), add)
+        with self.assertRaises(NoReverseMatch):
+            reverse('wagtailsnippets_pattic_joblisting:copy', args=[1])
 
     def test_the_review_list_is_a_filter_and_placing_a_record_takes_it_off(self):
         user = get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused')
@@ -186,5 +198,29 @@ class SetupTests(TestCase):
         self.assertEqual(KnowledgeItem.get_default_workflow().name, 'Editorial review')
         permissions = lambda group: set(Group.objects.get(name=group).permissions.filter(
             content_type__app_label='pattic', content_type__model='knowledgeitem').values_list('codename', flat=True))
+        self.assertFalse(Permission.objects.filter(codename='add_joblisting', group__isnull=False).exists())
         self.assertNotIn('publish_knowledgeitem', permissions('Editors'))
         self.assertIn('publish_knowledgeitem', permissions('Moderators'))
+
+    def test_contributors_that_ingestion_added_first_get_the_seeded_details(self):
+        call_command('setup_catalog')
+        first = contributor('India Leaders for Social Sector', 'person')
+        ilss, noshir = contributor('ILSS', 'organisation'), contributor('Noshir', 'person', 'noshir_d')
+        checked = contributor('Dasra', 'organisation')
+        checked.description = 'Checked by an editor'
+        checked.save_revision(user=get_user_model().objects.create_user('editor'))
+        call_command('setup_pattic')
+        for known in (ilss, noshir, checked):
+            known.refresh_from_db()
+        self.assertEqual((ilss.live, ilss.needs_review, ilss.aliases), (True, False, ['India Leaders for Social Sector']))
+        self.assertEqual((noshir.live, noshir.aliases, noshir.parent.slug), (True, ['noshir_d'], 'centre-for-advancement-of-philanthropy'))
+        self.assertEqual((checked.live, checked.needs_review), (False, True))
+        self.assertEqual(known_contributor('India Leaders for Social Sector'), first)
+
+    def test_a_seeded_contributor_is_found_by_its_other_names(self):
+        call_command('setup_catalog')
+        added = contributor('India Leaders for Social Sector', 'person')
+        call_command('setup_pattic')
+        added.refresh_from_db()
+        self.assertEqual((added.name, added.slug, added.kind, added.live), ('ILSS', 'ilss', 'organisation', True))
+        self.assertEqual(Contributor.objects.count(), 9)
