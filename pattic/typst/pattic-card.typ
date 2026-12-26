@@ -24,13 +24,18 @@
 #let hairline = line(length: 100%, stroke: 0.75pt + rule)
 #let small(body, fill: quiet, size: 9pt) = text(size: size, fill: fill, body)
 #let web(url) = link(url, text(fill: blue, url))
+// Each character is drawn by the first of these that has it: Geist for Latin, then one face for each Indian script.
+// Devanagari comes first of them, because the danda (।) that most of the scripts share is Devanagari's.
+#let fonts = ("Geist", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Gurmukhi",
+  "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Meetei Mayek", "Noto Sans Oriya", "Noto Sans Tamil",
+  "Noto Sans Telugu", "Noto Sans Arabic")
 
 #set document(title: data.title, author: data.site)
 #set page(paper: "a4", margin: 42pt, footer-descent: 12pt, footer: context {
   let pages = counter(page).final().first()
   if pages > 1 { align(right, small[#counter(page).get().first() / #pages]) }
 })
-#set text(font: ("Geist", "Noto Sans Malayalam"), size: 10.5pt, fill: ink, lang: "en", region: "IN")
+#set text(font: fonts, size: 10.5pt, fill: ink, lang: "en", region: "IN")
 #set par(leading: 0.7em, spacing: 1em, justify: false)
 #set block(spacing: 15pt)
 #show heading: set text(weight: 600)
