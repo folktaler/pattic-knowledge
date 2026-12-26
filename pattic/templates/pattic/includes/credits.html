@@ -1,0 +1,1 @@
+{% for credit in item.public_credits %}<a href="{{ credit.contributor.get_absolute_url }}">{{ credit.contributor.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}

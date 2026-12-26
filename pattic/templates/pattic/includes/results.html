@@ -1,0 +1,23 @@
+{% load web %}<section class="col-9" aria-labelledby="results-count">
+  <header class="hstack justify-between results-heading">
+    <h2 id="results-count">{% if kind == 'qa' and default_statuses and not query %}Showing current and awaiting answers{% else %}{{ results.paginator.count|intcomma }} result{{ results.paginator.count|pluralize }}{% if query %} for “{{ query }}”{% endif %}{% endif %}</h2>
+    {% if sorts|length > 1 %}<label class="hstack gap-2 results-sort">
+      Sort by
+      <select data-sort>
+        {% for key, label in sorts %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>{% endif %}
+  </header>
+  {% if results %}
+    <ol class="unstyled grant-list">{% for item in results %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
+  {% elif filtered %}
+    <div class="empty-state">
+      <h2>Nothing found</h2>
+      <p>Try fewer filters or a different spelling.</p>
+      <a class="button outline" href="{{ request.path }}">Clear search and filters</a>
+    </div>
+  {% else %}
+    <p class="empty-state">Nothing here yet.</p>
+  {% endif %}
+  {% include 'web/includes/pagination.html' %}
+</section>

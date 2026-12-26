@@ -1,0 +1,31 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}Calendar · {{ month|date:"F Y" }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Calendar' description='Compliance due dates for Indian non-profits, month by month.' %}{% endblock %}
+
+{% block content %}
+<div class="container mb-8">
+  <header class="page-heading hstack justify-between">
+    <div>
+      <h1>{{ month|date:"F Y" }}</h1>
+      <p class="text-light">{{ count|intcomma }} due date{{ count|pluralize }} this month. <a href="{% url 'deadlines' %}">All deadlines →</a></p>
+    </div>
+    {% include 'web/includes/month-nav.html' %}
+  </header>
+  <div class="row listing">
+    {% include 'pattic/includes/filters.html' %}
+    <div class="col-9">
+      <ot-tabs id="calendar-views">
+        <div role="tablist" aria-label="Calendar view">
+          <button role="tab" aria-selected="true">Month</button>
+          <button role="tab">Agenda</button>
+        </div>
+        <div role="tabpanel">{% include 'web/includes/calendar-days.html' %}</div>
+        <div role="tabpanel" hidden>{% include 'web/includes/calendar-days.html' with agenda=True %}</div>
+      </ot-tabs>
+      {% if not count %}<p class="empty-state">Nothing is due this month.</p>{% endif %}
+      <footer class="hstack justify-end mt-6">{% include 'web/includes/month-nav.html' %}</footer>
+    </div>
+  </div>
+</div>
+{% endblock %}

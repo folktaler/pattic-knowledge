@@ -1,0 +1,16 @@
+{% extends 'pattic/base.html' %}
+{% block title %}{% if query %}“{{ query }}” · {% endif %}{{ heading }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title=heading description=intro %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>{{ heading }}</h1>
+    <p class="text-light">{{ intro }}{% if kind == 'deadline' %} <a href="{% url 'deadline-calendar' %}">Full calendar →</a>{% endif %}</p>
+  </header>
+  <div class="row listing mb-8">
+    {% include 'pattic/includes/filters.html' %}
+    {% include 'pattic/includes/results.html' %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% load pattic %}<li>
+  <article class="row">
+    <div class="col-9">
+      <h3 class="title clamp"><a class="unstyled" href="{{ item.get_absolute_url }}">{{ item.title }}</a></h3>
+      <div class="meta hstack gap-2 mb-2">
+        <span class="{{ item.kind|kind_class }}">{{ item.get_kind_display }}</span>
+        {% with area=item.public_law_area %}{% if area %}<a href="{{ area.get_absolute_url }}">{{ area.name }}</a>{% endif %}{% endwith %}
+        {% if item.status == 'awaiting_answer' %}<span class="badge" data-variant="warning">Awaiting an answer</span>
+        {% elif item.public_credits %}<span>{% if item.kind == 'qa' %}Answered by{% else %}By{% endif %} {% include 'pattic/includes/credits.html' %}</span>
+        {% elif item.kind == 'qa' and item.source == 'forum' %}<span>Answered on the forum</span>
+        {% elif item.source %}<span>{% if item.kind == 'qa' and item.source == 'library' %}Library FAQ{% else %}{{ item.get_source_display }}{% endif %}</span>{% endif %}
+        {% if item.status == 'superseded' %}<span class="badge" data-variant="secondary">Superseded by a newer law</span>{% endif %}
+        {% if item.kind == 'deadline' %}{% if item.applies_to %}<span>{{ item.applies_to }}</span>{% endif %}
+        {% elif item.sections_cited %}<span>{{ item.sections_cited.0 }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="col-3">
+      <div class="vstack gap-1">
+        {% if item.kind == 'deadline' %}{% firstof item.next_due item.last_due as any_due %}{% if any_due %}
+          {% with day=item.next_due|default:item.last_due %}
+          <span><span class="text-light">Due</span> <time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"j M Y" }}</time></span>
+          <span>{% include 'pattic/includes/days-left.html' %}</span>
+          {% endwith %}{% endif %}
+        {% elif item.shown_date %}
+          <span><span class="text-light">{{ item.shown_date.label }}</span> <time datetime="{{ item.shown_date.at|date:'c' }}">{{ item.shown_date.at|date:"j M Y" }}</time></span>
+        {% endif %}
+        <span>{% include 'pattic/includes/save-button.html' %}</span>
+      </div>
+    </div>
+  </article>
+</li>

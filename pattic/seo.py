@@ -1,0 +1,70 @@
+"""schema.org JSON-LD, title and description for the knowledge pages. Only stored fields that the page also prints."""
+from web.seo import _url, breadcrumbs, site_name  # noqa: F401  (breadcrumbs is used by the views)
+
+from . import choices as c
+
+
+def website(request):
+    return {
+        '@context': 'https://schema.org', '@type': 'WebSite', 'name': site_name(request), 'url': _url(request, 'home'),
+        'potentialAction': {
+            '@type': 'SearchAction',
+            'target': {'@type': 'EntryPoint', 'urlTemplate': _url(request, 'browse') + '?q={search_term_string}'},
+            'query-input': 'required name=search_term_string',
+        },
+    }
+
+
+def _credited(request, row):
+    return {'@type': 'Organization' if row.kind == c.ContributorKind.ORGANISATION else 'Person', 'name': row.name,
+            'url': request.build_absolute_uri(row.get_absolute_url())}
+
+
+def contributor(request, row, parent):
+    data = {'@context': 'https://schema.org', **_credited(request, row)}
+    if row.url:
+        data['sameAs'] = row.url
+    if parent:
+        data['parentOrganization' if data['@type'] == 'Organization' else 'affiliation'] = _credited(request, parent)
+    return data
+
+
+def record(request, item):
+    """A question is a QAPage, an announcement or concept an Article, a course a Course and a deadline a WebPage: a
+    filing date is not a schema.org Event, which has a place, and no record stores when a course takes place."""
+    url = request.build_absolute_uri(item.get_absolute_url())
+    credited = [_credited(request, credit.contributor) for credit in item.public_credits]
+    area = item.public_law_area
+    data = {'@context': 'https://schema.org', 'url': url}
+    if area:
+        data['about'] = {'@type': 'Thing', 'name': area.name, 'url': request.build_absolute_uri(area.get_absolute_url())}
+    if item.kind == c.Kind.QA:
+        # The person who asked is never named.
+        question = {'@type': 'Question', 'name': item.title, 'answerCount': 0}
+        if item.asked_at:
+            question['datePublished'] = item.asked_at.isoformat()
+        if item.status != c.Status.AWAITING_ANSWER and (item.body or item.summary):
+            answer = {'@type': 'Answer', 'text': item.body or item.summary, 'url': url}
+            if item.answered_at:
+                answer['datePublished'] = item.answered_at.isoformat()
+            if credited:
+                answer['author'] = credited
+            question.update(answerCount=1, acceptedAnswer=answer)
+        return {**data, '@type': 'QAPage', 'mainEntity': question}
+    if item.summary:
+        data['description'] = item.summary
+    if item.kind == c.Kind.COURSE:
+        data.update({'@type': 'Course', 'name': item.title})
+        if credited:
+            data['provider'] = credited
+        return data
+    if item.kind == c.Kind.DEADLINE:
+        return {**data, '@type': 'WebPage', 'name': item.title}
+    data.update({'@type': 'Article', 'headline': item.title})
+    if item.published_at:
+        data['datePublished'] = item.published_at.isoformat()
+    if item.source_updated_at:
+        data['dateModified'] = item.source_updated_at.isoformat()
+    if credited:
+        data['author'] = credited
+    return data

@@ -1,0 +1,41 @@
+{% load web %}<button type="button" class="outline filter-toggle" data-filter-toggle aria-controls="item-filters" aria-expanded="false" hidden>Search &amp; filters</button>
+<aside id="item-filters" class="col-3 filters" aria-label="Filters">
+  <form method="get" id="filters"{% if form_action %} action="{{ form_action }}"{% endif %}>
+    {% if month %}<input type="hidden" name="month" value="{{ month|date:'Y-m' }}">{% endif %}
+    <div data-field>
+      <label for="filter-q">Search</label>
+      <fieldset class="group">
+        <input id="filter-q" type="search" name="q" value="{{ query }}" placeholder="Question, form or section…" data-suggest="{{ form_action|default:request.path }}?format=json">
+        <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
+      </fieldset>
+    </div>
+    <input type="hidden" name="sort" value="{% if sort != default_sort %}{{ sort }}{% endif %}">
+    {% for facet in facets %}{% if facet.options %}
+      <details data-filter-section="{{ facet.key }}"{% if facet.open or facet.selected %} open{% endif %}>
+        <summary>{{ facet.label }}</summary>
+        <fieldset>
+          <legend class="visually-hidden">{{ facet.label }}</legend>
+          {% if facet.search and facet.options|length > 10 %}
+            <label data-field>
+              <span class="visually-hidden">Find {{ facet.label|lower }}</span>
+              <input type="search" data-facet-search placeholder="Find {{ facet.label|lower }}…">
+            </label>
+          {% endif %}
+          <div class="facet-options">
+            {% for option in facet.options %}
+              <label class="facet-option">
+                <input type="checkbox" name="{{ facet.key }}" value="{{ option.value }}"{% if option.value in facet.selected %} checked{% endif %}>
+                <span>{{ option.label }}</span>
+                <small class="text-light count">{{ option.count|intcomma }}</small>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+      </details>
+    {% endif %}{% endfor %}
+    <div class="hstack justify-between mt-4">
+      <noscript><button type="submit">Apply filters</button></noscript>
+      {% if filtered %}<a href="{{ clear_filters_url|default:request.path }}">Clear all</a>{% endif %}
+    </div>
+  </form>
+</aside>

@@ -1,0 +1,40 @@
+{% extends 'pattic/base.html' %}
+{% block title %}Saved · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}<meta name="robots" content="noindex, follow">{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Saved</h1>
+    <p class="text-light" data-saved-summary>Items you save are kept on this browser.</p>
+  </header>
+  <div class="row mb-8">
+    <div class="col-8" data-saved-page>
+      <ol class="unstyled grant-list" data-saved-list></ol>
+      <div class="hstack gap-2 mt-6" data-saved-actions hidden>
+        <button type="button" class="outline small" data-saved-export>Export (TXT)</button>
+        <button type="button" class="ghost small" commandfor="clear-saved" command="show-modal">Clear</button>
+      </div>
+      <dialog id="clear-saved" aria-labelledby="clear-saved-title">
+        <header><h2 id="clear-saved-title">Clear all saved items?</h2></header>
+        <p>This removes them from this browser. It cannot be undone.</p>
+        <footer class="hstack gap-2">
+          <button type="button" class="outline" commandfor="clear-saved" command="close">Cancel</button>
+          <button type="button" data-variant="danger" data-saved-clear>Clear all</button>
+        </footer>
+      </dialog>
+      <template data-saved-row>
+        <li>
+          <article class="row">
+            <div class="col-9">
+              <h3 class="title clamp"><a class="unstyled"></a></h3>
+              <div class="meta hstack gap-2 mb-2"><span data-kind></span><span data-law></span><span data-saved-at></span></div>
+            </div>
+            <div class="col-3"><div class="vstack gap-1"><span><button type="button" class="ghost small" data-remove>Remove</button></span></div></div>
+          </article>
+        </li>
+      </template>
+    </div>
+  </div>
+</div>
+{% endblock %}

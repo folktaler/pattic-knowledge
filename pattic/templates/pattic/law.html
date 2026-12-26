@@ -1,0 +1,22 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}{{ law.name }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% if law.description %}{% include 'pattic/includes/meta.html' with title=law.name description=law.description|markdown|striptags|truncatewords:40 %}{% else %}{% include 'pattic/includes/meta.html' with title=law.name description=law.name|add:': answers, announcements, deadlines and courses for non-profits.' %}{% endif %}{% endblock %}
+{% block head %}{{ breadcrumbs|ld_json }}{% endblock %}
+
+{% block content %}
+<header class="stage">
+  <div class="container">
+    {% url 'laws' as laws_url %}
+    {% include 'web/includes/breadcrumbs.html' with url=laws_url label='Laws' icon=None suffix=None %}
+    <h1>{{ law.name }}</h1>
+    {% if law.description %}<div class="lede">{{ law.description|markdown }}</div>{% endif %}
+  </div>
+</header>
+<div class="container mt-8">
+  <div class="row listing mb-8">
+    {% include 'pattic/includes/filters.html' %}
+    {% include 'pattic/includes/results.html' %}
+  </div>
+</div>
+{% endblock %}

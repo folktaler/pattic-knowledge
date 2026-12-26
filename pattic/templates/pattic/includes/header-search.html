@@ -1,0 +1,7 @@
+<form action="{% url 'browse' %}" method="get">
+  <fieldset class="group">
+    <label for="{{ input_id }}" class="visually-hidden">Search</label>
+    <input id="{{ input_id }}" type="search" name="q" data-suggest="{% url 'browse-suggest' %}" value="{{ query|default:'' }}" placeholder="Search answers, deadlines, concepts…">
+    <button type="submit" class="outline" aria-label="Search">{% include 'web/includes/search-icon.html' %}</button>
+  </fieldset>
+</form>

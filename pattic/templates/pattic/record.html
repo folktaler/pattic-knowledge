@@ -1,0 +1,117 @@
+{% extends 'pattic/base.html' %}
+{% load web pattic %}
+{% block title %}{{ item.title }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title=item.title description=item.summary|default:item.title|truncatechars:300 type='article' %}{% endblock %}
+{% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}{% endblock %}
+
+{% block content %}
+{% with area=item.public_law_area %}
+<header class="stage">
+  <div class="container">
+    {% include 'web/includes/breadcrumbs.html' with url=crumb.url label=crumb.label icon=None suffix=None %}
+    <div class="institution-head grant-head">
+      <div>
+        <p class="meta mb-2"><span class="{{ item.kind|kind_class }}">{{ item.get_kind_display }}</span></p>
+        <h1>{{ item.title }}</h1>
+        {% if item.summary %}<p class="lede">{{ item.summary }}</p>{% endif %}
+      </div>
+      <div class="hero-actions hstack gap-4">
+        <div class="hero-links hstack gap-2" role="group" aria-label="Source links">
+          {% if item.source_url %}<a class="button" href="{{ item.source_url }}" rel="noopener">{% include 'pattic/includes/out-icon.html' %}<span>{% if item.kind == 'concept' %}Read the Act{% else %}{{ source_button }}{% endif %}</span></a>{% endif %}
+        </div>
+        <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
+          {% include 'pattic/includes/save-button.html' with label=True %}
+          {% include 'web/includes/share-button.html' with small=True %}
+          {% if edit_url %}<a class="button outline small" href="{{ edit_url }}"><span>Edit item</span></a>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <dl class="row mt-8">
+      {% if item.kind == 'deadline' %}
+        <div class="card col-4"><dt>Due</dt>
+          {% with day=item.next_due|default:item.last_due %}{% if day %}
+          <dd class="stat mb-2"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"j M Y" }}</time></dd>
+          <dd>{% include 'pattic/includes/days-left.html' %}</dd>
+          {% else %}<dd class="stat text-light mb-2">No date listed</dd>{% endif %}{% endwith %}
+        </div>
+        <div class="card col-4"><dt>Applies to</dt>{% if item.applies_to %}<dd>{{ item.applies_to }}</dd>{% else %}<dd class="text-light">See the original page</dd>{% endif %}</div>
+        <div class="card col-4"><dt>Where to file</dt>{% if item.portal %}<dd>{{ item.portal|urlize }}</dd>{% else %}<dd class="text-light">See the original page</dd>{% endif %}</div>
+      {% else %}
+        {% if area or item.sections_cited %}<div class="card col-4"><dt>Law</dt>
+          <dd class="stat mb-2">{% if item.sections_cited %}{{ item.sections_cited.0 }}{% else %}<a href="{{ area.get_absolute_url }}">{{ area.name }}</a>{% endif %}</dd>
+          {% if area and item.sections_cited %}<dd class="text-light"><a href="{{ area.get_absolute_url }}">{{ area.name }}</a></dd>{% endif %}
+        </div>{% endif %}
+        {% if item.kind == 'concept' %}
+          {% if item.applies_to %}<div class="card col-4"><dt>Applies to</dt><dd class="stat mb-2">{{ item.applies_to }}</dd></div>{% endif %}
+        {% elif item.status != 'awaiting_answer' %}
+          <div class="card col-4"><dt>{% if item.kind == 'qa' %}Answered by{% else %}Credit{% endif %}</dt>
+            <dd class="stat mb-2">{% if item.public_credits %}{% include 'pattic/includes/credits.html' %}{% else %}PATTIC {{ item.get_source_display }}{% endif %}</dd>
+            <dd class="text-light">{% if item.public_credits %}PATTIC {{ item.get_source_display }}{% endif %}{% if item.shown_date and item.kind != 'qa' or item.answered_at %}{% if item.public_credits %}, {% endif %}{{ item.shown_date.at|date:"j M Y" }}{% endif %}</dd>
+          </div>
+        {% endif %}
+        <div class="card col-4"><dt>Status</dt><dd class="stat mb-2">{{ status_label }}</dd>
+          {% if item.last_verified_at %}<dd class="hstack gap-2"><span class="badge" data-variant="success">Checked {{ item.last_verified_at|date:"j M Y" }}</span></dd>{% endif %}
+        </div>
+      {% endif %}
+    </dl>
+  </div>
+</header>
+
+<div class="container">
+  <div class="row record">
+    <article class="col-8">
+      {% if item.body %}<section id="body">
+        <h2>{% if item.kind == 'qa' %}Short answer{% elif item.kind == 'concept' %}In plain words{% else %}Summary{% endif %}</h2>
+        <div class="prose">{{ item.body|markdown }}</div>
+      </section>{% endif %}
+
+      {% if item.kind == 'deadline' and item.all_due_dates %}<section aria-labelledby="dates-heading">
+        <h2 id="dates-heading">Due dates</h2>
+        <div class="table"><table>
+          <thead><tr><th>Date</th><th>For</th><th><span class="visually-hidden">Days left</span></th></tr></thead>
+          <tbody>{% for due in item.all_due_dates %}<tr>
+            <td><time datetime="{{ due.due_on|date:'Y-m-d' }}">{{ due.due_on|date:"j M Y" }}</time></td><td>{{ due.label }}</td><td>{% include 'pattic/includes/days-left.html' with day=due.due_on %}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+      </section>{% endif %}
+
+      <section aria-labelledby="details-heading">
+        <h2 id="details-heading">Details</h2>
+        <dl class="details">
+          {% if area %}<div><dt>Law area</dt><dd><a href="{{ area.get_absolute_url }}">{{ area.name }}</a></dd></div>{% endif %}
+          {% if item.sections_cited %}<div><dt>Sections cited</dt><dd>{{ item.sections_cited|join:"; " }}</dd></div>{% endif %}
+          {% if item.public_credits %}<div><dt>{% if item.kind == 'qa' %}Answered by{% else %}Credit{% endif %}</dt><dd>{% include 'pattic/includes/credits.html' %}</dd></div>{% endif %}
+          {% if item.asked_at %}<div><dt>Asked</dt><dd>{{ item.asked_at|date:"j M Y" }}</dd></div>{% endif %}
+          {% if item.answered_at %}<div><dt>Answered</dt><dd>{{ item.answered_at|date:"j M Y" }}</dd></div>{% endif %}
+          {% if item.published_at and not item.asked_at %}<div><dt>Published</dt><dd>{{ item.published_at|date:"j M Y" }}</dd></div>{% endif %}
+          {% if item.source_updated_at %}<div><dt>Original last updated</dt><dd>{{ item.source_updated_at|date:"j M Y" }}</dd></div>{% endif %}
+          <div><dt>Status</dt><dd>{{ status_label }}</dd></div>
+        </dl>
+        {% if item.kind == 'qa' and item.source == 'forum' and item.status != 'awaiting_answer' %}<p class="mt-4"><a href="{{ item.source_url }}" rel="noopener">Read the full answer and follow-up replies on the PATTIC forum →</a></p>{% endif %}
+      </section>
+
+      {% if related %}<section aria-labelledby="related-heading">
+        <h2 id="related-heading">Related</h2>
+        <ol class="unstyled grant-list">{% for item in related %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
+      </section>{% endif %}
+    </article>
+
+    <aside class="col-4 vstack gap-6" aria-label="More">
+      <section class="card" aria-labelledby="save-card">
+        <h2 id="save-card">Saved on this browser</h2>
+        <p>Saved items stay on this browser.</p>
+        <a class="button outline small" href="{% url 'saved' %}">Saved</a>
+      </section>
+      {% include 'pattic/includes/language-card.html' %}
+      <section class="card" aria-labelledby="ask-card">
+        <h2 id="ask-card">Still unsure?</h2>
+        <p>Ask the community. Peers and subject-matter experts answer on the forum.</p>
+        <a class="button outline small" href="https://pattic.org/submit-a-question/">Ask a question</a>
+      </section>
+      <footer class="text-light"><small>{% if item.last_verified_at %}Last checked against the original on {{ item.last_verified_at|date:"j M Y" }}. {% endif %}{% if item.source %}Summary of {% if item.source == 'forum' %}{% if item.kind == 'qa' %}{% if item.status == 'awaiting_answer' %}a question{% else %}an answer{% endif %}{% else %}a post{% endif %} on <a href="https://forum.pattic.org/">forum.pattic.org</a>{% elif item.source == 'library' %}a page on <a href="https://library.pattic.org/">library.pattic.org</a>{% else %}a newsletter on <a href="https://pattic.org/topic/newsletters/">pattic.org</a>{% endif %}. {% endif %}For educational purposes; consult a qualified professional for your own case.</small></footer>
+    </aside>
+  </div>
+</div>
+{% endwith %}
+{% endblock %}

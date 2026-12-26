@@ -1,0 +1,18 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}Laws · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Laws' description='Answers, announcements, deadlines and courses for non-profits, by law.' %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Laws</h1>
+    <p class="text-light">Answers, announcements, deadlines and courses for non-profits, by law.</p>
+  </header>
+  <div class="row index-columns mb-8"><div class="col-6">
+    <ul class="unstyled index-list">
+      {% for law in laws %}<li class="hstack"><a href="{{ law.get_absolute_url }}">{{ law.name }}</a><small class="text-light count">{{ law.count|intcomma }}</small></li>{% endfor %}
+    </ul>
+  </div></div>
+</div>
+{% endblock %}

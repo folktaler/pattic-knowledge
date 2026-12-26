@@ -1,0 +1,21 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}Contributors · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Contributors' description='People and organisations whose answers, posts and courses are on PATTIC.' %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Contributors</h1>
+    <p class="text-light">People and organisations whose answers, posts and courses are on PATTIC.</p>
+  </header>
+  <div class="row index-columns mb-8">
+    {% for label, rows in groups %}{% if rows %}<section class="col-6">
+      <header class="results-heading"><h2>{{ label }}</h2></header>
+      <ul class="unstyled index-list">
+        {% for row in rows %}<li class="hstack"><a href="{{ row.get_absolute_url }}">{{ row.name }}</a><small class="text-light count">{{ row.count|intcomma }}</small></li>{% endfor %}
+      </ul>
+    </section>{% endif %}{% endfor %}
+  </div>
+</div>
+{% endblock %}

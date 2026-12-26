@@ -1,0 +1,126 @@
+/* PATTIC's palette and the few parts India Grants does not have. Loaded after oat.min.css and site.css.
+   The first value is the light theme. The second is the dark value those two stylesheets already use. */
+:root {
+  --background: light-dark(#fcfbf8, #09090b);
+  --foreground: light-dark(#211e1c, #e5e5e5);
+  --card: light-dark(#fff, #18181b);
+  --card-foreground: light-dark(#211e1c, #e5e5e5);
+  --primary: light-dark(#003bb2, #6fa3ff);
+  --muted: light-dark(#f3efe7, #27272a);
+  --muted-foreground: light-dark(#6e635e, #a1a1aa);
+  --secondary: light-dark(#e9f2ff, #27272a);
+  --secondary-foreground: light-dark(#003bb2, #fafafa);
+  --accent: light-dark(#f3efe7, #27272a);
+  --border: light-dark(#d2cabc, #303036);
+  --input: light-dark(#d2cabc, #3f3f46);
+  --success: light-dark(#039b2e, #6cc070);
+  --danger: light-dark(#da0810, #f4807b);
+}
+
+.kind {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 500;
+}
+.kind-qa { color: light-dark(#003bb2, #8fb6ff); }
+.kind-an { color: light-dark(#8a4b00, #f0b060); }
+.kind-dl { color: light-dark(#a3122d, #ff9aa8); }
+.kind-co { color: light-dark(#1f6b3a, #7fd09a); }
+.kind-cn { color: light-dark(#5b3aa8, #c0a8ff); }
+
+.prose {
+  max-width: 68ch;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+
+  blockquote { margin: 0 0 1rem; padding: 12px 16px; border: 0; background: var(--muted); border-radius: 6px; }
+}
+
+.brand { font-weight: 600; font-size: 1.35rem; letter-spacing: .04em; }
+.footer-brand { font-weight: 600; letter-spacing: .04em; }
+.site-header {
+  > .hstack { gap: var(--space-6); }
+  nav a[aria-current] { font-weight: 600; text-decoration: none; }
+}
+.header-tools {
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+/* Text that acts on the page rather than leaving it, set as the links around it. */
+button.link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+}
+.hero-stats button.link { text-decoration: none; }
+
+#languages {
+  width: min(340px, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow-y: auto;
+
+  > button { width: 50%; justify-content: flex-start; float: inline-start; }
+  > #google_translate_element { clear: both; padding: var(--space-3); }
+}
+
+.grant-list .col-3 .ghost { margin-inline-start: calc(-1 * var(--space-3)); }
+[data-save][aria-pressed=true] svg { fill: var(--primary); stroke: var(--primary); }
+
+/* Rows carry whole sentences, such as who has to file, so a label may take more than one line. */
+.grant-list > li .meta > :not(:first-child, .badge) { white-space: normal; border-radius: var(--radius-large); }
+
+.job-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+
+  li { margin: 0; padding: var(--space-4); }
+  h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
+  p { margin: 0; }
+}
+
+.home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
+.home-sections > * > section:first-child { margin-top: 0; }
+.index-columns { column-gap: var(--space-16); }
+
+.details {
+  margin: 0;
+
+  > div { display: grid; grid-template-columns: 12rem 1fr; gap: var(--space-4); padding-block: var(--space-2); border-bottom: 1px solid var(--border); }
+  dt { font-size: var(--text-7); }
+  dd { margin: 0; }
+}
+
+/* Suggestions have no institution logo to show. */
+.autocomp-item a { grid-template-columns: 1fr; }
+.autocomp-item a > span:has(> .org-icon) { display: none; }
+.autocomp-item small { grid-column: 1; }
+
+@media (min-width: 901px) {
+  .site-menu.narrow-only { display: none; }
+}
+
+@media (max-width: 900px) {
+  .hero-stats {
+    grid-template-columns: repeat(2, 1fr);
+
+    > span + span { padding-inline-start: 0; border: 0; }
+  }
+  .header-tools { order: 1; }
+  .details > div { grid-template-columns: 8rem 1fr; }
+}
+
+@media (max-width: 768px) {
+  .grant-list > li .meta > .kind:first-child { flex: none; }
+}

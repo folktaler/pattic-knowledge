@@ -1,0 +1,128 @@
+{% load static web pattic %}{% with site=settings.catalog.PipelineSettings %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>{% block title %}{{ settings.catalog.PipelineSettings.site_name }}{% endblock %}</title>
+  {% block meta %}{% endblock %}
+  <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="preload" href="{% static 'web/fonts/geist/latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'web/vendor/oat.min.css' %}">
+  <link rel="stylesheet" href="{% static 'web/site.css' %}">
+  <link rel="stylesheet" href="{% static 'pattic/pattic.css' %}">
+  <script src="{% static 'web/vendor/oat.min.js' %}" defer></script>
+  {# site.js imports the India Grants bookmarks; here that import loads PATTIC's saved items instead. #}
+  <script type="importmap">{"imports": {"{% static 'web/bookmarks.js' %}": "{% static 'pattic/saved.js' %}"}}</script>
+  <script src="{% static 'web/site.js' %}" type="module"></script>
+  <script src="{% static 'pattic/pattic.js' %}" type="module"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link button" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container hstack">
+      <a class="brand unstyled notranslate" translate="no" href="{% url 'home' %}">{{ site.site_name }}</a>
+      <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
+      <nav aria-label="Main">
+        <ul class="unstyled hstack gap-6">
+          {% for item in site.navigation %}
+          <li><a href="{{ item.value.url }}"{% if item.value.url == nav_path %} aria-current="page"{% endif %}>{{ item.value.label }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <div class="hstack gap-2 header-tools">
+        <ot-dropdown class="languages">
+          <button type="button" popovertarget="languages" class="outline small" title="Read in your language" aria-haspopup="menu" aria-expanded="false">
+            {% include 'web/includes/globe-icon.html' %}<span class="notranslate" translate="no" data-language-name>English</span>
+          </button>
+          <menu popover id="languages" role="menu" aria-label="Read in your language">
+            {% languages as all %}{% for code, name in all %}
+            <button type="button" role="menuitem" class="ghost small notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button>
+            {% endfor %}
+            <div id="google_translate_element"></div>
+          </menu>
+        </ot-dropdown>
+        <a class="button outline small" href="{% url 'saved' %}" title="Saved" data-saved-link>
+          {% include 'pattic/includes/save-icon.html' %}<span>Saved <span data-saved-count></span></span>
+        </a>
+      </div>
+      <ot-dropdown class="site-menu{% if not request.user.is_authenticated %} narrow-only{% endif %}">
+        <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">
+          {% if request.user.is_authenticated %}<span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>{% endif %}
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <menu popover id="site-menu" role="menu">
+          <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
+          <div class="menu-nav">
+            {% for item in site.navigation %}
+            <a href="{{ item.value.url }}" role="menuitem" class="unstyled"{% if item.value.url == nav_path %} aria-current="page"{% endif %}>{{ item.value.label }}</a>
+            {% endfor %}
+          </div>
+          {% if request.user.is_authenticated %}
+          <hr>
+          <a href="{% url 'wagtailadmin_home' %}" role="menuitem" class="unstyled">Dashboard</a>
+          <hr>
+          <form action="{% url 'wagtailadmin_logout' %}" method="post">
+            {% csrf_token %}
+            <button type="submit" role="menuitem" class="ghost">Log out</button>
+          </form>
+          {% endif %}
+        </menu>
+      </ot-dropdown>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+  <span class="visually-hidden" role="status" data-saved-status></span>
+
+  <footer class="site-footer">
+    <div class="container row">
+      <div class="col-4">
+        <p class="footer-brand notranslate" translate="no">{{ site.site_name }}</p>
+        <p class="text-light"><small>People’s Alliance for Trust And Transparency in CSOs.</small></p>
+        <p class="text-light"><small>This content is for educational purposes. Laws change. Check the source and consult a qualified professional for your own case.</small></p>
+      </div>
+      <nav class="col-8 row" aria-label="Footer">
+        <div class="col-4">
+          <h2>Browse</h2>
+          <ul class="unstyled">
+            {% for item in site.navigation %}<li><a href="{{ item.value.url }}">{{ item.value.label }}</a></li>{% endfor %}
+            <li><a href="{% url 'laws' %}">Laws</a></li>
+            <li><a href="{% url 'contributors' %}">Contributors</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <h2 class="notranslate" translate="no">PATTIC</h2>
+          <ul class="unstyled">
+            <li><a href="https://forum.pattic.org/">Forum</a></li>
+            <li><a href="https://library.pattic.org/">Library</a></li>
+            <li><a href="https://pattic.org/topic/newsletters/">Newsletters</a></li>
+            <li><a href="https://pattic.org/submit-a-question/">Ask a question</a></li>
+            <li><a href="https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V">WhatsApp channel</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <p><span class="text-light">Read in</span> {% languages 'footer' as few %}{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button> · {% endfor %}<button type="button" class="link" popovertarget="languages">{{ few.more }} more</button></p>
+          <hr>
+          <a href="/api-mcp/">API &amp; MCP</a>
+        </div>
+      </nav>
+    </div>
+  </footer>
+  <script>
+    // As on library.pattic.org.
+    function googleTranslateElementInit() {
+      new google.translate.TranslateElement({
+        pageLanguage: 'en',
+        includedLanguages: '{% requested_languages %}',
+        layout: google.translate.TranslateElement.InlineLayout.horizontal
+      }, 'google_translate_element');
+    }
+  </script>
+  <script src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit" async></script>
+</body>
+</html>{% endwith %}

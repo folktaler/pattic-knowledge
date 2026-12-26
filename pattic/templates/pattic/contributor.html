@@ -1,0 +1,32 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}{{ contributor.name }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% if contributor.description %}{% include 'pattic/includes/meta.html' with title=contributor.name description=contributor.description|markdown|striptags|truncatewords:40 %}{% else %}{% include 'pattic/includes/meta.html' with title=contributor.name description='Everything on PATTIC credited to '|add:contributor.name|add:'.' %}{% endif %}{% endblock %}
+{% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}{% endblock %}
+
+{% block content %}
+<header class="stage">
+  <div class="container">
+    {% url 'contributors' as contributors_url %}
+    {% include 'web/includes/breadcrumbs.html' with url=contributors_url label='Contributors' icon=None suffix=None %}
+    <div class="institution-head">
+      <div>
+        <div class="meta hstack gap-2 mb-2">
+          <span class="pill">{{ contributor.get_kind_display }}</span>
+          {% if parent %}<span>Part of <a href="{{ parent.get_absolute_url }}">{{ parent.name }}</a></span>{% endif %}
+        </div>
+        <h1>{{ contributor.name }}</h1>
+        {% if contributor.description %}<div class="lede">{{ contributor.description|markdown }}</div>{% endif %}
+        {% if members %}<p class="text-light mt-4">Members: {% for member in members %}<a href="{{ member.get_absolute_url }}">{{ member.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      </div>
+      {% if contributor.url %}<div class="hero-actions hstack gap-4"><div class="hero-links hstack gap-2"><a class="button" href="{{ contributor.url }}" rel="noopener">{% include 'pattic/includes/out-icon.html' %}<span>Homepage</span></a></div></div>{% endif %}
+    </div>
+  </div>
+</header>
+<div class="container mt-8">
+  <div class="row listing mb-8">
+    {% include 'pattic/includes/filters.html' %}
+    {% include 'pattic/includes/results.html' %}
+  </div>
+</div>
+{% endblock %}
