@@ -11,8 +11,16 @@ from pattic.choices import KIND_PATHS
 from pattic.ingest import known_contributor
 from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea
 
-LAW_AREAS = {'income-tax': 'Income Tax', 'fcra': 'FCRA', 'csr': 'CSR', 'gst': 'GST', 'epf-esi': 'EPF/ESI',
-             'labour-codes': 'Labour Codes', 'dpdp': 'DPDP'}
+# Slug: name, description. The description is printed on the law's page and tells the LLM step what belongs there.
+LAW_AREAS = {
+    'income-tax': ('Income Tax', ''), 'fcra': ('FCRA', ''), 'csr': ('CSR', ''), 'gst': ('GST', ''), 'epf-esi': ('EPF/ESI', ''),
+    'labour-codes': ('Labour Codes', 'Includes professional tax.'), 'dpdp': ('DPDP', ''),
+    'company-law-and-governance': ('Company law and governance', 'Section 8 companies, trusts and societies, board and governance, '
+                                                                 'MCA filings, Social Stock Exchange.'),
+    'posh-and-safeguarding': ('PoSH and safeguarding', ''),
+    'accounting-and-reporting': ('Accounting and reporting', 'Fund accounting, financial reporting, budgets and grant management, audit.'),
+    'donor-due-diligence-and-risk': ('Donor due diligence and risk', 'Donor due diligence, risks and controls.'),
+}
 # Slug: kind, name, other names, slug of the parent organisation.
 CONTRIBUTORS = {
     'pattic': ('organisation', 'PATTIC', [], None),
@@ -51,9 +59,12 @@ class Command(BaseCommand):
                     content_type=content_type, codename__in=[f'{a}_{model._meta.model_name}' for a in actions
                                                              if (a, model) != ('add', JobListing)]))  # The feed adds jobs.
             WorkflowContentType.objects.update_or_create(content_type=content_type, defaults={'workflow': workflow})
-        for slug, name in LAW_AREAS.items():
+        for slug, (name, description) in LAW_AREAS.items():
             area, created = LawArea.objects.get_or_create(slug=slug, defaults={'name': name})
-            if created:
+            describe = description and not area.description and not area.revisions.exclude(user=None).exists()
+            if describe:
+                area.description = description
+            if created or describe:
                 area.save_revision().publish()
         for slug, (kind, name, aliases, parent) in CONTRIBUTORS.items():
             contributor = Contributor.objects.filter(slug=slug).first() or next(
