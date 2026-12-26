@@ -4,6 +4,7 @@ import ssl
 import urllib.error
 import urllib.request
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -81,7 +82,30 @@ class ApiAdapter(Adapter):
     def get(self, path):
         return json.loads(self.download(path)[0])
 
-    def _request(self, url, headers, data=None, use_browser=False):
+    def anonymous(self, path):
+        """Read a page as a visitor. The privileged key cannot show whether the whole site asks for sign-in."""
+        return self._request(self.base_url + path, {}, anonymous=True)[0]
+
+    def require_public(self, path):
+        try:
+            return self.anonymous(path)
+        except urllib.error.HTTPError as error:
+            if error.code in (301, 302, 303, 307, 308, 401, 403):
+                raise ValueError(f'{urlsplit(self.base_url).netloc} asks visitors to sign in, so nothing on it is public '
+                                 f'(HTTP {error.code}).') from error
+            raise
+
+    @contextmanager
+    def skip_deleted(self):
+        """A record deleted during the run is left out; the rest of the source carries on."""
+        try:
+            yield
+        except urllib.error.HTTPError as error:
+            if error.code not in (404, 410):
+                raise
+            self.left_out['deleted during the run'] += 1
+
+    def _request(self, url, headers, data=None, use_browser=False, anonymous=False):
         if data is not None:
             raise ValueError('Source APIs are read-only.')
         if not url.startswith(self.base_url + '/'):
@@ -91,7 +115,8 @@ class ApiAdapter(Adapter):
             retry_headers = None
             try:
                 request = urllib.request.Request(url, headers={
-                    'User-Agent': self.user_agent, 'Accept': 'application/json', **self.credentials(), **headers})
+                    'User-Agent': self.user_agent, 'Accept': 'application/json',
+                    **({} if anonymous else self.credentials()), **headers})
                 with urlopen(request) as response:
                     body = response.read(MAX_BYTES + 1)
                     if len(body) > MAX_BYTES:

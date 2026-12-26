@@ -19,15 +19,13 @@ class Discourse(ApiAdapter):
         return {'Api-Key': self.secret('DISCOURSE_API_KEY'), 'Api-Username': 'system'}
 
     def topics(self):
-        seen, page = set(), 0
+        """The whole list, oldest first: new activity cannot move a topic between pages, and new topics come last."""
+        topics, page = {}, 0
         while True:
-            listing = self.get(f'/latest.json?page={page}&per_page=100')['topic_list']
-            # Activity during the run can move a topic to a later page.
-            new = [topic for topic in listing['topics'] if topic['id'] not in seen]
-            seen.update(topic['id'] for topic in new)
-            yield from new
-            if not new or not listing.get('more_topics_url'):
-                return
+            listing = self.get(f'/latest.json?order=created&ascending=true&page={page}&per_page=100')['topic_list']
+            topics.update((topic['id'], topic) for topic in listing['topics'])
+            if not listing['topics'] or not listing.get('more_topics_url'):
+                return list(topics.values())
             page += 1
 
     def posts(self, topic):
@@ -44,6 +42,7 @@ class Discourse(ApiAdapter):
                 and not post.get('deleted_at') and not post.get('user_deleted')]
 
     def calls(self):
+        self.require_public('/site.json')
         categories = {category['id']: category['name'] for category in self.get('/site.json')['categories']
                       if category.get('read_restricted') is False}
         for listed in self.topics():
@@ -53,27 +52,34 @@ class Discourse(ApiAdapter):
             if not listed['visible']:
                 self.left_out['unlisted'] += 1
                 continue
-            topic = self.get(f'/t/{listed["id"]}.json')
-            posts = self.posts(topic)
-            if topic['category_id'] not in categories or topic.get('deleted_at') or not posts:
-                self.left_out['no longer public'] += 1
-                continue
-            tags = [tag['slug'] if isinstance(tag, dict) else tag for tag in topic['tags']]
-            url = f'{self.base_url}/t/{topic["slug"]}/{topic["id"]}'
-            kind = Kind.ANNOUNCEMENT if UPDATES_TAG in tags else Kind.QA
-            created = datetime.fromisoformat(topic['created_at'])
-            answer = next((post for post in posts if post.get('accepted_answer')), None)
-            yield Item(
-                source=self.source, source_id=str(topic['id']), kind=kind, title=topic['title'], source_url=url,
-                updated_at=max(datetime.fromisoformat(post['updated_at']) for post in posts), published_at=created,
-                asked_at=created if kind == Kind.QA else None,
-                answered_at=datetime.fromisoformat(answer['created_at']) if answer else None,
-                answered_by=self.author(answer) if answer else '',
-                category=categories[topic['category_id']], tags=tags,
-                text='\n\n'.join(
-                    f'--- Post {post["post_number"]} by {self.author(post)}, {post["created_at"][:10]}'
-                    f'{", accepted answer" if post is answer else ""} ---\n{self.markdown(post["cooked"], url)}'
-                    for post in posts))
+            item = None
+            with self.skip_deleted():
+                item = self.item(listed['id'], categories)
+            if item:
+                yield item
+
+    def item(self, pk, categories):
+        topic = self.get(f'/t/{pk}.json')
+        posts = self.posts(topic)
+        if topic['category_id'] not in categories or topic.get('deleted_at') or not posts:
+            self.left_out['no longer public'] += 1
+            return None
+        tags = [tag['slug'] if isinstance(tag, dict) else tag for tag in topic['tags']]
+        url = f'{self.base_url}/t/{topic["slug"]}/{topic["id"]}'
+        kind = Kind.ANNOUNCEMENT if UPDATES_TAG in tags else Kind.QA
+        created = datetime.fromisoformat(topic['created_at'])
+        answer = next((post for post in posts if post.get('accepted_answer')), None)
+        return Item(
+            source=self.source, source_id=str(topic['id']), kind=kind, title=topic['title'], source_url=url,
+            updated_at=max(datetime.fromisoformat(post['updated_at']) for post in posts), published_at=created,
+            asked_at=created if kind == Kind.QA else None,
+            answered_at=datetime.fromisoformat(answer['created_at']) if answer else None,
+            answered_by=self.author(answer) if answer else '',
+            category=categories[topic['category_id']], tags=tags,
+            text='\n\n'.join(
+                f'--- Post {post["post_number"]} by {self.author(post)}, {post["created_at"][:10]}'
+                f'{", accepted answer" if post is answer else ""} ---\n{self.markdown(post["cooked"], url)}'
+                for post in posts))
 
     @staticmethod
     def author(post):
