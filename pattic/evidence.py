@@ -27,7 +27,7 @@ WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTH
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
 CAPITALISED = re.compile(r"\b(?!I(?:['’]\w+)?\b)[A-Z][\w&'’-]*")  # "I" is no name.
 AMOUNT = re.compile(rf'(?:{COUNT}|hundred|thousand|lakhs?|crores?)', re.I)  # Checked as a figure, however it is capitalised.
-SHORT = {'government': ('govt', 'govts')}
+SHORT = {'government': ('govt', 'govts'), 'labour': ('labor', 'labors')}  # And other spellings.
 RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
 RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b', re.I)
 LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)

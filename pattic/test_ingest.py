@@ -25,10 +25,10 @@ USAGE = {'input_tokens': 10, 'output_tokens': 5}
 class EvidenceTests(SimpleTestCase):
     def test_facts_that_are_not_in_the_source_are_named(self):
         checker = Checker('The Ministry extended Form 10B from 30 September to 21 October 2026. Two NGOs paid Rs. 5 lakh. '
-                          'The state Govts will notify GSTR 3B rates of 12%.')
+                          'The state Govts will notify GSTR 3B rates of 12%. The new Labor Codes apply.')
         for text, missing in [
                 ('Form 10B is due on 21 October 2026. Both NGOs paid Rs. 500,000.', []),
-                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []),
+                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []), ('It covers the Labour Codes.', []),
                 ('It is due on 22 October 2026.', ['(2026, 10, 22)']), ('It is due on 21 October 2027.', ['(2027, 10, 21)', '(2027, 10, None)']),
                 ('File Form 10BB.', ['10BB']), ('They paid Rs. 6 lakh.', ['600000']), ('Rates are 18%.', ['18']),
                 ('It was announced by Parliament.', ['Parliament'])]:
