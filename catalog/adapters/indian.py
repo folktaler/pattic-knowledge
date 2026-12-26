@@ -68,6 +68,31 @@ class IndiaAllianceAdapter(ListingAdapter):
         return html_to_text(self.tabs(body)[parse_qs(urlsplit(url).query)['tab'][0]], url)
 
 
+class MeitYAdapter(MinistryAdapter):
+    """Division pages load their call PDFs from WordPress accordion sections."""
+
+    def calls(self):
+        for call in super().calls():
+            match = re.fullmatch(r'/ministry/our-groups/details/(.+)-[^/]+', urlsplit(call.official_url).path)
+            if not match:
+                yield call
+                continue
+            endpoint = f'/cms/wp-json/wp/v2/our_division?slug={quote(match[1])}&acf_format=standard'
+            divisions = json.loads(self.download(endpoint)[0])
+            sections = [section for division in divisions for section in division['acf']['category']
+                        if section['title'].strip().casefold() == call.name.casefold()]
+            if len(sections) != 1:
+                raise SourceError('selector_missing', f'Expected one division section for {call.name}', call.official_url)
+            urls = [absolute(self.base_url, pdf['url']) for item in sections[0]['details']
+                    if (pdf := item.get('upload_document') or item.get('upload_document_both'))]
+            if not urls or not all(urls):
+                raise SourceError('document_missing', f'No division PDF for {call.name}', call.official_url)
+            call.source_url = call.official_url
+            call.official_url = urls[0]
+            call.documents = list(dict.fromkeys(urls))
+            yield call
+
+
 class DSTAdapter(MinistryAdapter):
     """e-PMS has calls the CMS feed omits; its failures are only warnings."""
     epms = Listing('https://onlinedst.gov.in/', 'table:-soup-contains("Programme or Scheme") tr',
@@ -287,7 +312,7 @@ SOURCES = {
         Listing('/en/national-agricultural-science-fund-nasf', 'article a[href]', include=r'call|invitation|proposal', exclude=r'ongoing|closed|glimpses'),
     ), empty_message='NASF programme page lists no current call links.'),
     'mnre': Source('Ministry of New and Renewable Energy (MNRE)', 'https://mnre.gov.in', context_limit=120_000, fields=('environmental-engineering', 'electrical-electronic-and-information-engineering'), adapter=MinistryAdapter),
-    'meity': Source('Ministry of Electronics and Information Technology (MeitY)', 'https://www.meity.gov.in', fields=('computer-and-information-sciences', 'electrical-electronic-and-information-engineering'), adapter=MinistryAdapter),
+    'meity': Source('Ministry of Electronics and Information Technology (MeitY)', 'https://www.meity.gov.in', fields=('computer-and-information-sciences', 'electrical-electronic-and-information-engineering'), adapter=MeitYAdapter),
     'dhr': Source('Department of Health Research (DHR)', 'https://www.dhr.gov.in', fields=(M,), adapter=MinistryAdapter, schemes=(
         'human-resource-development-for-health-research-hrd', 'grant-in-aid',
     )),
@@ -298,7 +323,7 @@ SOURCES = {
     )),
     'nmhs': Source('Ministry of Environment, Forest and Climate Change (MoEFCC) — NMHS', 'https://nmhs.org.in', fields=('earth-and-related-environmental-sciences', 'biological-sciences', 'agriculture-forestry-and-fisheries', 'environmental-engineering', S), listings=(
         Listing('/', 'a[href*="Advertisement/Project_Call/"]', include=r'call.*research|call.*project'),
-    ), content='body'),
+    ), content='body', empty_message='No current NMHS research project call.'),
     'ugc': Source('University Grants Commission (UGC)', 'https://frg.ugc.ac.in', context_limit=100_000, listings=(
         Listing('/', 'a[href*="/download/Final_User_"]'),
     ), programmes=(
@@ -564,7 +589,7 @@ SOURCES = {
     ), content='.greennature-portfolio-content', attachment_exclude=r'^(?!.*RAP_)'),  # Only RAP forms, not linked papers.
     'bsf': Source('Bengaluru Sustainability Forum (BSF)', 'https://www.bengalurusustainabilityforum.org', fields=('earth-and-related-environmental-sciences', 'biological-sciences', S), kind='private_foundation', programmes=(
         Programme('BSF Small Grants Programme', '/small-project-grants-programme/'),
-    ), content='.entry-content'),
+    ), content='main#PAGES_CONTAINER'),
     'iiasshimla': Source('Indian Institute of Advanced Study, Shimla', 'https://iias.ac.in', fields=(H, S), kind='research_institute', programmes=(
         Programme('IIAS Shimla Research Fellowship', '/award-of-fellowship/', ('/how-to-apply/', '/general-terms-and-conditions-of-fellowship/')),
     ), content='.entry-content'),

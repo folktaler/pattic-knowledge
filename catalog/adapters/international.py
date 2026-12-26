@@ -6,10 +6,35 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
+from ..health import SourceError
 from .indian import A, E, H, M, N, S, SCIENCE, Source
 from .listing import Listing, ListingAdapter, Programme, absolute
 
 WORD = r'\.docx?(?:$|[?#])'
+
+
+class RUNX1Adapter(ListingAdapter):
+    """The researchers page rotates unrelated awards through the same URL."""
+
+    def calls(self):
+        for call in super().calls():
+            soup, final = self.page(call.official_url)
+            if soup.select_one(self.content):
+                yield call
+                continue
+            main = soup.select_one('main:has(section[data-section-id])')
+            text = main.get_text(' ', strip=True) if main else ''
+            if not re.search(r'RUNX1 researchers', text, re.I) or re.search(r'ALSF|Early Career Investigator', text, re.I):
+                raise SourceError('selector_missing', 'Cannot identify the RUNX1 grant section.', final)
+
+
+class FRIASAdapter(ListingAdapter):
+    def page(self, url):
+        soup, final = super().page(url)
+        # Static exports append index.html. Keep the existing directory URLs and scheme slugs.
+        for link in soup.select('main a[href*="call-for-applications-"]'):
+            link['href'] = link['href'].removesuffix('index.html')
+        return soup, final
 
 
 class NationalMSAdapter(ListingAdapter):
@@ -148,7 +173,7 @@ SOURCES = {
     'maxweber': Source('Max Weber Foundation', 'https://www.maxweberstiftung.de', fields=(H, S), kind='research_institute', country='DE', listings=(
         # The linked application portal has full eligibility; internal notices are duplicates.
         Listing('/en/careers/scholarship-job-portal.html', '.news-list-view .article', link='a.more[href*="karriere.maxweberstiftung.de/jobposting/"]', title='h4', include=r'Scholarship.*South Asia.*MWF Delhi'),
-    ), content='main, .__bjp-cnt'),
+    ), content='main, .__bjp-cnt', empty_message='No matching MWF Delhi South Asia scholarships.'),
     'damonrunyon': Source('Damon Runyon Cancer Research Foundation', 'https://www.damonrunyon.org', context_limit=100_000, fields=(M, 'biological-sciences'), kind='private_foundation', country='US', programmes=(
         Programme('Damon Runyon Fellowship Award', '/for-scientists/application-guidelines/fellowship'),
     ), content='#content'),
@@ -587,8 +612,11 @@ SOURCES = {
         Programme('Hinrich Foundation Global Trade Research Grants', '/about/partnerships/research-proposal'),
     ), content='[builder-model="page"]'),
     'gdn': Source('Global Development Network (GDN)', 'https://www.gdn.int', fields=(S,), kind='intergovernmental', country='', listings=(
-        Listing('/get-involved/calls', 'a[href^="/call-"]', include=r'research|proposals|ideas'),
-    )),
+        Listing('/calls-and-grants', 'main div:has(> a.mobile-h6[href^="/calls-and-grants/"])',
+                link=':scope:not(:-soup-contains("Applications Closed")) > a.mobile-h6[href^="/calls-and-grants/call-"]',
+                include=r'research|proposals|ideas',
+                exclude=r'^Call for (?:Papers|Blogs)'),
+    ), empty_message='No matching GDN research calls.'),
     'amazon': Source('Amazon', 'https://www.amazon.science', fields=('computer-and-information-sciences', 'electrical-electronic-and-information-engineering'), kind='corporate', country='US', listings=(
         Listing('/research-awards/call-for-proposals', 'main > .ListA:first-child .PromoA-title a', heading='h1'),
     ), programmes=(
@@ -702,8 +730,8 @@ SOURCES = {
         Programme('MPIWG First Research Article Fellowship', '/research/projects/first-research-article-fellowship', ('/news-events/career/opportunities',)),
     ), content='article'),
     'frias': Source('Freiburg Institute for Advanced Studies (FRIAS)', 'https://uni-freiburg.de', kind='university', country='DE', listings=(
-        Listing('/frias/funding/frias-fellowship-programmes/', 'main a[href*="/frias/call-for-applications-"]:not([href*="africa"])', heading='h1'),
-    ), content='main'),
+        Listing('/frias/funding/frias-fellowship-programmes/', 'main a[href*="/call-for-applications-"]:not([href*="africa"])', heading='h1'),
+    ), adapter=FRIASAdapter, content='main'),
     'raeng': Source('Royal Academy of Engineering', 'https://raeng.org.uk', fields=(E,), kind='academy', country='GB', programmes=(
         Programme('Royal Academy of Engineering Frontiers Symposia and Seed Funding', '/programmes-and-prizes/programmes/international-programmes/frontiers/about-the-symposia/upcoming-symposia/',
                   ('/programmes-and-prizes/programmes/international-programmes/frontiers/funding/', '/programmes-and-prizes/programmes/international-programmes/frontiers/faq/')),
@@ -843,7 +871,8 @@ SOURCES = {
         Programme('Schmidt Ocean Institute Artist-at-Sea Program', '/apply/artist-residency-program/'),
     ), attachment_exclude=r'SciArt'),
     'sff': Source('Survival and Flourishing Fund (SFF)', 'https://survivalandflourishing.fund', kind='private_foundation', country='US', listings=(
-        Listing('/', 'nav a[href$="/application"]', include=r'Grant Round', name='SFF S-Process Grant Round'),
+        Listing('/apply', 'a[href$="/application"], a[href="/rolling-application"]',
+                include=r'Round', exclude=r'closed', name='SFF S-Process Grant Round'),
     ), programmes=(
         Programme('SFF Speculation Grants', '/speculation-grants', ('/faq',)),
     ), content='body'),
@@ -1155,8 +1184,11 @@ SOURCES = {
         Listing('/en/call-for-proposals/', 'main a[href*="/call-for-proposals/20"]', include=r'India|INDNOR|INTPART', heading='h1'),
     ), empty_message='No open RCN call targets India.', content='main'),
     'easia': Source('e-ASIA Joint Research Program (e-ASIA JRP)', 'https://www.the-easia.org', fields=(A, 'earth-and-related-environmental-sciences', M), kind='intergovernmental', country='', listings=(
-        Listing('/jrp/index.html', 'a[href*="pdf/cfp"]', name='e-ASIA JRP Call for Proposals'),
-    )),
+        # Each row is one call. Use the already published form URL as its identity when present.
+        Listing('/jrp/index.html', 'tr:has(a[href*="pdf/cfp"])',
+                link='a[href*="common-application-form"], :scope:not(:has(a[href*="common-application-form"])) a[href*="pdf/cfp"]',
+                name='e-ASIA JRP Call for Proposals'),
+    ), context_limit=170_000),
     'oist': Source('Okinawa Institute of Science and Technology (OIST)', 'https://www.oist.jp', fields=(N,), kind='university', country='JP', programmes=(
         Programme('OIST Visiting Program', '/visiting-program'),
     ), content='main'),
@@ -1196,7 +1228,7 @@ SOURCES = {
     ), content='[data-elementor-type="wp-page"]', attachment_exclude=r'Serviced|Faculty-Associates'),
     'apn': Source('Asia-Pacific Network for Global Change Research (APN)', 'https://www.apn-gcr.org', fields=('earth-and-related-environmental-sciences', S), kind='intergovernmental', country='', listings=(
         Listing('/opportunities/calls-for-proposals/', 'a.c-card[href*="/news/"]', title='.c-card__title-text', include=r'Call for Proposals', exclude=r'CLOSED'),
-    ), content='main.c-single'),
+    ), content='main.c-single', empty_message='No open APN calls for proposals.'),
     'rscf': Source('Russian Science Foundation (RSF)', 'https://rscf.ru', kind='national_govt', country='RU', listings=(
         # Calls have no pages of their own; each row links its announcement PDF.
         Listing('/en/contests/?status=acceptance', '.classification-table-row', 'a.contest-link', '.contest-name', include=r'India|Department of Science and Technology'),
@@ -1282,8 +1314,9 @@ SOURCES = {
         Programme('LSRF Postdoctoral Fellowship', '/apply/'),
     ), content='.entry-content'),
     'czi': Source('Chan Zuckerberg Initiative (CZI)', 'https://chanzuckerberg.com', fields=('biological-sciences', 'basic-medicine', 'computer-and-information-sciences'), kind='private_foundation', country='US', listings=(
-        # The counter keeps the selector matching while every RFA is closed.
-        Listing('/science/science-funding/', '.rfa-card:not([data-status="closed"]), .current-grant-filters', 'a.card__link', '.card__title'),
+        # CZI now redirects to Biohub. Its separate adapter owns Biohub RFAs.
+        Listing('/science/science-funding/', '.rfa-card:not([data-status="closed"]), .current-grant-filters, '
+                'main h2:-soup-contains("Open funding opportunities")', 'a.card__link', '.card__title'),
     ), content='main', attachment_exclude=r'CLOSED', empty_message='No open CZI science RFAs.'),
     'bellagio': Source('The Rockefeller Foundation — Bellagio Center', 'https://www.rockefellerfoundation.org', kind='private_foundation', country='US', programmes=(
         Programme('Bellagio Center Residency Program', '/fellowships-convenings/bellagio-center/residency-program/'),
@@ -1477,7 +1510,8 @@ SOURCES = {
     ), content='main'),
     'runx1': Source("RUNX1 Research Program & Alex's Lemonade Stand Foundation", 'https://www.runx1-fpd.org', fields=('clinical-medicine', 'basic-medicine'), kind='private_foundation', country='US', programmes=(
         Programme('RRP–ALSF RUNX1 Early Career Investigator Grant', '/runx1-researchers'),
-    ), content='section[data-section-id]:has(a[href*="RRP-ALSF"])'),
+    ), adapter=RUNX1Adapter, content='section[data-section-id]:has(a[href*="RRP-ALSF" i])',
+       empty_message='No RRP–ALSF Early Career Investigator Grant currently listed.'),
     'rainwater': Source('Rainwater Charitable Foundation', 'https://rainwatercharitablefoundation.org', fields=('basic-medicine', 'clinical-medicine', 'medical-biotechnology'), kind='private_foundation', country='US', programmes=(
         Programme('Rainwater Sprint-to-Lead Drug Discovery Grant', '/medical-research-program/s2l/'),
     ), content='main'),
@@ -1490,7 +1524,7 @@ SOURCES = {
         Programme("Cure Alzheimer's Fund Research Grants", '/the-research/grant-process/'),
     ), content='article'),
     'markfoundation': Source('The Mark Foundation for Cancer Research', 'https://themarkfoundation.org', fields=('basic-medicine', 'clinical-medicine'), kind='private_foundation', country='US', listings=(
-        Listing('/aspire/', 'main a[href*="request-for-proposals"]', heading='h1'),
+        Listing('/aspire/', 'main h1:-soup-contains("ASPIRE Award"), main a[href*="request-for-proposals"]', heading='h1'),
     ), programmes=(
         Programme('Mark Foundation Endeavor Award', '/endeavor/'),
         Programme('Mark Foundation Emerging Leader Award', '/emerging-leader-award-2/'),
