@@ -28,7 +28,7 @@ class EvidenceTests(SimpleTestCase):
                           'The state Govts will notify GSTR 3B rates of 12%. The new Labor Codes apply.')
         for text, missing in [
                 ('Form 10B is due on 21 October 2026. Both NGOs paid Rs. 500,000.', []),
-                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []), ('It covers the Labour Codes.', []),
+                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []), ('It covers the Labour Codes.', []), ('Use the GSTR-linked form of the NSDL-run site.', ['NSDL']),
                 ('It is due on 22 October 2026.', ['(2026, 10, 22)']), ('It is due on 21 October 2027.', ['(2027, 10, 21)', '(2027, 10, None)']),
                 ('File Form 10BB.', ['10BB']), ('They paid Rs. 6 lakh.', ['600000']), ('Rates are 18%.', ['18']),
                 ('It was announced by Parliament.', ['Parliament'])]:
@@ -339,7 +339,7 @@ class IngestTests(TestCase):
                 KnowledgeItem.objects.all().delete()
                 self.answers[extract.EXTRACT] = draft(contributors=found)
                 # Its own text for each case: a stored answer is reused for the same one.
-                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {len(found)}, Source: Library, Risks, By Team PATTIC, From the pattic team, says Ravi. Apply under section 16.'))
+                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {[each["name"] for each in found]}, Source: Library, Risks, By Team PATTIC, From the pattic team, says Ravi. Apply under section 16.'))
                 self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
         self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
 

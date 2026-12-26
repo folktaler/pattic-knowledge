@@ -26,7 +26,8 @@ from .sources.jobs import JOB
 UNCREDITED = {privacy.RELAY, 'system', 'discobot'}
 UNTITLED = 'Anonymous question'
 PUBLISHER = 'PATTIC'  # Credited for a library page or newsletter that names no author.
-OWN_NAMES = {'library', 'team pattic', 'pattic team', 'the pattic team', 'pattic library', 'pattic forum', 'pattic newsletter'}  # The publisher again: "Source: Library, ...".
+# The publisher again: "Source: Library, ...".
+OWN_NAMES = {'library', 'team pattic', 'pattic team', 'the pattic team', 'pattic library', 'pattic forum', 'pattic newsletter'}
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
 # What the model words or chooses. It stays as it is while the source's own text does.
 WORDING = {'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'applies_to', 'portal'}
