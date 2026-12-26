@@ -12,15 +12,16 @@ from django.utils.text import slugify
 from catalog import llm
 from catalog.evidence import canonical
 
-from . import extract, questions
+from . import extract, privacy, questions
 from .choices import NO_KIND, ContributorKind, Kind, Outcome, Status
 from .evidence import Checker
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord, value
 from .sources.base import Item
 from .sources.jobs import JOB
 
-# Forum accounts that never get a credit: curious.rabbit relays members' questions, the others are the software.
-UNCREDITED = {'curious.rabbit', 'system', 'discobot'}
+# Forum accounts that never get a credit: the one that relays anonymous questions, and the software's own.
+UNCREDITED = {privacy.RELAY, 'system', 'discobot'}
+UNTITLED = 'Anonymous question'
 HONORIFICS = {'adv', 'ca', 'cs', 'dr', 'mr', 'mrs', 'ms', 'prof', 'shri', 'smt'}
 COMPANY_FORMS = {'inc', 'limited', 'llp', 'ltd', 'private', 'pvt'}
 
@@ -80,10 +81,11 @@ class Ingest:
         self.notes, self.review = [], []  # (source ID, title, note), to print at the end.
 
     def ask(self, model, prompt, schema, content, spent):
+        data, usage = None, {}
         try:
             data, usage = extract.ask(settings, model, prompt, schema, content)
         except llm.LLMError as error:
-            data, usage = None, error.usage
+            usage = error.usage
             raise
         finally:
             self.counts['LLM calls' if data is None or usage else 'LLM answers reused'] += 1
@@ -138,14 +140,22 @@ class Ingest:
         areas = list(LawArea.objects.all())
         text = source_text(item)
         checker = Checker(text)
-        answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.EXTRACT, extract.extract_schema(areas),
-                          f'Kind: {kind or "not known"}\n\n{text}', spent)
+        anonymous = privacy.is_anonymous(item)
+        prompt, schema = ((extract.ANONYMOUS, extract.anonymous_schema(areas)) if anonymous else
+                          (extract.EXTRACT, extract.extract_schema(areas)))
+        answer = self.ask(settings.PATTIC_EXTRACT_MODEL, prompt, schema, f'Kind: {kind or "not known"}\n\n{text}', spent)
+        fallback, identity, askers = item.title, None, set()
+        if anonymous:
+            identity = privacy.Identity(item, answer['identifying'])
+            fallback = self.anonymise(answer, item, identity, checker)
+            # The member who asked may join the topic later under their own name; crediting them would name them.
+            askers = {post.username for post in item.posts.values() if identity.named_in(post.author)}
         posts = self.used_posts(item, kind, answer['posts'], checker)
         # A forum answer is credited to whoever replied, not to names within the reply. A record nobody has placed yet
         # is credited to nobody: its posts may be greetings.
         named = [] if not kind or (item.posts and kind == Kind.QA) else checker.contributors(answer['contributors'])
         values = {
-            'kind': kind, 'title': checker.prose('title', answer['title'])[:500] or item.title,
+            'kind': kind, 'title': checker.prose('title', answer['title'])[:500] or fallback,
             'summary': checker.prose('summary', answer['summary']), 'sections_cited': checker.sections(answer['sections']),
             'law_area': next((area for area in areas if area.slug == answer['law_area']), None),
             'status': Status.AWAITING_ANSWER if item.posts and kind == Kind.QA and not posts else Status.NEEDS_REVIEW,
@@ -153,14 +163,30 @@ class Ingest:
             'asked_at': item.asked_at if kind == Kind.QA else None,
             'answered_at': (item.answered_at or max((post.created_at for post in posts), default=None))
             if kind == Kind.QA else None}
+        if any(post.username in askers for post in posts):
+            checker.notes.append('a reply is not credited: its author could be the member who asked')
         checker.evidence['posts'] = answer['posts']
+        if identity:
+            checker.evidence['identifying'] = identity.types()
+            checker.notes, reason = [identity.redact(note) for note in checker.notes], identity.redact(reason)
         with transaction.atomic():
             people = [(post.author, ContributorKind.PERSON) for post in posts
-                      if kind and post.username not in UNCREDITED]
+                      if kind and post.username not in UNCREDITED | askers]
             values['credits'] = [contributor(name, kind_) for name, kind_ in [
                 *people, *((entry['name'], entry['kind']) for entry in [*credits, *named])]]
             self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes])
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
+
+    @staticmethod
+    def anonymise(answer, item, identity, checker):
+        """Empty whatever still identifies the asker. Returns the title to use if the drafted one is refused."""
+        for name in ('title', 'summary'):
+            if identity.named_in(answer[name]):
+                checker.notes.append(f'{name} refused: it could identify the member who asked')
+                answer[name] = ''
+        for name, field in (('sections', 'section'), ('contributors', 'name')):
+            answer[name] = [entry for entry in answer[name] if not identity.named_in(entry[field])]
+        return UNTITLED if identity.named_in(item.title) else item.title
 
     @staticmethod
     def used_posts(item, kind, numbers, checker):

@@ -9,7 +9,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from catalog.llm import LLMError
 from catalog.models import LLMRequest
 
-from . import extract, questions
+from . import extract, privacy, questions
 from .evidence import Checker, cites
 from .ingest import Ingest, name_key
 from .models import Contributor, JobListing, KnowledgeItem, LawArea, SourceRecord
@@ -121,7 +121,10 @@ def draft(**values):
 class IngestTests(TestCase):
     def setUp(self):
         self.area = LawArea.objects.create(name='FCRA', slug='fcra')
-        self.answers = {extract.CLASSIFY: {'kind': 'qa', 'reason': 'It asks.'}, extract.EXTRACT: draft()}
+        self.answers = {extract.CLASSIFY: {'kind': 'qa', 'reason': 'It asks.'}, extract.EXTRACT: draft(),
+                        # The sample topic comes from the relay account; its answer is the ordinary one unless set.
+                        extract.ANONYMOUS: lambda text: {'identifying': [], **(
+                            ordinary(text) if callable(ordinary := self.answers[extract.EXTRACT]) else ordinary)}}
         self.calls = []
 
         def respond(secret, model, prompt, schema, text):
@@ -178,6 +181,60 @@ class IngestTests(TestCase):
         self.run_items(self.topic(posts={1: Post('Asha', 'asha', NOW), 2: Post('Ravi', 'ravi', NOW, accepted=True)}))
         self.assertEqual([str(credit) for credit in self.latest().credits.all()], ['Ravi'])
 
+    ASKED = ('--- Post 1 by curious.rabbit, 2026-01-01 ---\nI am Meera Nair of Asha Trust, registered in 2019, asking on 01-04-2026 for 2024-2025. PAN AAATA1234F, '
+             'call 98450 12345 or meera@asha.example.\n\n--- Post 2 by Ravi, 2026-01-02 ---\nAsha Trust can apply under section 16. '
+             'The helpline is 1800112345.')
+    IDENTIFYING = [{'detail': 'Meera Nair', 'type': 'person'}, {'detail': 'Asha Trust', 'type': 'organisation'},
+                   {'detail': 'Not In The Source', 'type': 'organisation'}]
+
+    def anonymous(self, **values):
+        self.answers[extract.ANONYMOUS] = draft(identifying=self.IDENTIFYING, posts=[2], **values)
+        ingest = self.run_items(self.topic(text=self.ASKED, title='Asha Trust: how to renew?'))
+        return ingest, self.latest()
+
+    def test_an_anonymous_question_keeps_its_facts_and_loses_the_asker(self):
+        ingest, saved = self.anonymous(title='Renewal for a trust', summary='A trust registered in 2019 can apply under section 16 for 2024-2025.')
+        self.assertEqual((saved.title, saved.summary, saved.review_note),
+                         ('Renewal for a trust', 'A trust registered in 2019 can apply under section 16 for 2024-2025.', ''))
+        self.assertEqual([str(credit) for credit in saved.credits.all()], ['Ravi'])
+        self.assertEqual(SourceRecord.objects.get().evidence['identifying'], ['number_or_contact', 'organisation', 'person'])
+        prompt = self.calls[-1][1]
+        self.assertIn('is anonymous', prompt)
+        self.assertIn('a trust registered in 2019', prompt)
+
+    def test_a_draft_that_identifies_the_asker_is_refused_without_repeating_the_detail(self):
+        for summary in ('Asha Trust can apply.', "Asha Trust's renewal is due.", 'Ask Meera Nair.', 'The PAN is AAATA1234F.',
+                        'Call 9845012345.', 'Write to meera@asha.example.'):
+            with self.subTest(summary=summary):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                ingest, saved = self.anonymous(title='Asha Trust renewal', summary=summary)
+                # The source's own title names the trust too, so it cannot stand in.
+                self.assertEqual((saved.title, saved.summary, saved.slug), ('Anonymous question', '', 'anonymous-question'))
+                self.assertEqual(saved.review_note, 'title refused: it could identify the member who asked\n'
+                                                    'summary refused: it could identify the member who asked')
+
+    def test_an_asker_who_replies_under_their_own_name_is_not_credited(self):
+        self.answers[extract.ANONYMOUS] = draft(identifying=[{'detail': name, 'type': 'person'} for name in ('Mina', 'curious.rabbit')], posts=[2, 3])
+        self.run_items(self.topic(text='Apply under section 16, says Ravi. curious.rabbit asked. Thanks, Mina'))
+        saved = self.latest()
+        self.assertEqual([str(credit) for credit in saved.credits.all()], ['Ravi'])
+        self.assertEqual(saved.review_note, 'a reply is not credited: its author could be the member who asked')
+        self.assertEqual(SourceRecord.objects.get().evidence['identifying'], ['person'])
+
+    def test_a_number_in_a_reply_does_not_identify_the_asker(self):
+        self.assertEqual(self.anonymous(title='Renewal', summary='The helpline is 1800112345.')[1].summary, 'The helpline is 1800112345.')
+
+    def test_notes_and_reasons_do_not_repeat_the_details(self):
+        self.answers[extract.CLASSIFY] = {'kind': 'none', 'reason': 'Meera Nair of asha trust greets.'}
+        _, saved = self.anonymous(title='Renewal', summary='', sections=[{'section': 'Section 99', 'quote': 'x'}, {'section': 'Asha Trust', 'quote': 'x'}])
+        self.assertEqual(saved.review_note, "[removed] of [removed] greets.\nevidence rejected section='Section 99': number not found in the source")
+
+    def test_only_topics_from_the_relay_account_are_anonymous(self):
+        self.assertTrue(privacy.is_anonymous(self.topic()))
+        self.assertFalse(privacy.is_anonymous(self.topic(posts={1: Post('Asha', 'asha', NOW), 2: Post('', 'curious.rabbit', NOW)})))
+        self.assertFalse(privacy.is_anonymous(self.faq()))
+
     def test_known_contributors_are_reused(self):
         known = Contributor.objects.create(kind='person', name='CA Chhabil Gadia', slug='gadia', aliases=['Chhabil G'])
         self.answers[extract.EXTRACT] = draft(posts=[2, 3])
@@ -192,7 +249,7 @@ class IngestTests(TestCase):
                          [('', 'It is a greeting.', 0), ('', 'Site Feedback.', 0)])
         self.assertEqual([reason for *_, reason in ingest.review], ['It is a greeting.', 'Site Feedback.'])
         # A rule decided the second one, and its identical draft request was answered from the stored response.
-        self.assertEqual([prompt for _, prompt, _ in self.calls], [extract.CLASSIFY, extract.EXTRACT])
+        self.assertEqual([prompt for _, prompt, _ in self.calls], [extract.CLASSIFY, extract.ANONYMOUS])
 
     def test_unchanged_items_make_no_call_and_no_write(self):
         self.run_items(self.topic())

@@ -50,6 +50,14 @@ Write about the subject itself, not about the item: never "the reply says", "the
 
 Forum items list their posts with numbers. In posts, give the numbers of the posts whose content went into the summary. For a qa, that is only posts that answer: never a post that only asks, thanks or comments.'''
 
+ANONYMOUS = f'''{EXTRACT}
+
+The member who asked this question is anonymous. Nothing you write may identify them or their organisation.
+- In identifying, list every such detail in the item, copied exactly: the name of the asker, of their organisation or of people in it; registration numbers, PAN and other numbers issued to them; phone numbers, email and web addresses; and a place or project that points to that one organisation. Not the names of government bodies, banks, laws or forms, and not the people who reply. Empty if there are none.
+- Leave these details out of the title, the summary and every other field, also when a reply repeats them. Never say that something was left out.
+- Keep the facts the answer depends on, in general form, eg: "a trust registered in 2019" or "a non-profit in Kerala".'''
+
+
 DEADLINES = f'''You list the filings on a compliance calendar for Indian non-profits, one entry for each separate filing or payment, with every date the calendar gives for it.
 
 {RULES}
@@ -89,6 +97,13 @@ def extract_schema(areas):
         summary=text('Two or three short sentences, under 60 words in all.'),
         law_area=law_area(areas), sections=SECTIONS, contributors=CONTRIBUTORS,
         posts=rule('Numbers of the forum posts used. Empty for anything that is not a forum item.', array({'type': 'integer'})))
+
+
+def anonymous_schema(areas):
+    schema = extract_schema(areas)
+    return record(identifying=array(record(
+        detail={'type': 'string'},
+        type={'type': 'string', 'enum': ['person', 'organisation', 'number_or_contact', 'place_or_project']})), **schema['properties'])
 
 
 def deadlines_schema(areas):
