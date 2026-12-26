@@ -27,12 +27,49 @@ class EvidenceTests(SimpleTestCase):
                           'The state Govts will notify GSTR 3B rates of 12%.')
         for text, missing in [
                 ('Form 10B is due on 21 October 2026. Both NGOs paid Rs. 500,000.', []),
-                ("The Ministry's notice covers one NGO.", []), ('State Governments set GSTR-3B at 12%.', []),
+                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []),
                 ('It is due on 22 October 2026.', ['(2026, 10, 22)']), ('It is due on 21 October 2027.', ['(2027, 10, 21)', '(2027, 10, None)']),
                 ('File Form 10BB.', ['10BB']), ('They paid Rs. 6 lakh.', ['600000']), ('Rates are 18%.', ['18']),
                 ('It was announced by Parliament.', ['Parliament'])]:
             with self.subTest(text=text):
                 self.assertEqual(checker.unsupported(text), missing)
+
+    def test_numbers_in_words_are_checked_like_figures(self):
+        checker = Checker('File within 60 days and pay two lakh. A penalty of one hundred and twenty rupees a day applies. Keep 2 copies.')
+        for text, missing in [
+                ('File within thirty days.', ['30']), ('File within sixty days.', []), ('Pay three lakh.', ['300000']), ('Pay two lakh.', []),
+                ('File within one month.', ['1']), ('The penalty is 120 rupees.', []), ('Pay two hundred rupees.', ['200']),
+                ('It needs one director.', ['1']), ('Keep one of the copies, or the one that is signed.', []), ('No one is exempt.', [])]:
+            with self.subTest(text=text):
+                self.assertEqual(checker.unsupported(text), missing)
+
+    def test_ordinary_words_are_not_dates(self):
+        checker = Checker('Section 8 companies are eligible, and may apply. File 3 returns by 9 Februrary 2026.')
+        for text, missing in [
+                ('Companies under section 8 may apply.', []), ('Section 8 May Apply', []), ('File 3 separate returns.', []), ('File 3 marked returns.', []),
+                ('Apply by 8 May.', ['(None, 5, 8)']), ('Apply by 8 may.', ['(None, 5, 8)']), ('Apply by 8 may for companies.', ['(None, 5, 8)']),
+                ('Apply by 3 September.', ['(None, 9, 3)']), ('File by 9 February 2026.', []), ('File 5 separate returns.', ['5'])]:
+            with self.subTest(text=text):
+                self.assertEqual(checker.unsupported(text), missing)
+        # Nor in the source, where they would support a date that nobody stated.
+        self.assertCountEqual(Checker('Section 8 may apply to 3 separate returns.').unsupported('File by 8 May and 3 September.'),
+                              ['(None, 5, 8)', '(None, 9, 3)'])
+
+    def test_a_filing_with_a_common_name_needs_its_whole_name_on_the_line(self):
+        checker = Checker('June 2026\n\n30 June: Annual return\n\n30 June: Annual statement of accounts')
+        check = lambda filing, quote: len(checker.due_dates(filing, [{'date': '2026-06-30', 'quote': quote, 'label': ''}]))
+        self.assertEqual(check('Annual return', '30 June: Annual return'), 1)
+        for filing, quote in [('Annual return', '30 June: Annual statement of accounts'), ('Quarterly return', '30 June: Annual return'),
+                              ('', '30 June: Annual return')]:
+            with self.subTest(filing=filing):
+                self.assertEqual(check(filing, quote), 0)
+
+    def test_a_contributor_has_to_be_named_in_the_quote(self):
+        checker = Checker('Prepared by our team with Pacta. File with the Income Tax Department.')
+        entry = lambda name, quote: {'name': name, 'kind': 'organisation', 'quote': quote}
+        self.assertEqual([kept['name'] for kept in checker.contributors([
+            entry('Income Tax Department', 'Prepared by our team'), entry('Pacta', 'Prepared by our team with Pacta')])], ['Pacta'])
+        self.assertEqual(checker.notes, ["evidence rejected contributor='Income Tax Department': the quote does not name them: 'Prepared by our team'"])
 
     def test_a_bare_section_number_has_to_be_cited_as_a_section(self):
         for number, text, cited in [
@@ -103,6 +140,15 @@ class QuestionTests(SimpleTestCase):
         self.assertTrue('One' in first and 'Two' in first and 'Three' not in first)
         self.assertTrue('Three' in second and 'Four' not in second)
         self.assertNotIn('[[', first + second)
+
+    def test_questions_in_a_quotation_or_a_list_keep_their_answers(self):
+        html = ('<h3 id="a">Q1. A?</h3><p>One</p><blockquote><h3 id="b">Q2. B?</h3><p>Two</p></blockquote>'
+                '<ul><li><h3 id="c">Q3. C?</h3><p>Three</p></li></ul><ol><li><h3 id="d">Q4. D?</h3><p>Four</p></li></ol>'
+                '<table><tr><td><h3 id="e">Q5. E?</h3><p>Five</p></td></tr></table>')
+        _, headings = questions.cut(html, 'https://x.example/p', SOURCES['jobs'](None).markdown)
+        sections = [questions.section(headings, number, {1, 2, 3, 4, 5}) for number in headings]
+        for text, answer in zip(sections, ['One', 'Two', 'Three', 'Four', 'Five'], strict=True):
+            self.assertEqual([word for word in ('One', 'Two', 'Three', 'Four', 'Five', '[[') if word in text], [answer])
 
     def test_links_and_titles(self):
         # The page's id holds a literal %3A; a browser decodes the fragment once before looking for it.

@@ -6,7 +6,8 @@ from urllib.parse import quote
 from bs4 import BeautifulSoup
 
 HEADINGS = ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')
-MARK = re.compile(r'^\[\[heading (\d+)\]\]$', re.M)
+# In a quotation, a list or a table the line starts with that element's own sign.
+MARK = re.compile(r'(?:^[ \t>|*+-]*(?:\d+\.[ \t]+)?)?\[\[heading (\d+)\]\]', re.M)
 QUESTION = re.compile(r'^Q(?:uestion)?\.?\s*\d', re.I)
 NUMBER = re.compile(r'^(?:Q(?:uestion)?\.?\s*\d+(?:\.\d+)*\s*[.):]?|\d+(?:\.\d+)*[.):])\s+(?=\S)', re.I)
 

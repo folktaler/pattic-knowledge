@@ -6,9 +6,20 @@ from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
-from catalog.evidence import MONTHS, TENS, WORDS, canonical, dates, locate
+from catalog import evidence
+from catalog.evidence import MONTHS, TENS, WORDS, canonical, locate
 
-NUMBER_WORDS = re.compile(r'\b(?:' + '|'.join([*WORDS, *TENS]) + r')\b', re.I)
+# "One" that counts nothing: "one of them", "the one that applies". Not "one month" or "one director".
+ONE = re.compile(r'\bone\s+(?:of|or|another)\b|\bno[\s-]one\b|'
+                 r'\b(?:the|this|that|which|each|every|any)\s+one(?=\s*(?:[.,;:!?)]|$)|\s+(?:is|was|that|which|who|for|to|and)\b)', re.I)
+COUNT = '|'.join([*TENS, *WORDS])
+HUNDRED = re.compile(rf'\b(?:(\d+|{COUNT}|an?)[\s-]+)?hundred(?:\s+(?:and\s+)?((?:{COUNT})(?:[\s-](?:{COUNT}))?|\d{{1,2}}(?![\d.,]))'
+                     r'(?!\s+hundred))?\b', re.I)
+# catalog.evidence takes any word that begins like a month for one, eg "3 separate returns" or "section 8 may apply".
+# These endings still let a misspelt month through.
+MONTH = (r'(?:jan(?:[a-z]*ry)?|feb(?:[a-z]*ry)?|mar(?:ch)?|apr(?:[a-z]*il)?|may|june?|july?|aug(?:[a-z]*st)?|sept?|sep[a-z]*ber|'
+         r'(?:oct|nov|dec)(?:[a-z]*ber)?)')
+NOT_A_MONTH = re.compile(rf'(?<![a-z])(?!{MONTH}(?![a-z]))(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]+', re.I)
 WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTHS}(?:[\s,.-]*\d{{4}})?|\b{MONTHS}\s*\d{{1,2}}\b(?:,?\s*\d{{4}})?|'
                           rf'\b{MONTHS},?\s+\d{{4}}\b|\b\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b', re.I)
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
@@ -20,6 +31,22 @@ LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulatio
 # K of section 271K for a thousand.
 NUMBERED = re.compile(r'\d+(?:[A-Z]{1,3})?\b(?:\s?\(\w{1,5}\))*', re.I)
 AND = r'(?:\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b))+\s*'
+
+# "May" is a verb before another word, in lower case or after the number of a section or form, unless that word can
+# follow a date: "by 8 may for", "8 may or 9 may".
+VERB = (r'(?=\s+(?!(?:to|and|or(?!\s+may)|for|is|was|in|by|of|if|with|on|at|as|from|until|till|before|after|when|each|every|it|the|this)\b)'
+        r'[A-Za-z])')
+MAY = re.compile(rf'(?<![A-Za-z])may{VERB}|(?i:\b(?:{LAW_WORDS}|forms?|types?|category|table)\s+\d+(?:\s?\(\w+\))*\s+)May{VERB}')
+
+
+def months_only(text):
+    """The text with the words that only look like a month blanked out, at the same length."""
+    text = NOT_A_MONTH.sub(lambda found: '_' * len(found[0]), text)
+    return MAY.sub(lambda found: found[0][:-3] + '___', text)
+
+
+def dates(text):
+    return evidence.dates(months_only(text))
 
 
 def compact(number):
@@ -65,9 +92,10 @@ class Checker:
     def unsupported(self, text):
         """The dates, codes, figures and names in a text that the source does not have."""
         missing = [str(tuple(found)) for found in dates(text) if not self.states_date(*found)]
-        text = WRITTEN_DATE.sub(' ', text)
+        for found in reversed([*WRITTEN_DATE.finditer(months_only(text))]):
+            text = f'{text[:found.start()]} {text[found.end():]}'
         missing += [code for code in CODE.findall(text) if not self.states(code)]
-        missing += [str(number) for number in figures(NUMBER_WORDS.sub(' ', text)) - self.figures]
+        missing += [str(number) for number in figures(ONE.sub(' ', text)) - self.figures]
         for sentence in re.split(r'(?:^|(?<=[.!?:]))\s+|\n+', text):
             # The first word of a sentence has a capital anyway.
             missing += [word for word in CAPITALISED.findall(sentence.partition(' ')[2])
@@ -82,7 +110,7 @@ class Checker:
             return ''
         return text
 
-    def sections(self, found):
+    def sections(self, found, filing=''):
         kept, records = [], []
         for entry in found:
             section, quote = entry['section'].strip(), entry['quote'].strip()
@@ -106,7 +134,10 @@ class Checker:
                 self.reject('section', section, reason)
             elif section not in kept:
                 kept.append(section)
-        self.evidence['sections'] = records
+        if filing:
+            self.evidence.setdefault('sections', {})[filing] = records
+        else:
+            self.evidence['sections'] = records
         return kept
 
     def contributors(self, found):
@@ -116,6 +147,8 @@ class Checker:
             reason = '' if self.states(entry['name']) else 'name not found in the source'
             if not reason and not match:
                 reason = 'quote not found in the source'
+            elif not reason and f' {canonical(entry["name"])} ' not in f' {canonical(entry["quote"])} ':
+                reason = f'the quote does not name them: {entry["quote"]!r}'
             records.append({**entry, 'status': 'rejected' if reason else 'supported', 'reason': reason})
             if reason:
                 self.reject('contributor', entry['name'], reason)
@@ -143,6 +176,7 @@ class Checker:
     def due_dates(self, filing, found):
         """[(date, label)]. The line must hold the day and name the filing; its year can come from a heading."""
         words = canonical(filing).split()
+        # A name made only of common words, eg "Annual return", has to be on the line as a whole.
         named = set(words) - COMMON
         # What tells GSTR-1 from GSTR-3B, or category X from Y, has to be on the line itself.
         exact = {word for word in words if word.isdigit() or len(word) == 1} - {'a', 's'}
@@ -161,7 +195,8 @@ class Checker:
                 if (due.year, due.day) not in stated and not (
                         (None, due.day) in stated and any(m == due.month and y == due.year for y, m, _ in self.dates)):
                     reason = 'date not stated in the quote and its heading'
-                elif not (named & (line := set(canonical(entry['quote']).split())) and exact <= line):
+                elif not (exact <= (line := set(canonical(entry['quote']).split())) and (
+                        named & line if named else words and f' {" ".join(words)} ' in f' {canonical(entry["quote"])} ')):
                     reason = 'the quote does not name the filing'
             records.append({**entry, 'status': 'rejected' if reason else 'supported', 'reason': reason})
             if reason:
@@ -177,5 +212,13 @@ COMMON = set('a an and annual by category filing for form in is monthly of on or
 LAW_NAMES = {'section', 'sections', 'rule', 'rules', 'schedule', 'article', 'regulation', 'clause'}
 
 
+def hundreds(found):
+    """"Two hundred and fifty" as 250: catalog.evidence reads the words up to ninety-nine only."""
+    first, rest = found[1], found[2]
+    return str((1 if first is None or first.casefold() in ('a', 'an') else int(canonical(first))) * 100 +
+               (sum(map(int, canonical(rest).split())) if rest else 0))
+
+
 def figures(text):
+    text = HUNDRED.sub(hundreds, text)
     return {Decimal(number) for number in re.findall(r'\b\d+(?:\.\d+)?\b', canonical(text))}
