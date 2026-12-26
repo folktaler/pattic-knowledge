@@ -4,20 +4,32 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from wagtail.models import Workflow, WorkflowContentType
 
-from pattic.models import KnowledgeItem, LawArea
+from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea
 
 LAW_AREAS = {'income-tax': 'Income Tax', 'fcra': 'FCRA', 'csr': 'CSR', 'gst': 'GST', 'epf-esi': 'EPF/ESI',
              'labour-codes': 'Labour Codes', 'dpdp': 'DPDP'}
+# Slug: kind, name, other names, slug of the parent organisation.
+CONTRIBUTORS = {
+    'pattic': ('organisation', 'PATTIC', [], None),
+    'pacta': ('organisation', 'Pacta', [], None),
+    'saathi': ('organisation', 'Saathi', ['Saathi Development Services'], None),
+    'ilss': ('organisation', 'ILSS', ['India Leaders for Social Sector'], None),
+    'centre-for-advancement-of-philanthropy': ('organisation', 'Centre for Advancement of Philanthropy', ['CAP'], None),
+    'dasra': ('organisation', 'Dasra', [], None),
+    'sharad': ('person', 'Sharad', ['Sharad Bhargava'], None),
+    'ca-chhabil-gadia': ('person', 'CA Chhabil Gadia', ['Chhabil Gadia', 'CA_Chhabil_Gadia'], None),
+    'noshir': ('person', 'Noshir', [], 'centre-for-advancement-of-philanthropy'),
+}
 
 
 class Command(BaseCommand):
-    help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas (idempotent). ' \
+    help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas and contributors (idempotent). ' \
            'Run after setup_catalog.'
 
     @transaction.atomic
     def handle(self, **options):
         workflow = Workflow.objects.get(name='Editorial review')
-        for model in (KnowledgeItem, LawArea):
+        for model in (KnowledgeItem, LawArea, Contributor, JobListing):
             content_type = ContentType.objects.get_for_model(model)
             for group, actions in [('Editors', ['add', 'change', 'view']),
                                    ('Moderators', ['add', 'change', 'view', 'publish', 'lock', 'unlock', 'delete'])]:
@@ -28,3 +40,8 @@ class Command(BaseCommand):
             area, created = LawArea.objects.get_or_create(slug=slug, defaults={'name': name})
             if created:
                 area.save_revision().publish()
+        for slug, (kind, name, aliases, parent) in CONTRIBUTORS.items():
+            contributor, created = Contributor.objects.get_or_create(slug=slug, defaults={
+                'kind': kind, 'name': name, 'aliases': aliases, 'parent': Contributor.objects.filter(slug=parent).first()})
+            if created:
+                contributor.save_revision().publish()

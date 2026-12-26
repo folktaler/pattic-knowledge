@@ -9,10 +9,34 @@ class Kind(models.TextChoices):
     CONCEPT = 'concept', 'Concept'
 
 
+NO_KIND = 'none'  # Offered to the LLM step, and to the admin filter, for records that wait on the review list.
+
+
 class Source(models.TextChoices):
     FORUM = 'forum', 'Forum'
     LIBRARY = 'library', 'Library'
     NEWSLETTER = 'newsletter', 'Newsletter'
+
+
+class ContributorKind(models.TextChoices):
+    ORGANISATION = 'organisation', 'Organisation'
+    PERSON = 'person', 'Person'
+
+
+class JobArea(models.TextChoices):
+    FINANCE = 'finance', 'Finance'
+    ACCOUNTS = 'accounts', 'Accounts'
+    AUDIT = 'audit', 'Audit'
+    COMPLIANCE = 'compliance', 'Compliance'
+    GRANTS = 'grants_management', 'Grants management'
+
+
+class Outcome(models.TextChoices):
+    """What became of a source record the last time it was read."""
+    DRAFTED = 'drafted', 'Drafted'
+    REVIEW = 'review', 'On the review list'
+    SPLIT = 'split', 'Split into several records'
+    NOT_RELEVANT = 'not_relevant', 'Not a finance job'
 
 
 class Status(models.TextChoices):

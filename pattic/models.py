@@ -3,6 +3,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from django.utils.text import slugify
 from modelcluster.fields import ParentalKey
 from modelcluster.models import ClusterableModel
@@ -17,18 +18,21 @@ from catalog.models import EditorialRecord, validate_slug
 from . import choices as c
 
 # Fields that automated filling may set, and that an editor's change therefore protects.
-FIELDS_MANAGED = ('title', 'summary', 'body', 'law_area', 'sections_cited', 'status', 'answered_by', 'applies_to',
+FIELDS_MANAGED = ('kind', 'title', 'summary', 'body', 'law_area', 'sections_cited', 'status', 'credits', 'applies_to',
                   'portal', 'due_dates', 'source_url', 'published_at', 'asked_at', 'answered_at')
 
 
 def managed_field_choices():
-    return [(name, 'Due dates' if name == 'due_dates' else
+    related = {'due_dates': 'Due dates', 'credits': 'Credits'}
+    return [(name, related.get(name) or
              str(KnowledgeItem._meta.get_field(name).verbose_name).capitalize()) for name in FIELDS_MANAGED]
 
 
 def value(item, name):
     if name == 'due_dates':
         return sorted((due.due_on, due.label) for due in item.due_dates.all())
+    if name == 'credits':
+        return [credit.contributor_id for credit in item.credits.all()]
     if name == 'law_area':
         return item.law_area_id
     return comparable(getattr(item, name))
@@ -54,6 +58,39 @@ class LawArea(EditorialRecord, index.Indexed):
         return self.name
 
 
+class Contributor(EditorialRecord, index.Indexed):
+    """Who a record is credited to, as catalog.models.Organization is for funders."""
+    kind = models.CharField(max_length=16, choices=c.ContributorKind.choices)
+    name = models.CharField(max_length=255)
+    aliases = LinesArrayField(models.CharField(max_length=255), blank=True, default=list,
+                              help_text='Other names and forum usernames, one per line. Used to match names found in sources.')
+    slug = models.SlugField(max_length=100, unique=True, validators=[validate_slug])
+    parent = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='members',
+                               limit_choices_to={'kind': c.ContributorKind.ORGANISATION},
+                               verbose_name='parent organisation', help_text='Organisation this contributor belongs to.')
+    url = models.URLField('URL', max_length=500, blank=True)
+    description = models.TextField(blank=True, help_text='Markdown.')
+    needs_review = models.BooleanField(default=False, help_text='Set when automated filling adds a contributor. '
+                                                                'Untick once the name has been checked.')
+
+    panels = [FieldPanel('kind', required_on_save=True), FieldPanel('name', required_on_save=True), FieldPanel('aliases'),
+              FieldPanel('slug', required_on_save=True), FieldPanel('parent'), FieldPanel('url'), FieldPanel('description'),
+              FieldPanel('needs_review')]
+    search_fields = [index.SearchField('name'), index.SearchField('aliases'), index.AutocompleteField('name'),
+                     *[index.FilterField(name) for name in ('name', 'kind', 'needs_review', 'live')]]
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+        if self.parent_id and self.parent_id == self.pk:
+            raise ValidationError({'parent': 'A contributor cannot be its own parent.'})
+
+
 class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     """One question, announcement, deadline, course or concept. Fields a kind does not use stay empty."""
     kind = models.CharField(max_length=16, choices=c.Kind.choices)
@@ -68,7 +105,6 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     status = models.CharField(max_length=16, choices=c.Status.choices, default=c.Status.NEEDS_REVIEW)
     last_verified_at = models.DateTimeField(null=True, blank=True)
 
-    answered_by = models.CharField(max_length=255, blank=True, help_text='Name of the person who answered.')
     asked_at = models.DateTimeField(null=True, blank=True)
     answered_at = models.DateTimeField(null=True, blank=True)
 
@@ -77,7 +113,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
 
     source = models.CharField(max_length=16, choices=c.Source.choices, blank=True)
     # Not unique: one source page can hold several questions or deadlines. The slug is the record's identity.
-    source_id = models.CharField('source ID', max_length=100, blank=True, help_text='ID of the topic, page or post in the source.')
+    source_id = models.CharField('source ID', max_length=255, blank=True, help_text='ID of the topic, page or post in the source.')
     source_url = models.URLField('source URL', max_length=1000, blank=True)
     source_updated_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(null=True, blank=True, help_text='When the source published it.')
@@ -86,16 +122,20 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         models.CharField(max_length=64, choices=managed_field_choices), blank=True, default=list,
         help_text='Automated filling does not change these fields. Editing a field adds it here.')
     source_review_required = models.BooleanField(default=False, editable=False)
+    review_note = models.TextField(blank=True, help_text='Written by automated filling: why the record could not be placed, '
+                                                         'and extracted facts that were not found in the source.')
 
     edit_handler = TabbedInterface([
         ObjectList([
             FieldRowPanel([FieldPanel('kind'), FieldPanel('status')]),
+            FieldPanel('review_note', read_only=True),
             # The slug comes from the title, so drafts need one too.
             FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('body'),
-            FieldPanel('law_area'), FieldPanel('sections_cited'), FieldPanel('last_verified_at'),
+            FieldPanel('law_area'), FieldPanel('sections_cited'),
+            InlinePanel('credits', heading='Credits', label='Contributor'), FieldPanel('last_verified_at'),
         ], heading='Details'),
         ObjectList([
-            FieldPanel('answered_by'), FieldRowPanel([FieldPanel('asked_at'), FieldPanel('answered_at')]),
+            FieldRowPanel([FieldPanel('asked_at'), FieldPanel('answered_at')]),
         ], heading='Question and answer'),
         ObjectList([
             InlinePanel('due_dates', heading='Due dates', label='Due date'),
@@ -137,13 +177,20 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         # Only live records protect a law area; a revision can name one that has since been deleted.
         if content.get('law_area') and not LawArea.objects.filter(pk=content['law_area']).exists():
             content = {**content, 'law_area': None}
+        if content.get('credits'):
+            known = set(Contributor.objects.filter(pk__in=[row['contributor'] for row in content['credits']])
+                        .values_list('pk', flat=True))
+            content = {**content, 'credits': [row for row in content['credits'] if row['contributor'] in known]}
         return super().with_content_json(content)
 
     def save_revision(self, *args, automated=False, **kwargs):
         """Editors' changes become protected fields, as in catalog.models.Scheme.save_revision."""
         if not automated:
-            current = type(self).objects.filter(pk=self.pk).select_related('live_revision').first() if self.pk else None
-            previous = current.live_revision.as_object() if current and current.live_revision_id else None
+            # Compared with what automated filling last wrote or, if later, what was published. An editor's own
+            # unpublished draft is not a baseline: autosave would then drop the protection it had just added.
+            baseline = self.revisions.filter(models.Q(user=None) | models.Q(pk=self.live_revision_id)).order_by(
+                '-created_at', '-pk').first() if self.pk else None
+            previous = baseline.as_object() if baseline else None
             old_protected = set(previous.protected_fields) if previous else set()
             # Restoring old content must not silently drop existing protection.
             if kwargs.get('previous_revision'):
@@ -154,7 +201,12 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             self.protected_fields = sorted(set(self.protected_fields) | (edited - resumed))
         if not self.protected_fields:
             self.source_review_required = False
-        return super().save_revision(*args, **kwargs)
+        revision = super().save_revision(*args, **kwargs)
+        if not self.first_published_at:
+            # Lists read the table, which publishing would update. Until then they follow the latest draft, so a
+            # record leaves the review list once an editor has given it a kind.
+            self.save(update_fields=['kind', 'title', 'status', 'law_area'])
+        return revision
 
 
 class DueDate(Orderable):
@@ -166,3 +218,80 @@ class DueDate(Orderable):
 
     def __str__(self):
         return f'{self.due_on} {self.label}'.strip()
+
+
+class Credit(Orderable):
+    item = ParentalKey(KnowledgeItem, on_delete=models.CASCADE, related_name='credits')
+    contributor = models.ForeignKey(Contributor, on_delete=models.PROTECT, related_name='credits')
+
+    panels = [FieldPanel('contributor')]
+
+    class Meta(Orderable.Meta):
+        constraints = [models.UniqueConstraint(fields=['item', 'contributor'], name='one_credit_per_contributor')]
+
+    def __str__(self):
+        return str(self.contributor)
+
+
+class JobListing(EditorialRecord, index.Indexed):
+    """A finance job on Aikyam Jobs, shown as a card that links there. The feed owns every field except the area."""
+    source_id = models.CharField('source ID', max_length=100, unique=True)
+    title = models.CharField(max_length=500)
+    area = models.CharField(max_length=32, choices=c.JobArea.choices)
+    excerpt = models.TextField(blank=True)
+    location = models.CharField(max_length=500, blank=True)
+    job_type = models.CharField(max_length=100, blank=True)
+    salary = models.CharField(max_length=255, blank=True)
+    skills = LinesArrayField(models.CharField(max_length=255), blank=True, default=list)
+    source_url = models.URLField('source URL', max_length=1000)
+    closes_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    source_updated_at = models.DateTimeField(null=True, blank=True)
+    left_feed_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    FEED_FIELDS = ('title', 'excerpt', 'location', 'job_type', 'salary', 'skills', 'source_url', 'closes_at',
+                   'published_at', 'source_updated_at')
+    panels = [FieldPanel('area'), MultiFieldPanel([FieldPanel(name, read_only=True) for name in FEED_FIELDS],
+                                                  heading='From Aikyam Jobs')]
+    search_fields = [index.SearchField('title'), index.AutocompleteField('title'), index.SearchField('excerpt'),
+                     *[index.FilterField(name) for name in ('title', 'area', 'closes_at', 'live')]]
+
+    class Meta:
+        ordering = ['-published_at']
+
+    def __str__(self):
+        return self.title
+
+    def with_content_json(self, content):
+        # Whether the job is still listed is a fact about the feed, not about a revision.
+        item = super().with_content_json(content)
+        item.left_feed_at = self.left_feed_at
+        return item
+
+    @classmethod
+    def open_now(cls):
+        """Published jobs that are still in the feed and have not closed."""
+        return cls.objects.filter(models.Q(closes_at=None) | models.Q(closes_at__gt=timezone.now()),
+                                  live=True, left_feed_at=None)
+
+
+class SourceRecord(models.Model):
+    """What automated filling last read from one source record, and what it made of it."""
+    source = models.CharField(max_length=16)
+    source_id = models.CharField(max_length=255)
+    title = models.CharField(max_length=1000)
+    source_url = models.URLField(max_length=1000)
+    source_updated_at = models.DateTimeField()
+    fingerprint = models.CharField(max_length=64)
+    outcome = models.CharField(max_length=16, choices=c.Outcome.choices)
+    reason = models.TextField(blank=True)
+    evidence = models.JSONField(default=dict)
+    notes = models.JSONField(default=list)
+    usage = models.JSONField(default=dict)
+    processed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['source', 'source_id'], name='one_record_per_source_id')]
+
+    def __str__(self):
+        return f'{self.source} {self.source_id}'

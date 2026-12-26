@@ -1,8 +1,21 @@
+import django_filters
+from wagtail.admin.filters import WagtailFilterSet
 from wagtail.admin.ui.tables import Column, UpdatedAtColumn
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
-from .models import KnowledgeItem, LawArea
+from .choices import NO_KIND, Kind
+from .models import Contributor, JobListing, KnowledgeItem, LawArea
+
+
+class KnowledgeItemFilterSet(WagtailFilterSet):
+    kind = django_filters.ChoiceFilter(
+        choices=[(NO_KIND, 'No kind yet (review list)'), *Kind.choices],
+        method=lambda queryset, name, value: queryset.filter(kind='' if value == NO_KIND else value))
+
+    class Meta:
+        model = KnowledgeItem
+        fields = ['kind', 'status', 'law_area', 'source', 'source_review_required', 'live', 'has_unpublished_changes']
 
 
 class KnowledgeItemViewSet(SnippetViewSet):
@@ -11,7 +24,7 @@ class KnowledgeItemViewSet(SnippetViewSet):
     # Law area is not sortable: search results cannot be ordered by a related record.
     list_display = ['title', 'kind', 'status', Column('law_area', label='Law area'), 'source', 'source_review_required',
                     UpdatedAtColumn()]
-    list_filter = ['kind', 'status', 'law_area', 'source', 'source_review_required', 'live', 'has_unpublished_changes']
+    filterset_class = KnowledgeItemFilterSet
     list_select_related = ['law_area']
 
 
@@ -21,11 +34,26 @@ class LawAreaViewSet(SnippetViewSet):
     list_display = ['name', 'slug']
 
 
+class ContributorViewSet(SnippetViewSet):
+    model = Contributor
+    icon = 'group'
+    list_display = ['name', 'kind', Column('parent', label='Parent organisation'), 'needs_review', UpdatedAtColumn()]
+    list_filter = ['kind', 'needs_review', 'live']
+    list_select_related = ['parent']
+
+
+class JobListingViewSet(SnippetViewSet):
+    model = JobListing
+    icon = 'clipboard-list'
+    list_display = ['title', 'area', 'closes_at', UpdatedAtColumn()]
+    list_filter = ['area', 'live']
+
+
 class KnowledgeViewSetGroup(SnippetViewSetGroup):
     menu_label = 'Knowledge'
     menu_icon = 'doc-full'
     menu_order = 90
-    items = (KnowledgeItemViewSet, LawAreaViewSet)
+    items = (KnowledgeItemViewSet, ContributorViewSet, JobListingViewSet, LawAreaViewSet)
 
 
 register_snippet(KnowledgeViewSetGroup)
