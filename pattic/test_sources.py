@@ -280,10 +280,14 @@ class GhostTests(SourceTestCase):
                                                 self.entry('dates', 'newsletters', 'compliance-calendar')], 2),
             self.path('posts', 2): paged('posts', [self.entry('other'), self.entry('emailed', 'newsletters', status='sent'),
                                                    self.entry('members', 'newsletters', visibility='members'),
-                                                   self.entry('faq', 'hash-faq'), self.entry('answers', 'forum-library')])})
+                                                   self.entry('faq', 'hash-faq'), self.entry('answers', 'forum-library'),
+                                                   self.entry('october', 'newsletters', title='October Compliance Calendar'),
+                                                   self.entry('year', 'hash-faq', title='Compliance Calendar')])})
+        calendar = ('announcement', ())
         choice = ('', ('announcement', 'course'))
         self.assertEqual({slug: (item.kind, item.options) for slug, item in items.items()}, {
-            'newsletter-post-news': choice, 'newsletter-post-dates': ('deadline', ()), 'newsletter-post-other': choice})
+            'newsletter-post-news': choice, 'newsletter-post-dates': calendar, 'newsletter-post-other': choice,
+            'newsletter-post-october': calendar, 'newsletter-post-year': calendar})
         self.assertEqual(items['newsletter-post-news'].text, 'news text')
         self.assertEqual(adapter.left_out, {'not public': 2, 'about PATTIC itself': 2})
 

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 from datetime import datetime
 
@@ -9,7 +10,9 @@ from pattic.choices import Kind
 
 from .base import ApiAdapter, Item
 
-CALENDAR = 'compliance-calendar'
+# By tag or by title: a few calendar posts lack the tag. Their dates are in the library's calendar, which is kept up to
+# date, so each post is one announcement and no deadlines.
+CALENDAR, CALENDAR_TITLE = 'compliance-calendar', re.compile(r'\bcompliance calendar\b', re.I)
 ABOUT_PATTIC = {'hash-faq', 'forum-library'}  # Tags "#faq" and "500+ Answers": posts that explain PATTIC itself.
 # Named fields keep authors' account details out of the responses.
 FIELDS = 'id,title,slug,html,url,status,visibility,created_at,updated_at,published_at'
@@ -47,11 +50,12 @@ class Ghost(ApiAdapter):
             tags = [tag['slug'] for tag in post.get('tags', [])]
             if post['status'] != 'published' or post['visibility'] != 'public':
                 self.left_out['not public'] += 1
-            elif ABOUT_PATTIC & set(tags):
+                continue
+            calendar = CALENDAR in tags or CALENDAR_TITLE.search(post['title'])
+            if ABOUT_PATTIC & set(tags) and not calendar:
                 self.left_out['about PATTIC itself'] += 1
             elif self.wanted(source_id):
-                calendar = CALENDAR in tags
-                yield Item(source=self.source, source_id=source_id, kind=Kind.DEADLINE if calendar else '',
+                yield Item(source=self.source, source_id=source_id, kind=Kind.ANNOUNCEMENT if calendar else '',
                            options=() if calendar else (Kind.ANNOUNCEMENT, Kind.COURSE), title=post['title'],
                            source_url=post['url'], updated_at=datetime.fromisoformat(post['updated_at']),
                            published_at=datetime.fromisoformat(post['published_at']), tags=tags,
