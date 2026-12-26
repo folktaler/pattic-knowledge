@@ -27,7 +27,9 @@ WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTH
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
 CAPITALISED = re.compile(r"\b(?!I(?:['’]\w+)?\b)[A-Z](?:[\w&'’]|-(?![a-z]))*")  # "I" is no name; "SEBI-run" names SEBI.
 AMOUNT = re.compile(rf'(?:{COUNT}|hundred|thousand|lakhs?|crores?)', re.I)  # Checked as a figure, however it is capitalised.
-SHORT = {'government': ('govt', 'govts'), 'labour': ('labor', 'labors')}  # And other spellings.
+SPELLINGS = {'govt': 'government', 'labor': 'labour'}
+TABLE = re.compile(r'(?:^[ \t]*\|.*(?:\n|\Z))+', re.M)
+LAW_COLUMN = re.compile(r'\b(?:sections?|rules?|act)\b', re.I)
 RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
 RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b', re.I)
 LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)
@@ -59,11 +61,29 @@ def compact(number):
     return re.sub(r'\s', '', number).casefold()
 
 
+def law_cells(text):
+    """The cells of table columns whose heading names sections, rules or an Act."""
+    for table in TABLE.findall(text):
+        heads, *rows = ([cell.strip() for cell in row.strip().strip('|').split('|')] for row in table.splitlines())
+        for row in rows:
+            yield from (cell for head, cell in zip(heads, row) if LAW_COLUMN.search(head))
+
+
+def plain(word):
+    """One form for the singular and plural of a word, and for its British and American spellings."""
+    word = re.sub(r'is(?=(?:e|es|ed|ing|ations?|ational)$)', 'iz', word)
+    word = re.sub(r'ies$', 'y', word).removesuffix('s')
+    return SPELLINGS.get(word, word)
+
+
 def cites(number, text):
     """Whether the text cites this section, or a part of it. A bare "12" could be anything, so it has to follow
     "section", or a list after it as in "sections 11, 12 and 13", and not be the 12 of section 4(12)."""
     if number.isdigit():
-        return bool(re.search(rf'\b{LAW_WORDS}\W{{0,2}}(?:{NUMBERED.pattern}{AND})*{number}\b', text, re.I))
+        return (bool(re.search(rf'\b{LAW_WORDS}\W{{0,2}}(?:{NUMBERED.pattern}{AND})*{number}\b', text, re.I)) or
+                # A list of sections: "- 355 – Interpretation". A table with a column for them: "347-350".
+                bool(re.search(rf'^[ \t]*[-*+][ \t]+{number}(?:\(\w+\))*[ \t]+[-–—][ \t]+[A-Z]', text, re.M)) or
+                any(re.search(rf'(?:^|[,;–-]|\band\b)\s*{number}\b', cell) for cell in law_cells(text)))
     return any(found == number or found.startswith(number + '(') for found in map(compact, NUMBERED.findall(text)))
 
 
@@ -73,6 +93,7 @@ class Checker:
         self.documents = [SimpleNamespace(pk=None, url='', text=source)]
         self.canonical = f' {canonical(source)} '
         self.words = set(self.canonical.split())
+        self.plain = set(map(plain, self.words))
         self.dates = dates(source)
         self.figures = figures(source)
         self.evidence, self.notes = {}, []
@@ -92,8 +113,8 @@ class Checker:
                    for y, m, d in self.dates)
 
     def states_word(self, word):
-        """Whether a name's words are in the source, in the singular or the plural."""
-        return all({part, part.removesuffix('s'), part + 's', *SHORT.get(part.removesuffix('s'), ())} & self.words for part in canonical(re.sub(r"['’]s?$", '', word)).split())
+        """Whether a name's words are in the source, in the singular or the plural, in either spelling."""
+        return {plain(part) for part in canonical(re.sub(r"['’]s?$", '', word)).split()} <= self.plain
 
     def unsupported(self, text):
         """The dates, codes, figures and names in a text that the source does not have."""

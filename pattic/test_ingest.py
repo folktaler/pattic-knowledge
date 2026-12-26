@@ -25,10 +25,11 @@ USAGE = {'input_tokens': 10, 'output_tokens': 5}
 class EvidenceTests(SimpleTestCase):
     def test_facts_that_are_not_in_the_source_are_named(self):
         checker = Checker('The Ministry extended Form 10B from 30 September to 21 October 2026. Two NGOs paid Rs. 5 lakh. '
-                          'The state Govts will notify GSTR 3B rates of 12%. The new Labor Codes apply.')
+                          'The state Govts will notify GSTR 3B rates of 12%. The new Labor Codes apply. Report the utilization.')
         for text, missing in [
                 ('Form 10B is due on 21 October 2026. Both NGOs paid Rs. 500,000.', []),
-                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []), ('It covers the Labour Codes.', []), ('Use the GSTR-linked form of the NSDL-run site.', ['NSDL']),
+                ("The Ministry's notice covers one of the NGOs.", []), ('State Governments set GSTR-3B at 12%.', []), ('It covers the Labour Codes.', []), ('A State Governmental Organisation.', ['Governmental', 'Organisation']),
+                ('The Notification covers Utilisation.', ['Notification']), ('Use the GSTR-linked form of the NSDL-run site.', ['NSDL']),
                 ('It is due on 22 October 2026.', ['(2026, 10, 22)']), ('It is due on 21 October 2027.', ['(2027, 10, 21)', '(2027, 10, None)']),
                 ('File Form 10BB.', ['10BB']), ('They paid Rs. 6 lakh.', ['600000']), ('Rates are 18%.', ['18']),
                 ('It was announced by Parliament.', ['Parliament'])]:
@@ -93,7 +94,10 @@ class EvidenceTests(SimpleTestCase):
                 ('12', 'under section 12', True), ('13', 'sections 11, 12 and 13', True), ('12', 'within 12 months', False),
                 ('12', 'section 4(12)', False), ('1', 'Section 4(1)', False), ('80g(5)', 'Section 80G (5) applies', True),
                 ('80g', 'an 80G certificate', True), ('80g', 'Section 80G(5)', True), ('12a', 'Section 12AB', False),
-                ('271k', 'under Section 271K', True), ('346', 'Sections 344, 345, and 346', True)]:
+                ('271k', 'under Section 271K', True), ('355', '- 355 – Interpretation', True), ('30', '- 30 days to reply', False),
+                ('347', 'Read:\n\n| Compliances | Section |\n| --- | --- |\n| Books | 347-350 |\n', True), ('350', '| Topic | Section |\n| Books | 347-350 |', True),
+                ('346', '| Income-tax Act, 1961 | Income-tax Act, 2025 |\n| 2(15) | 346 |', True), ('5', '| Section | Rate |\n| 346 | 5 |', False),
+                ('15', '| Act |\n| 2(15) |', False), ('346', 'Sections 344, 345, and 346', True)]:
             with self.subTest(number=number, text=text):
                 self.assertEqual(cites(number, text), cited)
 
