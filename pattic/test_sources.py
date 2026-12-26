@@ -1,0 +1,293 @@
+import base64
+import hashlib
+import hmac
+import io
+import json
+import urllib.error
+from contextlib import nullcontext
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, override_settings
+
+from .sources import SOURCES
+from .sources.base import Item, NoRedirect
+from .sources.ghost import token
+
+GHOST_KEY = 'key-id:' + '0a' * 32
+CREDENTIALS = {
+    'DISCOURSE_SITE': 'https://forum.example.org/', 'DISCOURSE_API_KEY': 'forum-secret',
+    'BOOKSTACK_URL': 'https://library.example.org', 'BOOKSTACK_TOKEN_ID': 'id', 'BOOKSTACK_TOKEN_SECRET': 'library-secret',
+    'GHOST_URL': 'https://news.example.org', 'GHOST_ADMIN_API_KEY': GHOST_KEY,
+}
+T1, T2, T3 = ('2026-01-01T10:00:00.000Z', '2026-01-02T10:00:00.000Z', '2026-01-03T10:00:00.000Z')
+
+
+@override_settings(**CREDENTIALS)
+class SourceTestCase(SimpleTestCase):
+    def discover(self, key, responses):
+        """Run an adapter on recorded responses, keyed by path. An unexpected request fails the test."""
+        adapter = SOURCES[key](None)
+        self.requested = []
+
+        def download(path):
+            self.requested.append(path)
+            return json.dumps(responses[path]).encode(), {}, adapter.base_url + path
+
+        with patch.object(adapter, 'download', side_effect=download):
+            return adapter, {item.slug: item for item in adapter.calls()}
+
+
+def post(number, **values):
+    return {'id': 100 + number, 'post_number': number, 'post_type': 1, 'username': f'user{number}', 'name': None,
+            'created_at': T1, 'updated_at': T1, 'cooked': f'<p>Post {number} body</p>', 'hidden': False,
+            'deleted_at': None, 'user_deleted': False, 'accepted_answer': False, **values}
+
+
+class DiscourseTests(SourceTestCase):
+    site = {'categories': [{'id': 1, 'name': 'FCRA', 'read_restricted': False},
+                           {'id': 3, 'name': 'Staff', 'read_restricted': True}, {'id': 4, 'name': 'Unknown'}]}
+
+    def listing(self, *topics, more=None):
+        return {'topic_list': {'topics': [{'category_id': 1, 'visible': True, **topic} for topic in topics],
+                               'more_topics_url': more}}
+
+    def topic(self, pk, posts, **values):
+        return {'id': pk, 'title': f'Topic {pk}', 'slug': f'topic-{pk}', 'category_id': 1, 'created_at': T1, 'tags': [],
+                'deleted_at': None, 'post_stream': {'posts': posts, 'stream': [p['id'] for p in posts]}, **values}
+
+    def test_question_with_accepted_answer(self):
+        posts = [post(1, name='Asha'), post(2, name='Ravi', created_at=T2, updated_at=T3, accepted_answer=True,
+                                            cooked='<p>Yes, see <a href="/t/9">this</a></p>')]
+        _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?page=0&per_page=100': self.listing({'id': 7}),
+                                           '/t/7.json': self.topic(7, posts)})
+        item = items['forum-7']
+        self.assertEqual((item.kind, item.category, item.answered_by), ('qa', 'FCRA', 'Ravi'))
+        self.assertEqual(item.source_url, 'https://forum.example.org/t/topic-7/7')
+        self.assertEqual(item.asked_at, datetime(2026, 1, 1, 10, tzinfo=timezone.utc))
+        self.assertEqual(item.answered_at, datetime(2026, 1, 2, 10, tzinfo=timezone.utc))
+        self.assertEqual(item.updated_at, datetime(2026, 1, 3, 10, tzinfo=timezone.utc))
+        self.assertIn('--- Post 2 by Ravi, 2026-01-02, accepted answer ---\nYes, see [this](https://forum.example.org/t/9)',
+                      item.text)
+
+    def test_a_reply_that_is_not_accepted_names_nobody_as_the_answerer(self):
+        _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?page=0&per_page=100': self.listing({'id': 7}),
+                                           '/t/7.json': self.topic(7, [post(1), post(2)])})
+        self.assertEqual((items['forum-7'].answered_by, items['forum-7'].answered_at), ('', None))
+        self.assertIn('Post 2 by user2', items['forum-7'].text)
+
+    def test_updates_tag_makes_an_announcement(self):
+        for tags in ([{'id': 2, 'name': 'Updates', 'slug': 'updates'}], ['updates']):
+            with self.subTest(tags=tags):
+                _, items = self.discover('forum', {
+                    '/site.json': self.site, '/latest.json?page=0&per_page=100': self.listing({'id': 7}),
+                    '/t/7.json': self.topic(7, [post(1)], tags=tags)})
+                self.assertEqual((items['forum-7'].kind, items['forum-7'].tags), ('announcement', ['updates']))
+                self.assertIsNone(items['forum-7'].asked_at)
+
+    def test_private_topics_are_never_fetched(self):
+        adapter, items = self.discover('forum', {
+            '/site.json': self.site,
+            '/latest.json?page=0&per_page=100': self.listing({'id': 1, 'category_id': 3}, {'id': 2, 'category_id': 4},
+                                                              {'id': 3, 'visible': False})})
+        self.assertEqual(items, {})
+        self.assertEqual(adapter.left_out, {'in a restricted category': 2, 'unlisted': 1})
+        self.assertFalse([path for path in self.requested if path.startswith('/t/')])
+
+    def test_topic_moved_to_a_restricted_category_during_the_run_is_left_out(self):
+        _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?page=0&per_page=100': self.listing({'id': 7}),
+                                           '/t/7.json': self.topic(7, [post(1)], category_id=3)})
+        self.assertEqual(items, {})
+
+    def test_posts_only_staff_can_see_are_left_out(self):
+        posts = [post(1), post(2, post_type=4, cooked='Whisper'), post(3, hidden=True, cooked='Flagged'),
+                 post(4, deleted_at=T2, cooked='Deleted'), post(5, user_deleted=True, cooked='Withdrawn')]
+        _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?page=0&per_page=100': self.listing({'id': 7}),
+                                           '/t/7.json': self.topic(7, posts)})
+        self.assertEqual(items['forum-7'].text, '--- Post 1 by user1, 2026-01-01 ---\nPost 1 body')
+
+    def test_long_topics_and_shifting_pages(self):
+        posts = [post(n) for n in range(1, 23)]
+        topic = self.topic(7, posts[:20])
+        topic['post_stream']['stream'] = [p['id'] for p in posts]
+        _, items = self.discover('forum', {
+            '/site.json': self.site,
+            '/latest.json?page=0&per_page=100': self.listing({'id': 7}, more='/latest?page=1'),
+            '/latest.json?page=1&per_page=100': self.listing({'id': 7}, {'id': 8}),
+            '/t/7.json': topic, '/t/7/posts.json?post_ids%5B%5D=121&post_ids%5B%5D=122': {'post_stream': {'posts': posts[20:]}},
+            '/t/8.json': self.topic(8, [post(1)])})
+        self.assertEqual(list(items), ['forum-7', 'forum-8'])
+        self.assertIn('Post 22 body', items['forum-7'].text)
+
+
+class BookStackTests(SourceTestCase):
+    INHERIT = {'role_permissions': [], 'fallback_permissions': {'inheriting': True, 'view': None}}
+    HIDDEN = {'role_permissions': [], 'fallback_permissions': {'inheriting': False, 'view': False}}
+
+    def library(self, pages, chapters=(), rules=None, permissions=('page-view-all',)):
+        books = [{'id': 1, 'slug': 'book', 'name': 'FCRA', 'description': 'About FCRA', 'created_at': T1, 'updated_at': T1}]
+        pages = [{'name': f'Lesson {p["id"]}', 'slug': f'page-{p["id"]}', 'book_id': 1, 'chapter_id': None, 'draft': False,
+                  'template': False, 'priority': p['id'], 'created_at': T1, 'updated_at': T2, **p} for p in pages]
+        listing = lambda rows: {'data': list(rows), 'total': len(rows)}
+        responses = {f'/api/{name}?count=500&offset=0&sort=id': listing(rows) for name, rows in [
+            ('books', books), ('pages', pages), ('chapters', chapters),
+            ('roles', [{'id': 1, 'system_name': 'admin'}, {'id': 4, 'system_name': 'public'}])]}
+        responses['/api/roles/4'] = {'id': 4, 'permissions': list(permissions)}
+        for kind, rows in [('page', pages), ('chapter', chapters), ('book', books)]:
+            for row in rows:
+                key = f'{kind}/{row["id"]}'
+                responses[f'/api/content-permissions/{key}'] = (rules or {}).get(key, self.INHERIT)
+        for page in pages:
+            responses[f'/api/pages/{page["id"]}'] = {'html': page.get('html', f'<p>Text {page["id"]}</p>')}
+        return self.discover('library', responses)
+
+    def test_pages_become_questions_deadlines_and_one_course(self):
+        _, items = self.library([
+            {'id': 1, 'priority': 9}, {'id': 2, 'name': 'FAQ: FCRA'}, {'id': 3, 'name': 'Compliance Calendar for FY 26-27'},
+            {'id': 4, 'priority': 1, 'html': '<iframe src="https://video.example/1"></iframe><p>Watch</p>'}])
+        self.assertEqual({slug: item.kind for slug, item in items.items()},
+                         {'library-page-2': 'qa', 'library-page-3': 'deadline', 'library-book-1': 'course'})
+        course = items['library-book-1']
+        self.assertEqual(course.source_url, 'https://library.example.org/books/book')
+        self.assertEqual(course.updated_at, datetime(2026, 1, 2, 10, tzinfo=timezone.utc))
+        self.assertTrue(course.text.startswith('About FCRA'))
+        self.assertIn('<https://video.example/1>', course.text)
+        self.assertLess(course.text.index('Lesson 4'), course.text.index('Lesson 1'))
+        self.assertNotIn('Text 2', course.text)
+        self.assertEqual(items['library-page-2'].source_url, 'https://library.example.org/books/book/page/page-2')
+
+    def test_drafts_and_templates_are_left_out(self):
+        adapter, items = self.library([{'id': 1, 'draft': True}, {'id': 2, 'template': True}])
+        self.assertEqual(items, {})
+        self.assertEqual(adapter.left_out, {'draft or template pages': 2, 'books with no public page': 1})
+
+    def test_hidden_content_is_never_fetched(self):
+        chapter = {'id': 5, 'priority': 1}
+        for hidden in ('page/1', 'chapter/5', 'book/1'):
+            with self.subTest(hidden=hidden):
+                adapter, items = self.library([{'id': 1, 'chapter_id': 5}], [chapter], {hidden: self.HIDDEN})
+                self.assertEqual(items, {})
+                self.assertEqual(adapter.left_out['pages not public'], 1)
+                self.assertNotIn('/api/pages/1', self.requested)
+
+    def test_public_role_rule_overrides_the_level_above(self):
+        rule = lambda role, view: {**self.HIDDEN, 'role_permissions': [{'role_id': role, 'view': view}]}
+        self.assertTrue(self.library([{'id': 1}], rules={'page/1': rule(4, True), 'book/1': self.HIDDEN})[1])
+        self.assertFalse(self.library([{'id': 1}], rules={'page/1': rule(4, False)})[1])
+        self.assertFalse(self.library([{'id': 1}], rules={'page/1': rule(1, True)})[1])
+
+    def test_library_that_needs_sign_in_yields_nothing(self):
+        self.assertFalse(self.library([{'id': 1}], permissions=())[1])
+
+
+class GhostTests(SourceTestCase):
+    def entry(self, pk, *tags, **values):
+        return {'id': pk, 'title': pk, 'slug': pk, 'html': f'<p>{pk} text</p>', 'url': f'https://news.example.org/{pk}/',
+                'status': 'published', 'visibility': 'public', 'created_at': T1, 'published_at': T1, 'updated_at': T2,
+                'tags': [{'slug': tag} for tag in tags], **values}
+
+    def path(self, name, page=1):
+        return (f'/ghost/api/admin/{name}/?filter=status:published&formats=html&fields=id,title,slug,html,url,status,'
+                f'visibility,created_at,updated_at,published_at&include=tags&limit=100&page={page}')
+
+    def test_kinds_paging_and_unpublished_entries(self):
+        paged = lambda name, rows, following=None: {name: rows, 'meta': {'pagination': {'next': following}}}
+        adapter, items = self.discover('newsletter', {
+            self.path('posts'): paged('posts', [self.entry('news', 'newsletters', 'fcra'),
+                                                self.entry('dates', 'newsletters', 'compliance-calendar')], 2),
+            self.path('posts', 2): paged('posts', [self.entry('other'), self.entry('emailed', 'newsletters', status='sent'),
+                                                   self.entry('members', 'newsletters', visibility='members')]),
+            self.path('pages'): paged('pages', [self.entry('compliance-calendar'), self.entry('about')])})
+        self.assertEqual({slug: item.kind for slug, item in items.items()}, {
+            'newsletter-post-news': 'announcement', 'newsletter-post-dates': 'deadline', 'newsletter-post-other': '',
+            'newsletter-page-compliance-calendar': 'deadline', 'newsletter-page-about': ''})
+        self.assertEqual(items['newsletter-post-news'].text, 'news text')
+        self.assertEqual(adapter.left_out, {'not public': 2})
+
+    def test_token_is_a_short_lived_admin_jwt(self):
+        head, claims, signature = token(GHOST_KEY).split('.')
+        decode = lambda part: base64.urlsafe_b64decode(part + '=' * (-len(part) % 4))
+        self.assertEqual(json.loads(decode(head)), {'alg': 'HS256', 'typ': 'JWT', 'kid': 'key-id'})
+        claims_data = json.loads(decode(claims))
+        self.assertEqual((claims_data['aud'], claims_data['exp'] - claims_data['iat']), ('/admin/', 300))
+        self.assertEqual(decode(signature), hmac.new(bytes.fromhex('0a' * 32), f'{head}.{claims}'.encode(), hashlib.sha256).digest())
+
+
+@patch('pattic.sources.base.cooldown')
+@patch('pattic.sources.base.pace')
+class RequestTests(SourceTestCase):
+    def error(self, code):
+        return urllib.error.HTTPError('https://forum.example.org/x', code, 'error', {}, io.BytesIO())
+
+    def test_credentials_and_agent_are_sent_only_to_the_source(self, *_):
+        adapter = SOURCES['forum'](None)
+        response = SimpleNamespace(read=lambda size: b'{"ok": 1}', headers={}, url='https://forum.example.org/x')
+        with patch('pattic.sources.base.urlopen', return_value=nullcontext(response)) as opened:
+            self.assertEqual(adapter.get('/x'), {'ok': 1})
+            request, = opened.call_args.args
+            self.assertEqual((request.get_method(), request.get_header('Api-key'), request.get_header('Api-username')),
+                             ('GET', 'forum-secret', 'system'))
+            self.assertNotIn('urllib', request.get_header('User-agent').lower())
+            for url in ('https://evil.example/x', 'http://forum.example.org/x', 'https://forum.example.org.evil.example/x'):
+                with self.subTest(url=url), self.assertRaisesMessage(ValueError, 'Refusing'):
+                    adapter.get(url)
+            with self.assertRaisesMessage(ValueError, 'read-only'):
+                adapter.download('/x', data=b'write')
+            self.assertEqual(opened.call_count, 1)
+        self.assertIsNone(NoRedirect().redirect_request(request, None, 302, '', {}, 'https://evil.example/'))
+
+    def test_refusals_are_not_retried_in_a_browser(self, *_):
+        adapter = SOURCES['forum'](None)
+        with patch('pattic.sources.base.urlopen', side_effect=self.error(403)) as opened, \
+                patch.object(adapter, 'browser_download') as browser, self.assertRaises(urllib.error.HTTPError):
+            adapter.get('/x')
+        self.assertEqual(opened.call_count, 1)
+        browser.assert_not_called()
+
+    def test_rate_limits_and_network_errors_are_retried(self, _, cooldown):
+        adapter = SOURCES['forum'](None)
+        response = SimpleNamespace(read=lambda size: b'{}', headers={}, url='https://forum.example.org/x')
+        with patch('pattic.sources.base.urlopen', side_effect=[self.error(429), TimeoutError(), nullcontext(response)]):
+            self.assertEqual(adapter.get('/x'), {})
+        self.assertEqual(cooldown.call_count, 2)
+
+    def test_missing_settings_are_named(self, *_):
+        with override_settings(DISCOURSE_SITE=''), self.assertRaisesMessage(ValueError, 'DISCOURSE_SITE'):
+            SOURCES['forum'](None)
+        with override_settings(DISCOURSE_API_KEY=''), self.assertRaisesMessage(ValueError, 'DISCOURSE_API_KEY'):
+            SOURCES['forum'](None).get('/x')
+
+
+class DiscoverCommandTests(SourceTestCase):
+    def run_command(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            call_command('discover_sources', *args, stdout=out, stderr=err)
+        except CommandError as error:
+            err.write(str(error))
+        return out.getvalue(), err.getvalue()
+
+    def item(self, pk, kind='qa'):
+        return Item(source='forum', source_id=pk, kind=kind, title=f'Title {pk}', source_url='', text='Text',
+                    updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    def test_prints_counts_and_samples_without_a_database(self):
+        # SimpleTestCase fails on any query.
+        items = [self.item('1'), self.item('2'), self.item('3', 'announcement')]
+        with patch.object(SOURCES['forum'], 'calls', return_value=items):
+            out, err = self.run_command('forum', '--samples', '1')
+        self.assertIn('forum: 3 items', out)
+        self.assertIn('Q&A: 2', out)
+        self.assertIn('Title 1', out)
+        self.assertNotIn('Title 2', out)
+        self.assertEqual(err, '')
+
+    def test_one_failing_source_does_not_hide_the_others(self):
+        with patch.object(SOURCES['forum'], 'calls', side_effect=ValueError('down')), \
+                patch.object(SOURCES['library'], 'calls', return_value=[self.item('1')]):
+            out, err = self.run_command('forum', 'library')
+        self.assertIn('library: 1 items', out)
+        self.assertIn('Sources with failures: forum', err)
+        self.assertIn('Unknown source: other', self.run_command('other')[1])

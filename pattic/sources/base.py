@@ -1,0 +1,117 @@
+"""Shared contract for sources read through an authenticated JSON API."""
+import json
+import ssl
+import urllib.error
+import urllib.request
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from bs4 import BeautifulSoup
+from django.conf import settings
+
+from catalog.adapters.base import Adapter
+from catalog.http import cooldown, pace, retry_delay
+from catalog.text import html_to_text
+from catalog.transport import RequiredProxy, proxy_url
+
+MAX_BYTES = 30 * 1024 * 1024
+
+
+@dataclass(kw_only=True)
+class Item:
+    """One discovered source record. Its kind is empty when none of the kinds describes it."""
+    source: str
+    source_id: str
+    kind: str
+    title: str
+    source_url: str
+    updated_at: datetime
+    published_at: datetime | None = None
+    asked_at: datetime | None = None
+    answered_at: datetime | None = None
+    answered_by: str = ''
+    category: str = ''
+    tags: list[str] = field(default_factory=list)
+    text: str = ''
+
+    @property
+    def slug(self):
+        """Stable, source-prefixed identity."""
+        return f'{self.source}-{self.source_id}'
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib repeats request headers on a redirect; credentials must not follow one."""
+    def redirect_request(self, *args):
+        return None
+
+
+def urlopen(request, timeout=60):
+    """catalog.transport's public-network proxy, with certificates verified because requests carry credentials."""
+    return urllib.request.build_opener(
+        RequiredProxy({'https': proxy_url()}), NoRedirect(),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context())).open(request, timeout=timeout)
+
+
+class ApiAdapter(Adapter):
+    """catalog's downloads and response cache over a read-only API: GET only, one host, no browser fallback."""
+    organization = {}
+    source = ''
+    site_setting = ''
+    user_agent = 'Mozilla/5.0 (compatible; knowledge-indexer/1.0)'
+
+    def __init__(self, job):
+        super().__init__(job)
+        self.base_url = getattr(settings, self.site_setting).rstrip('/')
+        if not self.base_url.startswith('https://'):
+            raise ValueError(f'{self.site_setting} must be set to an https:// address.')
+        self.left_out = Counter()  # Reason: number of source records not yielded.
+
+    def secret(self, name):
+        if not (value := getattr(settings, name).strip()):
+            raise ValueError(f'{name} is not set.')
+        return value
+
+    def credentials(self):
+        """Request headers that authenticate. Kept out of download(), whose cache is keyed by headers."""
+        raise NotImplementedError
+
+    def get(self, path):
+        return json.loads(self.download(path)[0])
+
+    def _request(self, url, headers, data=None, use_browser=False):
+        if data is not None:
+            raise ValueError('Source APIs are read-only.')
+        if not url.startswith(self.base_url + '/'):
+            raise ValueError(f'Refusing to send credentials to {urlsplit(url).netloc}.')
+        for attempt in range(3):
+            pace(url)
+            retry_headers = None
+            try:
+                request = urllib.request.Request(url, headers={
+                    'User-Agent': self.user_agent, 'Accept': 'application/json', **self.credentials(), **headers})
+                with urlopen(request) as response:
+                    body = response.read(MAX_BYTES + 1)
+                    if len(body) > MAX_BYTES:
+                        raise ValueError(f'Document exceeds 30 MB: {url}')
+                    return body, response.headers, response.url, False
+            except urllib.error.HTTPError as error:
+                if (error.code != 429 and error.code < 500) or attempt == 2:
+                    raise
+                retry_headers = error.headers
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                if attempt == 2:
+                    raise
+            cooldown(url, retry_delay(attempt, retry_headers))
+
+    def markdown(self, html, url):
+        """catalog's HTML to Markdown, keeping embedded videos and audio as links."""
+        soup = BeautifulSoup(html or '', 'html.parser')
+        for frame in soup.find_all('iframe', src=True):
+            link = soup.new_tag('a', href=frame['src'])
+            link.string = frame['src']
+            frame.replace_with(link)
+            link.wrap(soup.new_tag('p'))
+        return html_to_text(str(soup), url)
