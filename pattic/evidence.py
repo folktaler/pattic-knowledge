@@ -26,6 +26,7 @@ WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTH
                           rf'\b{MONTHS},?\s+\d{{4}}\b|\b\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b', re.I)
 CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
 CAPITALISED = re.compile(r"\b(?!I(?:['’]\w+)?\b)[A-Z][\w&'’-]*")  # "I" is no name.
+AMOUNT = re.compile(rf'(?:{COUNT}|hundred|thousand|lakhs?|crores?)', re.I)  # Checked as a figure, however it is capitalised.
 SHORT = {'government': ('govt', 'govts')}
 RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
 RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b', re.I)
@@ -109,7 +110,7 @@ class Checker:
         for sentence in re.split(r'(?:^|(?<=[.!?:]))\s+|\n+', text):
             # The first word of a sentence has a capital anyway.
             missing += [word for word in CAPITALISED.findall(sentence.partition(' ')[2])
-                        if not CODE.fullmatch(word) and not self.states_word(word)]
+                        if not CODE.fullmatch(word) and not AMOUNT.fullmatch(word) and not self.states_word(word)]
         return list(dict.fromkeys(missing))
 
     def prose(self, name, text, markdown=False):
