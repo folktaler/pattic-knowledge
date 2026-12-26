@@ -1,4 +1,5 @@
 """Shared contract for sources read through an authenticated JSON API."""
+import http.client
 import json
 import ssl
 import urllib.error
@@ -143,7 +144,7 @@ class ApiAdapter(Adapter):
                 if (error.code != 429 and error.code < 500) or attempt == 2:
                     raise
                 retry_headers = error.headers
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):  # The last: cut off.
                 if attempt == 2:
                     raise
             cooldown(url, retry_delay(attempt, retry_headers))

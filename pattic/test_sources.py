@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import urllib.error
@@ -376,6 +377,10 @@ class RequestTests(SourceTestCase):
         with patch('pattic.sources.base.urlopen', side_effect=[http_error(429), TimeoutError(), nullcontext(response)]):
             self.assertEqual(adapter.get('/x'), {})
         self.assertEqual(cooldown.call_count, 2)
+        def cut_off(size):
+            raise http.client.IncompleteRead(b'{')
+        with patch('pattic.sources.base.urlopen', side_effect=[nullcontext(SimpleNamespace(read=cut_off)), nullcontext(response)]):
+            self.assertEqual(adapter.get('/y'), {})
 
     def test_missing_settings_are_named(self, *_):
         with override_settings(DISCOURSE_SITE=''), self.assertRaisesMessage(ValueError, 'DISCOURSE_SITE'):
