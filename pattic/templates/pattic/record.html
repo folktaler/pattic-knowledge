@@ -17,7 +17,7 @@
       </div>
       <div class="hero-actions hstack gap-4">
         <div class="hero-links hstack gap-2" role="group" aria-label="Source links">
-          {% if item.source_url %}<a class="button" href="{{ item.source_url }}" rel="noopener">{% include 'pattic/includes/out-icon.html' %}<span>{% if item.kind == 'concept' %}Read the Act{% else %}{{ source_button }}{% endif %}</span></a>{% endif %}
+          {% if item.source_url %}<a class="button" href="{{ item.source_url }}" rel="noopener">{% include 'pattic/includes/out-icon.html' %}<span>{{ source_button }}</span></a>{% endif %}
         </div>
         <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
           {% include 'pattic/includes/save-button.html' with label=True %}

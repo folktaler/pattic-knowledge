@@ -11,14 +11,16 @@ from django.db.models.functions import Concat
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.cache import cache_control, never_cache
+from django.views.decorators.cache import cache_control
 
 from web import search
+from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
 from . import public, seo
 from .models import JobListing, KnowledgeItem, LawArea
+from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
 
 # A law area that is not published must not be findable either.
@@ -43,7 +45,6 @@ KINDS = {
 INTROS = {c.Kind.QA: 'Compliance questions from non-profits, answered by experts on the PATTIC forum and in the library.'}
 STATUS_LABELS = {c.Status.CURRENT: 'Current', c.Status.AWAITING_ANSWER: 'Awaiting an answer',
                  c.Status.SUPERSEDED: 'Superseded by a newer law'}
-DEFAULT_STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER]
 
 
 def ranked(rows, text):
@@ -146,19 +147,19 @@ def browse(request, kind=''):
     return item_list(request, public.items(), kind=kind)
 
 
-@never_cache
+@anonymous_page_cache(600)
 def home(request):
     items = public.items()
     current = public.with_details(items.filter(status=c.Status.CURRENT))
     sources = {source: len({source_id.split('#')[0] for source_id in ids}) for source, ids in {
-        source: items.filter(source=source).values_list('source_id', flat=True) for source in c.Source.values}.items()}
+        source: items.filter(source=source, status__in=DEFAULT_STATUSES).values_list('source_id', flat=True) for source in c.Source.values}.items()}
     return render(request, 'pattic/home.html', {
         'due': public.by_due_date(current.filter(kind=c.Kind.DEADLINE, next_due__isnull=False))[:5],
         'answers': public.newest(current.filter(kind=c.Kind.QA, answered_at__isnull=False))[:4],
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
         'counts': sources, 'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
-        'laws': public.with_counts(public.law_areas(), 'items__').filter(count__gt=0).order_by('-count', 'name')[:6],
+        'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'jobs': JobListing.open_now()[:6],
         'ld': seo.website(request),
     })
@@ -191,7 +192,7 @@ def record(request, kind, slug):
     item = get_object_or_404(public.with_details(public.items()), slug=slug)
     url = item.get_absolute_url()
     if item.kind != kind:
-        return redirect(url, permanent=True)
+        return redirect(url)  # Not permanent: browsers would keep it after the kind is changed back.
     plural, _ = KINDS[item.kind]
     area = item.public_law_area
     trail = [(area.name, 'law', area.slug)] if area else [(plural, c.KIND_PATHS[item.kind])]
@@ -208,7 +209,7 @@ def record(request, kind, slug):
 
 
 def contributors(request):
-    rows = public.with_counts(public.contributors(), 'credits__item__').select_related('parent')
+    rows = public.with_counts(public.contributors(), 'credits__item__', DEFAULT_STATUSES).select_related('parent')
     return render(request, 'pattic/contributors.html', {
         'groups': [(label, [row for row in rows if row.kind == kind])
                    for kind, label in [(c.ContributorKind.ORGANISATION, 'Organisations'), (c.ContributorKind.PERSON, 'People')]]})
@@ -225,7 +226,7 @@ def contributor(request, slug):
 
 
 def laws(request):
-    return render(request, 'pattic/laws.html', {'laws': public.with_counts(public.law_areas(), 'items__')})
+    return render(request, 'pattic/laws.html', {'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES)})
 
 
 def law(request, slug):

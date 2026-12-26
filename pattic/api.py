@@ -119,11 +119,11 @@ def _named(request, rows):
 
 
 def _contributors():
-    return public.with_counts(public.contributors(), 'credits__item__')
+    return public.with_counts(public.contributors(), 'credits__item__', public.STATUSES)
 
 
 def _law_areas():
-    return public.with_counts(public.law_areas(), 'items__')
+    return public.with_counts(public.law_areas(), 'items__', public.STATUSES)
 
 
 @endpoint

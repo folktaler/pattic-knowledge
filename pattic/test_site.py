@@ -1,8 +1,15 @@
 import json
+import os
+import shutil
+import tempfile
 from datetime import timedelta
 from io import StringIO
+from unittest import skipUnless
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from django.contrib.auth import get_user_model
+from django.contrib.staticfiles import finders
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -129,7 +136,18 @@ class RecordPageTests(SiteTestCase):
             self.assertContains(response, f'<meta name="description" content="Summary of {item.slug}.">')
             self.assertContains(response, f'<title>{item.title} · ')
             self.assertContains(response, f'href="https://source.example/{item.slug}"')
-        self.assertRedirects(self.client.get('/updates/answer/'), '/answers/answer/', status_code=301)
+
+    def test_changing_a_kind_and_back_redirects_without_being_remembered(self):
+        for kind, old, new in [('course', '/answers/answer/', '/courses/answer/'), ('qa', '/courses/answer/', '/answers/answer/')]:
+            KnowledgeItem.objects.filter(pk=self.qa.pk).update(kind=kind)
+            self.assertRedirects(self.client.get(old), new, status_code=302)
+
+    def test_the_main_button_names_where_it_leads(self):
+        for source, label in [('library', 'Read it in the PATTIC Library'), ('', 'Read the original')]:
+            item = self.item('concept', 'Tax year', f'tax-year-{source}', source=source, source_id=source)
+            response = self.client.get(item.get_absolute_url())
+            self.assertContains(response, f'<span>{label}</span>')
+            self.assertNotContains(response, 'Read the Act')
 
     def test_credits_link_to_contributors_on_pages_and_rows(self):
         for url in [self.qa.get_absolute_url(), '/', '/answers/', '/law/fcra/']:
@@ -197,6 +215,21 @@ class BrowseTests(SiteTestCase):
         self.assertEqual(self.results('/answers/', status='superseded'), ['old-rule'])
         self.assertContains(self.client.get('/answers/old-rule/'), 'Superseded by a newer law')
 
+    def test_counts_match_the_lists_they_link_to(self):
+        for source, slug in [('forum', 'old-topic'), ('library', 'old-page')]:
+            self.item('qa', 'Old rule', slug, status='superseded', law_area=self.fcra, credited=[self.person], source=source, source_id=slug)
+        home = self.client.get('/').context
+        self.assertEqual(home['counts'], {'forum': 1, 'library': 1, 'newsletter': 1})
+        for source in home['counts']:
+            self.assertEqual(len(self.results('/browse/', source=source)), 1, source)
+        laws = self.client.get('/law/').context['laws']
+        people = [row for _, rows in self.client.get('/contributors/').context['groups'] for row in rows]
+        for row in [*home['laws'], *laws, *people]:
+            self.assertEqual(row.count, len(self.results(row.get_absolute_url())), row)
+        for url, count in [('/api/law-areas/fcra/', 4), ('/api/contributors/asha-rao/', 3)]:
+            data = self.client.get(url).json()
+            self.assertEqual((data['records'], self.client.get(data['records_url']).json()['total']), (count, count))
+
     def test_search_covers_titles_sections_law_names_and_summaries(self):
         for text, slug in [('trust abroad', 'answer'), ('section 7', 'answer'), ('foreign contrib annual', 'fc-4'), ('summary gst-basics', 'gst-basics')]:
             self.assertEqual(self.results('/browse/', q=text)[0], slug, text)
@@ -263,6 +296,19 @@ class OtherPageTests(SiteTestCase):
         for number in '123':
             self.assertNotContains(response, f'Accountant {number}')
 
+    @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-home'}})
+    def test_home_is_kept_for_ten_minutes_for_visitors_only(self):
+        with patch('time.time', return_value=1800000000):
+            first = self.client.get('/')
+        self.item('announcement', 'Fresh news', 'fresh-news', published_at=timezone.now())
+        with patch('time.time', return_value=1800000599):
+            self.assertEqual(self.client.get('/').content, first.content)
+        with patch('time.time', return_value=1800000601):
+            self.assertContains(self.client.get('/'), 'Fresh news')
+        self.item('announcement', 'Newest news', 'newest-news', published_at=timezone.now())
+        self.client.force_login(get_user_model().objects.create_user('reviewer', password='test'))
+        self.assertContains(self.client.get('/'), 'Newest news')
+
     def test_saved_page_and_buttons(self):
         self.assertContains(self.client.get('/saved/'), 'data-saved-list')
         self.assertContains(self.client.get('/answers/answer/'), 'data-url="/answers/answer/" data-title="Can a trust use FCRA funds abroad?"')
@@ -283,6 +329,42 @@ class OtherPageTests(SiteTestCase):
                      '/contributors/asha-rao/']:
             self.assertContains(response, f'<loc>http://testserver{path}</loc>')
         self.assertNotContains(response, '/concepts/')  # Empty for now.
+
+
+@skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
+class PhoneTests(SiteTestCase):
+    @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
+    def test_language_list_opens_on_screen_from_the_card(self):
+        from playwright.sync_api import sync_playwright
+
+        html = self.client.get('/answers/answer/').content.decode()
+
+        def answer(route):
+            url = urlsplit(route.request.url)
+            if url.netloc != 'testserver':
+                route.abort()
+            elif url.path.startswith('/static/'):
+                route.fulfill(path=finders.find(url.path.removeprefix('/static/')))
+            else:
+                route.fulfill(body=html, content_type='text/html')
+
+        with tempfile.TemporaryDirectory() as home, sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=shutil.which('chromium'), args=['--no-sandbox'], env={
+                **os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'XDG_CACHE_HOME': home})
+            page = browser.new_context(**playwright.devices['Pixel 7']).new_page()
+            page.route('**/*', answer)
+            page.goto('http://testserver/answers/answer/')
+            page.locator('[aria-labelledby=lang-card] [popovertarget]').tap()
+            page.locator('#languages:popover-open').wait_for()
+            page.wait_for_timeout(500)  # The opening animation.
+            menu, header, screen = page.evaluate('''() => [...['#languages', '.site-header'].map((selector) =>
+                document.querySelector(selector).getBoundingClientRect().toJSON()), {width: innerWidth, height: innerHeight}]''')
+            browser.close()
+        self.assertLess(header['bottom'], 0)  # Scrolled away, as it is for a reader at the card.
+        self.assertGreater(menu['height'], 100)
+        self.assertGreaterEqual(min(menu['top'], menu['left']), 0)
+        self.assertLessEqual(menu['bottom'], screen['height'])
+        self.assertLessEqual(menu['right'], screen['width'])
 
 
 class SetupTests(TestCase):

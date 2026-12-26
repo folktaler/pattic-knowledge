@@ -8,6 +8,8 @@ from .models import Contributor, Credit, DueDate, KnowledgeItem, LawArea
 
 # A record waits for an editor while it has no kind or its status is "Needs review", even if it was published.
 STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER, c.Status.SUPERSEDED]
+# What a page lists until the reader chooses other statuses.
+DEFAULT_STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER]
 
 
 def contributors():
@@ -44,7 +46,7 @@ def by_due_date(rows):
     return rows.order_by(Case(When(next_due=None, then=Value(1)), default=Value(0)), 'next_due', '-last_due', 'title', 'pk')
 
 
-def with_counts(rows, path, **conditions):
-    """Law areas or contributors with `count`, the number of public records on the given relation."""
-    q = Q(**{f'{path}live': True, f'{path}kind__in': c.Kind.values, f'{path}status__in': STATUSES})
+def with_counts(rows, path, statuses):
+    """Law areas or contributors with `count`, the number of public records with these statuses on the given relation."""
+    q = Q(**{f'{path}live': True, f'{path}kind__in': c.Kind.values, f'{path}status__in': statuses})
     return rows.annotate(count=Count(path.removesuffix('__') + '__pk', filter=q, distinct=True))

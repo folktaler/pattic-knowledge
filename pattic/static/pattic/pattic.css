@@ -112,6 +112,13 @@ button.link {
 }
 
 @media (max-width: 900px) {
+  /* The header scrolls away here, and oat.js puts the list beside the header's button with inline styles, also when a
+     button further down the page opened it. So the list sits in the middle of the screen. */
+  #languages {
+    inset: 0 !important;
+    height: fit-content;
+    margin: auto;
+  }
   .hero-stats {
     grid-template-columns: repeat(2, 1fr);
 
