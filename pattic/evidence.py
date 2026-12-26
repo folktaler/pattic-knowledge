@@ -1,0 +1,181 @@
+"""Check extracted facts against the source text, on top of catalog.evidence.
+
+A fact is kept only when the source states it. Each check adds a note for every fact it refuses."""
+import re
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+from catalog.evidence import MONTHS, TENS, WORDS, canonical, dates, locate
+
+NUMBER_WORDS = re.compile(r'\b(?:' + '|'.join([*WORDS, *TENS]) + r')\b', re.I)
+WRITTEN_DATE = re.compile(rf'\b\d{{1,2}}(?:st|nd|rd|th)?[\s,.-]*(?:of\s+)?{MONTHS}(?:[\s,.-]*\d{{4}})?|\b{MONTHS}\s*\d{{1,2}}\b(?:,?\s*\d{{4}})?|'
+                          rf'\b{MONTHS},?\s+\d{{4}}\b|\b\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{2,4}}\b|\b\d{{4}}-\d{{2}}-\d{{2}}\b', re.I)
+CODE = re.compile(r'\b(?:[A-Z]{1,6}-?\d+[A-Z]*|\d+[A-Z]{1,3})\b')  # Forms and sections: GSTR-3B, 10BD, 80G.
+CAPITALISED = re.compile(r"\b[A-Z][\w&'’-]*")
+SHORT = {'government': ('govt', 'govts')}
+LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulations?|clauses?|chapters?|paras?|paragraphs?|parts?)'
+
+# The number in "Section 80G(5) of the Income Tax Act". Read from the text as written: canonical() would take the
+# K of section 271K for a thousand.
+NUMBERED = re.compile(r'\d+(?:[A-Z]{1,3})?\b(?:\s?\(\w{1,5}\))*', re.I)
+AND = r'(?:\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b))+\s*'
+
+
+def compact(number):
+    return re.sub(r'\s', '', number).casefold()
+
+
+def cites(number, text):
+    """Whether the text cites this section, or a part of it. A bare "12" could be anything, so it has to follow
+    "section", or a list after it as in "sections 11, 12 and 13", and not be the 12 of section 4(12)."""
+    if number.isdigit():
+        return bool(re.search(rf'\b{LAW_WORDS}\W{{0,2}}(?:{NUMBERED.pattern}{AND})*{number}\b', text, re.I))
+    return any(found == number or found.startswith(number + '(') for found in map(compact, NUMBERED.findall(text)))
+
+
+class Checker:
+    def __init__(self, source):
+        self.source = source
+        self.documents = [SimpleNamespace(pk=None, url='', text=source)]
+        self.canonical = f' {canonical(source)} '
+        self.words = set(self.canonical.split())
+        self.dates = dates(source)
+        self.figures = figures(source)
+        self.evidence, self.notes = {}, []
+
+    def reject(self, name, value, reason):
+        self.notes.append(f'evidence rejected {name}={value!r}: {reason}')
+
+    def has(self, quote):
+        return locate(quote, self.documents) is not None
+
+    def states(self, phrase):
+        return bool(canonical(phrase)) and f' {canonical(phrase)} ' in self.canonical
+
+    def states_date(self, year, month, day):
+        return any(m == month and (day is None or d == day) and (year is None or y == year or
+                                                                y is None and Decimal(year) in self.figures)
+                   for y, m, d in self.dates)
+
+    def states_word(self, word):
+        """Whether a name's words are in the source, in the singular or the plural."""
+        return all({part, part.removesuffix('s'), part + 's', *SHORT.get(part.removesuffix('s'), ())} & self.words for part in canonical(re.sub(r"['’]s?$", '', word)).split())
+
+    def unsupported(self, text):
+        """The dates, codes, figures and names in a text that the source does not have."""
+        missing = [str(tuple(found)) for found in dates(text) if not self.states_date(*found)]
+        text = WRITTEN_DATE.sub(' ', text)
+        missing += [code for code in CODE.findall(text) if not self.states(code)]
+        missing += [str(number) for number in figures(NUMBER_WORDS.sub(' ', text)) - self.figures]
+        for sentence in re.split(r'(?:^|(?<=[.!?:]))\s+|\n+', text):
+            # The first word of a sentence has a capital anyway.
+            missing += [word for word in CAPITALISED.findall(sentence.partition(' ')[2])
+                        if not CODE.fullmatch(word) and not self.states_word(word)]
+        return list(dict.fromkeys(missing))
+
+    def prose(self, name, text):
+        """The text, or nothing when it states a fact that the source does not."""
+        text = text.strip()
+        if missing := self.unsupported(text):
+            self.reject(name, text, f'not in the source: {", ".join(missing)}')
+            return ''
+        return text
+
+    def sections(self, found):
+        kept, records = [], []
+        for entry in found:
+            section, quote = entry['section'].strip(), entry['quote'].strip()
+            # Only at the start: in "First Schedule of the Code 2020", 2020 is no section.
+            number = NUMBERED.match(re.sub(rf'^(?:{LAW_WORDS}\b\W*)+', '', section, flags=re.I))
+            named = compact(number[0]) if number else ''
+            match = locate(quote, self.documents)
+            if named:
+                cited, in_quote = cites(named, self.source), match and cites(named, quote)
+            else:  # "Schedule VII", "First Schedule".
+                cited, in_quote = self.states(section), match
+            if not cited:
+                reason = 'number not found in the source'
+            elif not set(canonical(section).split()) - set(LAW_NAMES) <= self.words:
+                reason = 'the Act is not named in the source'
+            else:
+                reason = ''
+            records.append({**entry, 'status': 'rejected' if reason else 'supported' if in_quote else 'inferred',
+                            'reason': reason})
+            if reason:
+                self.reject('section', section, reason)
+            elif section not in kept:
+                kept.append(section)
+        self.evidence['sections'] = records
+        return kept
+
+    def contributors(self, found):
+        kept, records = [], []
+        for entry in found:
+            match = locate(entry['quote'], self.documents)
+            reason = '' if self.states(entry['name']) else 'name not found in the source'
+            if not reason and not match:
+                reason = 'quote not found in the source'
+            records.append({**entry, 'status': 'rejected' if reason else 'supported', 'reason': reason})
+            if reason:
+                self.reject('contributor', entry['name'], reason)
+            else:
+                kept.append(entry)
+        self.evidence['contributors'] = records
+        return kept
+
+    def quoted(self, name, value, quote):
+        """A statement in the model's words, which needs both a real quote and no facts of its own."""
+        if not value.strip():
+            return ''
+        if not self.has(quote):
+            self.reject(name, value, f'quote not found in the source: {quote!r}')
+            return ''
+        return self.prose(name, value)
+
+    def portal(self, value):
+        value = value.strip()
+        if value and not self.states(value) and value.casefold() not in self.source.casefold():
+            self.reject('portal', value, 'not found in the source')
+            return ''
+        return value
+
+    def due_dates(self, filing, found):
+        """[(date, label)]. The line must hold the day and name the filing; its year can come from a heading."""
+        words = canonical(filing).split()
+        named = set(words) - COMMON
+        # What tells GSTR-1 from GSTR-3B, or category X from Y, has to be on the line itself.
+        exact = {word for word in words if word.isdigit() or len(word) == 1} - {'a', 's'}
+        kept, records = {}, []
+        for entry in found:
+            reason, due = '', None
+            match = locate(entry['quote'], self.documents)
+            try:
+                due = date.fromisoformat(entry['date'])
+            except ValueError:
+                reason = 'not a date'
+            if due and not match:
+                reason = 'quote not found in the source'
+            elif due:
+                stated = {(y, d) for y, m, d in dates(entry['quote']) if m == due.month}
+                if (due.year, due.day) not in stated and not (
+                        (None, due.day) in stated and any(m == due.month and y == due.year for y, m, _ in self.dates)):
+                    reason = 'date not stated in the quote and its heading'
+                elif not (named & (line := set(canonical(entry['quote']).split())) and exact <= line):
+                    reason = 'the quote does not name the filing'
+            records.append({**entry, 'status': 'rejected' if reason else 'supported', 'reason': reason})
+            if reason:
+                self.reject(f'due date of {filing}', entry['date'], f'{reason}: {entry["quote"]!r}')
+            else:
+                kept.setdefault(due, self.prose(f'period of {filing}', entry['label']))
+        self.evidence.setdefault('due_dates', {})[filing] = records
+        return sorted(kept.items())
+
+
+# Words that do not say which filing a calendar line is about.
+COMMON = set('a an and annual by category filing for form in is monthly of on or quarterly return returns scheme state states statement the to under'.split())
+LAW_NAMES = {'section', 'sections', 'rule', 'rules', 'schedule', 'article', 'regulation', 'clause'}
+
+
+def figures(text):
+    return {Decimal(number) for number in re.findall(r'\b\d+(?:\.\d+)?\b', canonical(text))}

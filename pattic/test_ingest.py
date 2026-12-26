@@ -1,0 +1,383 @@
+import io
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, TestCase, override_settings
+
+from catalog.llm import LLMError
+from catalog.models import LLMRequest
+
+from . import extract, questions
+from .evidence import Checker, cites
+from .ingest import Ingest, name_key
+from .models import Contributor, JobListing, KnowledgeItem, LawArea, SourceRecord
+from .sources import SOURCES
+from .sources.base import Item, Post
+from .sources.jobs import JOB
+
+NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+USAGE = {'input_tokens': 10, 'output_tokens': 5}
+
+
+class EvidenceTests(SimpleTestCase):
+    def test_facts_that_are_not_in_the_source_are_named(self):
+        checker = Checker('The Ministry extended Form 10B from 30 September to 21 October 2026. Two NGOs paid Rs. 5 lakh. '
+                          'The state Govts will notify GSTR 3B rates of 12%.')
+        for text, missing in [
+                ('Form 10B is due on 21 October 2026. Both NGOs paid Rs. 500,000.', []),
+                ("The Ministry's notice covers one NGO.", []), ('State Governments set GSTR-3B at 12%.', []),
+                ('It is due on 22 October 2026.', ['(2026, 10, 22)']), ('It is due on 21 October 2027.', ['(2027, 10, 21)', '(2027, 10, None)']),
+                ('File Form 10BB.', ['10BB']), ('They paid Rs. 6 lakh.', ['600000']), ('Rates are 18%.', ['18']),
+                ('It was announced by Parliament.', ['Parliament'])]:
+            with self.subTest(text=text):
+                self.assertEqual(checker.unsupported(text), missing)
+
+    def test_a_bare_section_number_has_to_be_cited_as_a_section(self):
+        for number, text, cited in [
+                ('12', 'under section 12', True), ('13', 'sections 11, 12 and 13', True), ('12', 'within 12 months', False),
+                ('12', 'section 4(12)', False), ('1', 'Section 4(1)', False), ('80g(5)', 'Section 80G (5) applies', True),
+                ('80g', 'an 80G certificate', True), ('80g', 'Section 80G(5)', True), ('12a', 'Section 12AB', False),
+                ('271k', 'under Section 271K', True), ('346', 'Sections 344, 345, and 346', True)]:
+            with self.subTest(number=number, text=text):
+                self.assertEqual(cites(number, text), cited)
+
+    def test_sections(self):
+        checker = Checker('See Section 80G(5)(viii) of the Income Tax Act, 1961, the First Schedule of the Code 2020 and Sections 53 to 56 of the Code. Not within 7 days.')
+        quote = 'Section 80G(5)(viii) of the Income Tax Act'
+        self.assertEqual(checker.sections([{'section': section, 'quote': quote} for section in (
+            'Section 80G(5)(viii) of the Income Tax Act, 1961', 'Section 80G(5)(viii) of the Income Tax Act, 1961',
+            'Sections 53 to 56 of the Code', 'Schedule VII', 'Section 7', 'Section 80G(5)(viii) of the Companies Act')]),
+            ['Section 80G(5)(viii) of the Income Tax Act, 1961', 'Sections 53 to 56 of the Code'])
+        evidence = checker.evidence['sections']
+        self.assertEqual(checker.sections([{'section': 'First Schedule of the Code 2020', 'quote': 'the First Schedule'}]), ['First Schedule of the Code 2020'])
+        self.assertEqual([entry['status'] for entry in evidence],
+                         ['supported', 'supported', 'inferred', 'rejected', 'rejected', 'rejected'])
+        self.assertEqual(checker.notes, ["evidence rejected section='Schedule VII': number not found in the source",
+                                         "evidence rejected section='Section 7': number not found in the source",
+                                         "evidence rejected section='Section 80G(5)(viii) of the Companies Act': "
+                                         'the Act is not named in the source'])
+
+    def test_due_dates_need_the_day_and_the_filing_on_the_line_and_the_year_nearby(self):
+        checker = Checker('April, 2026\n\n11th April: GSTR 1 under monthly scheme\n\n22nd April: GSTR 3B for category X\n\n'
+                          '24th April: GSTR 3B for category Y')
+        line = '11th April: GSTR 1 under monthly scheme'
+        due = lambda date, quote=line, label='': {'date': date, 'quote': quote, 'label': label}
+        check = lambda filing, *found: [str(day) for day, _ in checker.due_dates(filing, found)]
+        self.assertEqual(check('GSTR-1 under monthly scheme', due('2026-04-11')), ['2026-04-11'])
+        self.assertEqual(check('GSTR-3B for X category states', due('2026-04-22', '22nd April: GSTR 3B for category X')), ['2026-04-22'])
+        self.assertEqual(checker.notes, [])
+        for filing, found in [
+                ('GSTR-1', due('2027-04-11')), ('GSTR-1', due('2026-04-12')), ('GSTR-1', due('soon')),
+                ('GSTR-1', due('2026-04-11', '11th April: GSTR 1 and more')), ('Form 10B', due('2026-04-11')),
+                ('GSTR-3B', due('2026-04-11')), ('GSTR-3B category X', due('2026-04-24', '24th April: GSTR 3B for category Y'))]:
+            with self.subTest(filing=filing, found=found):
+                self.assertEqual(check(filing, found), [])
+        self.assertEqual(len(checker.notes), 7)
+        self.assertEqual(checker.due_dates('GSTR-1', [due('2026-04-11', label='March 2025')])[0][1], '')
+
+    def test_contributors_and_portals_have_to_be_named(self):
+        checker = Checker('Prepared by Pacta. File on the GST portal or https://incometax.gov.in/.')
+        entry = lambda name, quote='Prepared by Pacta': {'name': name, 'kind': 'organisation', 'quote': quote}
+        self.assertEqual([kept['name'] for kept in checker.contributors([entry('Pacta'), entry('Dasra'), entry('Pacta', 'Written by Pacta')])], ['Pacta'])
+        self.assertEqual([checker.portal(value) for value in ('GST portal', 'https://incometax.gov.in/', 'MCA portal')],
+                         ['GST portal', 'https://incometax.gov.in/', ''])
+
+    def test_names_match_without_titles_and_company_forms(self):
+        self.assertEqual(name_key('CA_Chhabil_Gadia'), name_key('Chhabil Gadia'))
+        self.assertEqual(name_key('Saathi Development Services LLP'), name_key('Saathi development services'))
+        self.assertNotEqual(name_key('CA'), '')
+
+
+class QuestionTests(SimpleTestCase):
+    HTML = ('<h3 id="bkmrk-a">1. Basics</h3><h4 id="bkmrk-q1">Q1. What is it?</h4><p>One</p><h5 id="bkmrk-more">More</h5><p>Two</p>'
+            '<h4 id="bkmrk-q2%3A">Q2. Who files?</h4><p>Three</p><h3 id="bkmrk-b">2. Other</h3><p>Four</p><h4>No anchor</h4>')
+
+    def test_a_question_runs_to_the_next_one_with_its_subheadings(self):
+        text, headings = questions.cut(self.HTML, 'https://x.example/p', SOURCES['jobs'](None).markdown)
+        self.assertEqual([heading.title for heading in headings.values()],
+                         ['1. Basics', 'Q1. What is it?', 'More', 'Q2. Who files?', '2. Other'])
+        self.assertIn('[[heading 2]]', text)
+        first, second = [questions.section(headings, number, {2, 4}) for number in (2, 4)]
+        self.assertTrue('One' in first and 'Two' in first and 'Three' not in first)
+        self.assertTrue('Three' in second and 'Four' not in second)
+        self.assertNotIn('[[', first + second)
+
+    def test_links_and_titles(self):
+        # The page's id holds a literal %3A; a browser decodes the fragment once before looking for it.
+        self.assertEqual(questions.link('https://x.example/p', 'bkmrk-q2%3A'), 'https://x.example/p#bkmrk-q2%253A')
+        for title, expected in [('Q1. What?', 'What?'), ('Q1.2 What?', 'What?'), ('Q3 What?', 'What?'), ('4) What?', 'What?'),
+                                ('10 dates to know', '10 dates to know'), ('80G renewal', '80G renewal')]:
+            self.assertEqual(questions.without_number(title), expected)
+
+
+def draft(**values):
+    return {'title': 'Renewal of registration', 'summary': 'Apply under section 16.', 'law_area': 'fcra', 'sections': [],
+            'contributors': [], 'posts': [], **values}
+
+
+@override_settings(ANTHROPIC_API_KEY='llm-secret')
+class IngestTests(TestCase):
+    def setUp(self):
+        self.area = LawArea.objects.create(name='FCRA', slug='fcra')
+        self.answers = {extract.CLASSIFY: {'kind': 'qa', 'reason': 'It asks.'}, extract.EXTRACT: draft()}
+        self.calls = []
+
+        def respond(secret, model, prompt, schema, text):
+            self.calls.append((model, prompt, text))
+            answer = self.answers[prompt]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer(text) if callable(answer) else answer, dict(USAGE)
+
+        self.enterContext(patch('catalog.llm._anthropic', side_effect=respond))
+        self.adapter = SOURCES['jobs'](None)
+
+    def topic(self, **values):
+        posts = {1: Post('Asha', 'curious.rabbit', NOW), 2: Post('Ravi', 'ravi', NOW + timedelta(days=1)),
+                 3: Post('Mina', 'mina', NOW + timedelta(days=2))}
+        return Item(**{'source': 'forum', 'source_id': '7', 'kind': '', 'options': ('qa', 'announcement', 'course', 'none'),
+                       'title': 'How to renew?', 'source_url': 'https://forum.example.org/t/x/7', 'updated_at': NOW, 'published_at': NOW,
+                       'asked_at': NOW, 'category': 'FCRA', 'posts': posts, 'text': 'Post 1 asks. Apply under section 16, says Ravi.',
+                       **values})
+
+    def run_items(self, *items, **options):
+        ingest = Ingest(self.adapter, **options)
+        for item in items:
+            ingest.process(item)
+        return ingest
+
+    def latest(self, **query):
+        return KnowledgeItem.objects.get(**query).get_latest_revision_as_object()
+
+    def test_a_question_becomes_an_unpublished_draft_credited_to_those_who_answered(self):
+        self.answers[extract.EXTRACT] = draft(posts=[1, 2, 3, 9], sections=[{'section': 'Section 16', 'quote': 'Apply under section 16'}],
+                                              contributors=[{'name': 'Ravi', 'kind': 'organisation', 'quote': 'says Ravi'}])
+        ingest = self.run_items(self.topic())
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.live, item.first_published_at, item.kind, item.slug), (False, None, 'qa', 'renewal-of-registration'))
+        saved = item.get_latest_revision_as_object()
+        self.assertEqual((saved.status, saved.law_area, saved.sections_cited, saved.body, saved.protected_fields),
+                         ('needs_review', self.area, ['Section 16'], '', []))
+        self.assertEqual((saved.asked_at, saved.answered_at), (NOW, NOW + timedelta(days=2)))
+        # The account that relays questions gets no credit, even when its post is named.
+        self.assertEqual([str(credit) for credit in saved.credits.all()], ['Ravi', 'Mina'])
+        self.assertEqual(list(Contributor.objects.values_list('live', 'needs_review', 'kind')), [(False, True, 'person')] * 2)
+        self.assertEqual(saved.review_note, 'evidence rejected post=9: no post with this number')
+        self.assertEqual([model for model, *_ in self.calls], ['claude-haiku-5-5', 'claude-sonnet-5-6'])
+        self.assertEqual((ingest.counts['LLM calls'], ingest.usage['input_tokens']), (2, 20))
+
+    def test_nobody_is_credited_for_an_unanswered_question(self):
+        self.run_items(self.topic())
+        saved = self.latest()
+        self.assertEqual((saved.status, saved.answered_at, list(saved.credits.all())), ('awaiting_answer', None, []))
+        self.assertFalse(Contributor.objects.exists())
+
+    def test_an_accepted_answer_is_always_credited(self):
+        self.run_items(self.topic(posts={1: Post('Asha', 'asha', NOW), 2: Post('Ravi', 'ravi', NOW, accepted=True)}))
+        self.assertEqual([str(credit) for credit in self.latest().credits.all()], ['Ravi'])
+
+    def test_known_contributors_are_reused(self):
+        known = Contributor.objects.create(kind='person', name='CA Chhabil Gadia', slug='gadia', aliases=['Chhabil G'])
+        self.answers[extract.EXTRACT] = draft(posts=[2, 3])
+        self.run_items(self.topic(posts={2: Post('Chhabil Gadia', 'x', NOW), 3: Post('chhabil_g', 'y', NOW)}))
+        self.assertEqual([credit.contributor for credit in self.latest().credits.all()], [known])
+
+    def test_items_without_a_kind_go_to_the_review_list(self):
+        self.answers[extract.CLASSIFY] = {'kind': 'none', 'reason': 'It is a greeting.'}
+        self.answers[extract.EXTRACT] = draft(posts=[2])
+        ingest = self.run_items(self.topic(), self.topic(source_id='8', options=(), review='Site Feedback.'))
+        self.assertEqual([(saved.kind, saved.review_note, saved.credits.count()) for saved in (self.latest(source_id='7'), self.latest(source_id='8'))],
+                         [('', 'It is a greeting.', 0), ('', 'Site Feedback.', 0)])
+        self.assertEqual([reason for *_, reason in ingest.review], ['It is a greeting.', 'Site Feedback.'])
+        # A rule decided the second one, and its identical draft request was answered from the stored response.
+        self.assertEqual([prompt for _, prompt, _ in self.calls], [extract.CLASSIFY, extract.EXTRACT])
+
+    def test_unchanged_items_make_no_call_and_no_write(self):
+        self.run_items(self.topic())
+        revisions = KnowledgeItem.objects.get().revisions.count()
+        ingest = self.run_items(self.topic())
+        self.assertEqual((ingest.counts['unchanged'], len(self.calls)), (1, 2))
+        # Forced, the stored responses answer the same requests.
+        ingest = self.run_items(self.topic(), force=True)
+        self.assertEqual((ingest.counts['LLM calls'], ingest.counts['LLM answers reused'], len(self.calls)), (0, 2, 2))
+        self.assertEqual(KnowledgeItem.objects.get().revisions.count(), revisions)
+        self.run_items(self.topic(updated_at=NOW + timedelta(days=1), text='Now apply under section 16 in Form FC-3C.'))
+        self.assertEqual((len(self.calls), KnowledgeItem.objects.count()), (4, 1))
+
+    def test_a_published_record_stays_as_it_is_and_protected_fields_are_kept(self):
+        self.run_items(self.topic())
+        item = self.latest()
+        item.summary = 'Edited'
+        item.save_revision(user=get_user_model().objects.create_user('editor')).publish()
+        self.answers[extract.EXTRACT] = draft(title='Renewing registration', summary='Apply again.')
+        self.run_items(self.topic(text='Apply again.'))
+        published = KnowledgeItem.objects.get()
+        self.assertEqual((published.title, published.summary, published.live, published.has_unpublished_changes, published.source_review_required),
+                         ('Renewal of registration', 'Edited', True, True, True))
+        saved = published.get_latest_revision_as_object()
+        self.assertEqual((saved.title, saved.summary, saved.protected_fields), ('Renewing registration', 'Edited', ['summary']))
+
+    def test_locked_records_are_left_for_the_next_run(self):
+        self.run_items(self.topic())
+        KnowledgeItem.objects.update(locked=True)
+        for _ in range(2):
+            ingest = self.run_items(self.topic(text='Apply under section 16 again.'))
+            self.assertEqual((ingest.counts['locked by an editor'], ingest.counts['unchanged']), (1, 0))
+        self.assertEqual(self.latest().revisions.count(), 1)
+
+    def test_a_refused_summary_is_left_empty_and_a_refused_title_falls_back(self):
+        self.answers[extract.EXTRACT] = draft(title='Renewal in 2031', summary='Pay Rs. 900.')
+        ingest = self.run_items(self.topic())
+        saved = self.latest()
+        self.assertEqual((saved.title, saved.summary), ('How to renew?', ''))
+        self.assertIn("evidence rejected summary='Pay Rs. 900.': not in the source: 900", saved.review_note)
+        self.assertEqual(len(ingest.notes), 2)
+        self.assertEqual(SourceRecord.objects.get().notes, [note for *_, note in ingest.notes])
+
+    def test_titles_can_repeat_or_have_no_latin_letters(self):
+        titles = iter(['Same', 'Same', 'नवीनीकरण'])
+        self.answers[extract.EXTRACT] = lambda text: draft(title=next(titles))
+        self.run_items(*[self.topic(source_id=str(n), text=f'Same नवीनीकरण apply under section 16 {n}') for n in range(3)])
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('slug', flat=True)), ['same', 'same-2', 'forum-2'])
+
+    def faq(self, html=QuestionTests.HTML, **values):
+        return Item(**{'source': 'library', 'source_id': 'page-5', 'kind': 'qa', 'title': 'FAQ', 'category': 'Labour Codes (Pacta)', 'html': html,
+                       'text': 'By Asha Rao', 'source_url': 'https://library.example.org/p', 'updated_at': NOW, 'published_at': NOW, **values})
+
+    def test_each_question_of_an_faq_page_is_a_record_that_links_to_it(self):
+        self.answers[extract.SPLIT] = {'questions': [2, 4, 99], 'contributors': [
+            {'name': 'Pacta', 'kind': 'organisation', 'quote': 'Labour Codes (Pacta)'}, {'name': 'Dasra', 'kind': 'organisation', 'quote': 'Dasra'}]}
+        self.answers[extract.EXTRACT] = lambda text: draft(title='What is it?' if 'One' in text else 'Who files?', summary='')
+        ingest = self.run_items(self.faq())
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('title', 'source_id', 'source_url', 'status')), [
+            ('What is it?', 'page-5#bkmrk-q1', 'https://library.example.org/p#bkmrk-q1', 'needs_review'),
+            ('Who files?', 'page-5#bkmrk-q2%3A', 'https://library.example.org/p#bkmrk-q2%253A', 'needs_review')])
+        self.assertEqual([str(credit) for credit in self.latest(title='Who files?').credits.all()], ['Pacta'])
+        self.assertEqual([note for *_, note in ingest.notes], ["evidence rejected contributor='Dasra': name not found in the source"])
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.run_items(self.faq()).counts['unchanged'], 1)
+        # Editing one answer costs the page's own call and that question's.
+        self.answers[extract.SPLIT] = {**self.answers[extract.SPLIT], 'questions': [2]}
+        self.run_items(self.faq(html=QuestionTests.HTML.replace('One', 'One more'), updated_at=NOW + timedelta(days=1)))
+        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
+
+    def test_an_faq_page_without_questions_goes_to_the_review_list(self):
+        self.answers[extract.SPLIT] = {'questions': [], 'contributors': []}
+        self.run_items(self.faq())
+        self.assertEqual((self.latest().kind, self.latest().review_note.splitlines()[0]), ('', 'No questions were found on this FAQ page.'))
+
+    def test_a_locked_question_holds_back_the_page_but_not_the_other_questions(self):
+        self.answers[extract.SPLIT] = {'questions': [2, 4], 'contributors': []}
+        self.answers[extract.EXTRACT] = lambda text: draft(title='What is it?' if 'One' in text else 'Who files?', summary='')
+        self.run_items(self.faq())
+        KnowledgeItem.objects.filter(title='What is it?').update(locked=True)
+        self.answers[extract.EXTRACT] = lambda text: draft(title='What is it exactly?' if 'One' in text else 'Who files now?', summary='')
+        page = self.faq(html=QuestionTests.HTML.replace('One', 'One exactly').replace('Three', 'Three now'), updated_at=NOW + timedelta(days=1))
+        self.run_items(page)
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('title', flat=True)), ['What is it?', 'Who files now?'])
+        self.assertEqual(self.run_items(page).counts['locked by an editor'], 1)
+
+    def test_a_calendar_becomes_one_deadline_for_each_filing(self):
+        filing = lambda name, *dates, **values: {
+            'name': name, 'title': name, 'summary': '', 'law_area': '', 'sections': [], 'applies_to': '', 'applies_to_quote': '', 'portal': '',
+            'due_dates': [{'date': date, 'label': '', 'quote': quote} for date, quote in dates], **values}
+        text = 'April, 2026\n\n15th April: EPF and ESI\n\nMay, 2026\n\n15th May: EPF and ESI\n\nEvery employer files on the EPFO portal.'
+        april, may = ('2026-04-15', '15th April: EPF and ESI'), ('2026-05-15', '15th May: EPF and ESI')
+        self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [
+            filing('EPF', may, april, applies_to='Every employer', applies_to_quote='Every employer files', portal='EPFO portal'),
+            filing('ESI', april, ('2026-06-15', '15th May: EPF and ESI')), filing('GST', april)]}
+        page = Item(source='library', source_id='page-9', kind='deadline', title='Compliance Calendar', source_url='https://library.example.org/c',
+                    updated_at=NOW, published_at=NOW, text=text)
+        ingest = self.run_items(page)
+        epf, esi = [each.get_latest_revision_as_object() for each in KnowledgeItem.objects.order_by('pk')]
+        self.assertEqual((epf.kind, epf.applies_to, epf.portal, epf.source_id), ('deadline', 'Every employer', 'EPFO portal', 'page-9#epf'))
+        self.assertEqual([str(due) for due in epf.due_dates.all()], ['2026-04-15', '2026-05-15'])
+        self.assertEqual([str(due) for due in esi.due_dates.all()], ['2026-04-15'])
+        self.assertEqual(len(ingest.notes), 3)  # A date from the wrong line, a filing on nobody's line, and that filing itself.
+        self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', april)]}
+        page.updated_at += timedelta(days=1)
+        page.text += ' '
+        self.run_items(page)
+        self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
+
+    def job(self, pk='1', closes_at=None, **values):
+        return Item(**{'source': 'jobs', 'source_id': pk, 'kind': JOB, 'title': 'Accountant', 'source_url': f'https://aikyamjobs.org/jobs/{pk}',
+                       'updated_at': NOW, 'published_at': NOW, 'text': 'Keep the books of accounts',
+                       'data': {'excerpt': 'Keep', 'location': '', 'job_type': '', 'salary': '', 'skills': ['Tally'], 'closes_at': closes_at}, **values})
+
+    def test_finance_jobs_become_drafts_and_the_rest_are_remembered(self):
+        self.answers[extract.RELEVANCE] = lambda text: {'area': 'accounts' if 'books' in text else '', 'quote': 'Keep the books'}
+        teacher = self.job('2', text='Teach')
+        ingest = self.run_items(self.job(), teacher, self.job('3', closes_at=NOW))
+        self.assertEqual(list(JobListing.objects.values_list('source_id', 'area', 'live')), [('1', 'accounts', False)])
+        self.assertEqual((ingest.counts['not a finance job'], ingest.counts['closing date passed'], len(self.calls)), (1, 1, 2))
+        self.assertEqual(self.run_items(self.job(), teacher).counts['unchanged'], 2)
+        # A changed job that is already listed follows the feed without another call, and keeps an editor's area.
+        listing = JobListing.objects.get()
+        listing.area = 'finance'
+        listing.save_revision()
+        self.run_items(self.job(title='Senior accountant', updated_at=NOW + timedelta(days=1)))
+        saved = JobListing.objects.get().get_latest_revision_as_object()
+        self.assertEqual((saved.title, saved.area, len(self.calls)), ('Senior accountant', 'finance', 2))
+
+    def test_jobs_are_dropped_when_they_close_or_leave_the_feed(self):
+        future = datetime.now(timezone.utc) + timedelta(days=1)
+        for pk, closes_at in [('1', None), ('2', future), ('3', NOW), ('4', None)]:
+            job = JobListing(source_id=pk, title=pk, area='audit', source_url='https://aikyamjobs.org/x', closes_at=closes_at)
+            job.save()
+            job.save_revision().publish()
+        listed = lambda: set(JobListing.open_now().values_list('source_id', flat=True))
+        self.assertEqual(listed(), {'1', '2', '4'})
+        ingest = self.run_items()
+        ingest.follow_feed({'1', '2', '3'})
+        self.assertEqual((listed(), ingest.counts['jobs that left the feed']), ({'1', '2'}, 1))
+        # Publishing an older revision does not bring it back; the feed does.
+        JobListing.objects.get(source_id='4').latest_revision.publish()
+        self.assertEqual(listed(), {'1', '2'})
+        ingest.follow_feed({'1', '2', '3', '4'})
+        self.assertEqual(listed(), {'1', '2', '4'})
+
+    # The command
+
+    def command(self, *items, options=(), source='forum'):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(type(self.adapter), 'calls', side_effect=lambda: iter(items)), patch.dict(SOURCES, {'forum': SOURCES['jobs']}):
+            try:
+                call_command('ingest_source', source, *options, stdout=out, stderr=err)
+            except CommandError as error:
+                err.write(str(error))
+        return out.getvalue(), err.getvalue()
+
+    def test_dry_run_counts_without_calls_or_writes(self):
+        self.run_items(self.topic())
+        before = len(self.calls), LLMRequest.objects.count(), SourceRecord.objects.count()
+        out, err = self.command(self.topic(), self.topic(source_id='8'), self.faq(), self.job(), options=['--dry-run'])
+        self.assertIn('unchanged: 1', out)
+        self.assertIn('at most: 3 to classify, about 3 to extract', out)
+        self.assertEqual((len(self.calls), LLMRequest.objects.count(), SourceRecord.objects.count()), before)
+        self.assertEqual((KnowledgeItem.objects.count(), JobListing.objects.count(), err), (1, 0, ''))
+
+    def test_limit_counts_new_items_only_and_the_cost_is_printed(self):
+        self.run_items(self.topic())
+        out, _ = self.command(self.topic(), *[self.topic(source_id=str(n), text=f'Apply under section 16. {n}') for n in range(8, 11)],
+                              options=['--limit', '2'])
+        self.assertEqual(KnowledgeItem.objects.count(), 3)
+        for line in ('2 new or changed items', 'unchanged: 1', 'LLM calls made: 4', 'input_tokens: 40'):
+            self.assertIn(line, out)
+
+    def test_a_failing_item_is_reported_and_tried_again_and_three_in_a_row_stop_the_run(self):
+        self.answers[extract.CLASSIFY] = LLMError('HTTP 500', USAGE)
+        items = [self.topic(source_id=str(n), text=str(n)) for n in range(5)]
+        out, err = self.command(*items)
+        self.assertEqual(len(self.calls), 3)
+        self.assertIn('Items that failed: 0, 1, 2', err)
+        self.assertIn('input_tokens: 30', out)
+        self.assertNotIn('llm-secret', out + err)
+        self.assertFalse(SourceRecord.objects.exists() or KnowledgeItem.objects.exists())
+
+    def test_the_key_has_to_be_set(self):
+        with override_settings(ANTHROPIC_API_KEY=''):
+            self.assertIn('ANTHROPIC_API_KEY is not set', self.command(self.topic())[1])
