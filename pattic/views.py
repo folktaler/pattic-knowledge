@@ -200,12 +200,14 @@ def record(request, kind, slug):
     plural, _ = KINDS[item.kind]
     area = item.public_law_area
     trail = [(area.name, 'law', area.slug)] if area else [(plural, c.KIND_PATHS[item.kind])]
+    status, rows = STATUS_LABELS[item.status], related(item)
+    has_pdf = settings.PATTIC_TYPST_KEY and not pdf.refused(request, item, status, rows)
     return render(request, 'pattic/record.html', {
-        'item': item, 'status_label': STATUS_LABELS[item.status], 'source_button': source_button(item),
-        'pdf_url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf', args=[item.slug]) if settings.PATTIC_TYPST_KEY else '',
+        'item': item, 'status_label': status, 'source_button': source_button(item),
+        'pdf_url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf', args=[item.slug]) if has_pdf else '',
         'nav_path': reverse(c.KIND_PATHS[item.kind]),
         'crumb': {'label': trail[0][0], 'url': reverse(trail[0][1], args=trail[0][2:])},
-        'related': related(item),
+        'related': rows,
         'edit_url': reverse('wagtailsnippets_pattic_knowledgeitem:edit', args=[item.pk])
                     if request.user.has_perm('pattic.change_knowledgeitem') else '',
         'ld': seo.record(request, item),
@@ -222,8 +224,10 @@ def record_pdf(request, kind, slug):
     try:
         content = pdf.render(request, item, STATUS_LABELS[item.status], related(item))
     except pdf.PdfError as error:
-        logger.error('No PDF for %s: %s', item.slug, error)
-        return render(request, 'pattic/pdf_error.html', {'item': item, 'refused': error.refused}, status=503)
+        if not error.known:
+            logger.error('No PDF for %s: %s', item.slug, error)
+        return render(request, 'pattic/pdf_error.html', {'item': item, 'refused': error.refused},
+                      status=404 if error.refused else 503)
     return HttpResponse(content, content_type='application/pdf', headers={
         'Content-Disposition': f'attachment; filename="{item.slug}.pdf"',
         # Search engines should list the page rather than its PDF.

@@ -69,9 +69,9 @@
 #let markdown(source) = {
   import "@preview/cmarker:0.1.10"
   cmarker.render(source, raw-typst: false, h1-level: 3, scope: (
-    // Nothing is sent beside the text, and only web addresses become links, as on the site.
+    // Nothing is sent beside the text, and only web and email addresses become links, as on the site.
     image: (source, alt: none, ..args) => if alt != none { alt },
-    link: (target, body) => if type(target) == str and target.starts-with(regex("https?://")) { link(target, text(fill: blue, body)) } else { body },
+    link: (target, body) => if type(target) == str and target.starts-with(regex("(?i)(https?://|mailto:)")) { link(target, text(fill: blue, body)) } else { body },
   ))
 }
 

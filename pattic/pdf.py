@@ -1,12 +1,16 @@
 """One record as an A4 PDF: the record page's own details, laid out by typst-service (typst/pattic-card.typ)."""
 import hashlib
+import http.client
 import json
+import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 from django.utils import timezone
 from django.utils.dateformat import format as date_format
 
@@ -16,25 +20,48 @@ from . import choices as c
 from .sources.base import NoRedirect
 
 VERSION = 1  # The shape of the data, named in the template's first line.
-TIMEOUT = 20  # Seconds without an answer. A card takes under one second; the service gives up its own queue after 10.
+TIMEOUT = 5  # Seconds without an answer. A card takes under one second.
 KEEP = 60 * 60 * 24 * 30
+KEEP_REFUSED = 60 * 60 * 24  # The service may get a font that it lacks now.
+KEEP_FAILED = 30  # Seconds before the service is asked again.
+DOWN = 'pattic-pdf:down'
+# PDFs one web process makes or waits for at once. docker/start.sh gives each process 4 threads, so 2 stay for pages.
+SLOTS = threading.BoundedSemaphore(2)
 # Part of the cache key, so that a new layout is not hidden behind kept PDFs. Deploy typst-service's copy first.
 TEMPLATE = Path(__file__).with_name('typst').joinpath('pattic-card.typ').read_text()
 COLOURS = {c.Kind.QA: '#003bb2', c.Kind.ANNOUNCEMENT: '#8a4b00', c.Kind.DEADLINE: '#a3122d', c.Kind.COURSE: '#1f6b3a',
            c.Kind.CONCEPT: '#5b3aa8'}
+PASSED = 'Date passed'
+# The site prints raw HTML as text, but the card's Markdown reader drops it, so every < is escaped except in code, in an
+# <address> that is a link, and where it is escaped already.
+NOT_HTML = re.compile(r'\\.|(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)*?(?<!`)\1(?!`)'
+                      r'|<(?:(?:https?://|mailto:)[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>|<', re.S | re.I)
 DISCLAIMER = ('This content is for educational purposes. Laws change. Check the source and consult a qualified professional '
               'for your own case.')
 
 
 class PdfError(Exception):
-    """No PDF. refused: the service will not lay this record out, so trying again does not help."""
-    def __init__(self, message, refused=False):
+    """No PDF. refused: the service will not lay this record out, so trying again does not help. down: it did not answer.
+    known: remembered from an earlier request, which logged it."""
+    def __init__(self, message, refused=False, down=False, known=False):
         super().__init__(message)
-        self.refused = refused
+        self.refused, self.down, self.known = refused, down, known
 
 
 def day(value):
     return date_format(timezone.localtime(value) if hasattr(value, 'hour') else value, 'j M Y') if value else ''
+
+
+def passed(item):
+    return bool(item.last_due and not item.next_due)
+
+
+def due_dates(item):
+    today = timezone.localdate()
+    rows = [[day(due.due_on), due.label, PASSED if due.due_on < today else ''] for due in item.all_due_dates]
+    if not any(mark for *_, mark in rows):
+        return {'columns': ['Date', 'For'], 'rows': [row[:2] for row in rows]}
+    return {'columns': ['Date', 'For', ''], 'rows': rows}
 
 
 def card(request, item, status, related):
@@ -44,7 +71,7 @@ def card(request, item, status, related):
     credit_label = 'Answered by' if item.kind == c.Kind.QA else 'Credit'
     source = f'PATTIC {item.get_source_display()}'.strip()
     if item.kind == c.Kind.DEADLINE:
-        boxes = [('Due', day(item.next_due or item.last_due) or 'No date listed', ''),
+        boxes = [('Due', day(item.next_due or item.last_due) or 'No date listed', PASSED if passed(item) else ''),
                  ('Applies to', item.applies_to or 'See the original page', ''),
                  ('Where to file', item.portal or 'See the original page', '')]
     else:
@@ -63,10 +90,9 @@ def card(request, item, status, related):
         sections.append({'heading': 'Question', 'lines': [item.question]})
     if item.body:
         heading = {c.Kind.QA: 'Short answer', c.Kind.CONCEPT: 'In plain words'}.get(item.kind, 'Summary')
-        sections.append({'heading': heading, 'markdown': item.body})
+        sections.append({'heading': heading, 'markdown': NOT_HTML.sub(lambda match: '\\<' if match[0] == '<' else match[0], item.body)})
     if item.kind == c.Kind.DEADLINE and item.all_due_dates:
-        sections.append({'heading': 'Due dates', 'table': {
-            'columns': ['Date', 'For'], 'rows': [[day(due.due_on), due.label] for due in item.all_due_dates]}})
+        sections.append({'heading': 'Due dates', 'table': due_dates(item)})
     sections.append({'heading': 'Details', 'details': [[label, text] for label, text in [
         ('Law area', area), ('Sections cited', '; '.join(item.sections_cited)), (credit_label, credits),
         ('Asked', day(item.asked_at)), ('Answered', day(item.answered_at)),
@@ -76,6 +102,7 @@ def card(request, item, status, related):
         sections.append({'heading': 'Related', 'lines': [
             f'{row.get_kind_display()}: {row.title}'
             + (f', due {day(row.next_due or row.last_due)}' if row.kind == c.Kind.DEADLINE and row.last_due else '')
+            + (f' ({PASSED.lower()})' if row.kind == c.Kind.DEADLINE and passed(row) else '')
             for row in related]})
     site = PipelineSettings.load(request_or_site=request).site_name
     return {
@@ -88,9 +115,10 @@ def card(request, item, status, related):
     }
 
 
+LOST = (OSError, ValueError, http.client.HTTPException)  # Unreachable, too slow, or cut off.
+
+
 def lay_out(data):
-    if not settings.PATTIC_TYPST_KEY:
-        raise PdfError('PATTIC_TYPST_KEY is not set.')
     # Cloudflare refuses urllib's own User-Agent.
     request = urllib.request.Request(
         f'{settings.PATTIC_TYPST_URL}/pattic-card', json.dumps({'version': VERSION, 'data': data}).encode(),
@@ -100,21 +128,69 @@ def lay_out(data):
             pdf = response.read()
     except urllib.error.HTTPError as error:
         with error:
-            raise PdfError(f'{error.code}: {error.read(500).decode(errors="replace")}', error.code in (400, 413, 422)) from error
-    except (OSError, ValueError, urllib.error.URLError) as error:  # Unreachable, too slow, or cut off.
-        raise PdfError(repr(error)) from error
+            try:
+                reason = error.read(500).decode(errors='replace')
+            except LOST as lost:
+                reason = repr(lost)
+        raise PdfError(f'{error.code}: {reason}', refused=error.code in (400, 413, 422)) from error
+    except LOST as error:
+        raise PdfError(repr(error), down=True) from error
     if not pdf.startswith(b'%PDF'):
         raise PdfError('The answer is not a PDF.')
     return pdf
 
 
+def cache_key(data):
+    printed = json.dumps([VERSION, TEMPLATE, settings.PATTIC_TYPST_URL, data], sort_keys=True).encode()
+    return f'pattic-pdf:{hashlib.sha256(printed).hexdigest()}'
+
+
+def refused(request, item, status, related):
+    """Whether the service has said that it cannot lay this record out as it is now."""
+    return caches['pdf'].get(f'{cache_key(card(request, item, status, related))}:failed') == 'refused'
+
+
+def kept(key):
+    """The PDF or None. A failure that is still remembered is raised again."""
+    if pdf := caches['pdf'].get(key):
+        return pdf
+    if failed := caches['pdf'].get(f'{key}:failed') or caches['pdf'].get(DOWN):
+        raise PdfError(f'Remembered: {failed}', refused=failed == 'refused', known=True)
+
+
+def make(key, data):
+    try:
+        pdf = lay_out(data)
+    except PdfError as error:
+        caches['pdf'].set(DOWN if error.down else f'{key}:failed', 'refused' if error.refused else 'failed',
+                          KEEP_REFUSED if error.refused else KEEP_FAILED)
+        raise
+    caches['pdf'].set(key, pdf, KEEP)
+    return pdf
+
+
 def render(request, item, status, related):
     """The PDF, kept until something printed on it changes, which includes a credited name or the next due date."""
+    if not settings.PATTIC_TYPST_KEY:
+        raise PdfError('PATTIC_TYPST_KEY is not set.')
     data = card(request, item, status, related)
-    printed = json.dumps([VERSION, TEMPLATE, settings.PATTIC_TYPST_URL, data], sort_keys=True).encode()
-    key = f'pattic-pdf:{hashlib.sha256(printed).hexdigest()}'
-    pdf = cache.get(key)
-    if pdf is None:
-        pdf = lay_out({**data, 'made': f'{request.get_host()} · PDF made {day(timezone.now())}'})
-        cache.set(key, pdf, KEEP)
-    return pdf
+    key = cache_key(data)
+    if pdf := kept(key):
+        return pdf
+    if not SLOTS.acquire(blocking=False):
+        raise PdfError('Too many PDFs are being made.')
+    try:
+        # One request makes the PDF, in whichever web process; others for the same record wait for it.
+        making, until = f'{key}:making', time.monotonic() + TIMEOUT
+        while not caches['pdf'].add(making, 1, 2 * TIMEOUT):
+            if time.monotonic() > until:
+                raise PdfError('Another request is still making this PDF.')
+            time.sleep(0.2)
+            if pdf := kept(key):
+                return pdf
+        try:
+            return kept(key) or make(key, {**data, 'made': f'{request.get_host()} · PDF made {day(timezone.now())}'})
+        finally:
+            caches['pdf'].delete(making)
+    finally:
+        SLOTS.release()
