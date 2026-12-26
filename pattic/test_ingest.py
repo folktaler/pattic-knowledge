@@ -331,6 +331,7 @@ class IngestTests(TestCase):
         named = [{'name': 'Ravi', 'kind': 'person', 'quote': 'says Ravi'}]
         for source, found, credited in [('newsletter', [], ['PATTIC']), ('library', [], ['PATTIC']), ('newsletter', named, ['Ravi']), ('forum', [], []),
                                         ('newsletter', [{'name': 'Team PATTIC', 'kind': 'organisation', 'quote': 'By Team PATTIC'}], ['PATTIC']),
+                                        ('newsletter', [{'name': 'The pattic team', 'kind': 'organisation', 'quote': 'From the pattic team'}], ['PATTIC']),
                                         ('library', [{'name': 'Library', 'kind': 'organisation', 'quote': 'Source: Library, Risks'}], ['PATTIC']),
                                         # A name the evidence does not support waits for an editor.
                                         ('library', [*named, {**named[0], 'quote': 'by Ravi'}][1:], [])]:
@@ -338,7 +339,7 @@ class IngestTests(TestCase):
                 KnowledgeItem.objects.all().delete()
                 self.answers[extract.EXTRACT] = draft(contributors=found)
                 # Its own text for each case: a stored answer is reused for the same one.
-                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {len(found)}, Source: Library, Risks, By Team PATTIC, says Ravi. Apply under section 16.'))
+                self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {len(found)}, Source: Library, Risks, By Team PATTIC, From the pattic team, says Ravi. Apply under section 16.'))
                 self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
         self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
 
