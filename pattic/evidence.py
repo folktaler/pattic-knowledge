@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from catalog import evidence
 from catalog.evidence import MONTHS, TENS, WORDS, canonical, locate
 
+VERSION = '1'  # Bump when a check or a crediting rule changes: pattic.ingest then takes every item's new reading.
+
 # "One" that counts nothing: "one of them", "the one that applies", "a different one", "if it has one". Not "one month"
 # or "one director".
 ONE = re.compile(r'\bone\s+(?:of|or|another|where|whose|with|using|for|the|in\s+which)\b|\bno[\s-]one\b|'
@@ -98,10 +100,8 @@ class Checker:
         self.dates = dates(source)
         self.figures = figures(source)
         self.evidence, self.notes = {}, []
-        self.refused = []  # (name, value) of everything that this reading refused.
 
     def reject(self, name, value, reason):
-        self.refused.append((name, value))
         self.notes.append(f'evidence rejected {name}={value!r}: {reason}')
 
     def has(self, quote):
@@ -246,37 +246,6 @@ class Checker:
 # Words that do not say which filing a calendar line is about.
 COMMON = set('a an and annual by category filing for form in is monthly of on or quarterly return returns scheme state states statement the to under'.split())
 LAW_NAMES = {'section', 'sections', 'rule', 'rules', 'schedule', 'article', 'regulation', 'clause'}
-
-
-def passage(name, names, text):
-    """What a calendar says of one of its filings (names): the lines that fit its name best, with the plain lines after
-    them or under their heading. A line of several filings, "15th June: EPF; Form 16", counts by its parts."""
-    words = {each: set(canonical(each).split()) - COMMON for each in names}
-
-    def fits(line):
-        held, best = set(canonical(line).split()), {}
-        for each, own in words.items():
-            # The 1 of GSTR-1 alone says nothing.
-            telling = {word for word in own if len(word) > 1 and not word.isdigit()} or own
-            best[each] = len(own & held) if telling & held else 0
-        top = max(best.values())
-        return top > 0, top > 0 and best[name] == top
-
-    kept, section, follows = [], False, False
-    for line in filter(None, map(str.strip, text.splitlines())):
-        row, dated = line.startswith('|'), bool(dates(line))
-        parts = [(part.strip(), *fits(part)) for part in (line.split(';') if dated and not row else [line])]
-        own, named = [part for part, _, mine in parts if mine], any(some for _, some, _ in parts)
-        if line.startswith('#'):
-            section = follows = bool(own)
-        elif named:
-            follows = bool(own)
-        else:
-            if row or dated:
-                follows = section
-            own = [line] if follows else []
-        kept += own
-    return kept
 
 
 def hundreds(found):

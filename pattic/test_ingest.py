@@ -11,8 +11,8 @@ from catalog.models import LLMRequest
 from web.templatetags.web import markdown
 
 from . import extract, privacy, questions
-from .evidence import Checker, cites, passage
-from .ingest import Ingest, name_key
+from .evidence import Checker, cites
+from .ingest import Ingest, is_government, name_key
 from .models import Contributor, JobListing, KnowledgeItem, LawArea, SourceRecord
 from .sources import SOURCES
 from .sources.base import Item, Post
@@ -303,9 +303,10 @@ class IngestTests(TestCase):
         self.assertEqual(set(titles.values()), {extract.TITLE['description']})
 
     def test_wording_stays_while_the_source_text_does(self):
+        posts = {1: Post('Asha', 'asha', NOW), **{n: post for n, post in self.topic().posts.items() if n > 1}}
         self.answers[extract.EXTRACT] = draft(title='How do we renew?', question='How do we renew?', short_answer='Apply.', posts=[2],
                                               sections=[{'section': 'Under section 16', 'quote': 'under section 16'}])
-        self.run_items(self.topic())
+        self.run_items(self.topic(posts=posts))
         wording = lambda: tuple(getattr(self.latest(), name) for name in ('title', 'summary', 'question', 'body', 'sections_cited'))
         first = wording()
         self.assertEqual(self.latest().answered_at, NOW + timedelta(days=1))
@@ -313,7 +314,7 @@ class IngestTests(TestCase):
         LawArea.objects.update(description='Foreign contributions.')
         self.answers[extract.EXTRACT] = draft(title='Which form renews it?', summary='Apply again.', question='Which form?', short_answer='Apply again.', posts=[2, 3],
                                               sections=[{'section': 'section 16', 'quote': 'under section 16'}])
-        later = self.topic(updated_at=NOW + timedelta(days=1))
+        later = self.topic(posts=posts, updated_at=NOW + timedelta(days=1))
         self.assertEqual(self.run_items(later).counts['LLM calls'], 1)
         self.assertEqual(wording(), first)
         # Mina's reply is not behind the wording that stays.
@@ -323,7 +324,7 @@ class IngestTests(TestCase):
         self.assertEqual(behind(), (['Ravi', 'Mina'], NOW + timedelta(days=2)))
         self.assertEqual(wording(), ('Which form renews it?', 'Apply again.', 'Which form?', 'Apply again.', ['section 16']))
         self.answers[extract.EXTRACT] = draft(title='How do we apply again?', posts=[2])
-        self.run_items(self.topic(text='Apply under section 16 again, says Ravi.'))
+        self.run_items(self.topic(posts=posts, text='Apply under section 16 again, says Ravi.'))
         self.assertEqual(self.latest().title, 'How do we apply again?')
 
     def reread(self, **values):
@@ -333,21 +334,86 @@ class IngestTests(TestCase):
         self.run_items(self.topic(**{**self.same, 'updated_at': NOW + timedelta(days=len(self.calls))}))
         return self.latest()
 
-    def test_a_refusal_wins_over_wording_that_would_stay(self):
-        good = {'title': 'How do we renew?', 'summary': 'Apply.', 'question': 'How?', 'short_answer': 'Apply.', 'posts': [2],
-                'sections': [{'section': 'Section 16', 'quote': 'x'}], 'identifying': []}
-        self.same = {}
-        for field, name, bad in [('title', 'title', 'Renewal in 2031?'), ('summary', 'summary', 'Pay Rs. 900.'),
-                                 ('question', 'question', 'By 2031?'), ('short_answer', 'body', 'Pay Rs. 900.')]:
-            with self.subTest(field=field):
+    GOOD = {'title': 'How do we renew?', 'summary': 'Apply.', 'question': 'How?', 'short_answer': 'Apply.', 'posts': [2]}
+
+    def ordinary(self, **values):
+        """A topic that is not from the relay account."""
+        self.same = {'posts': {1: Post('Asha', 'asha', NOW), **{n: post for n, post in self.topic().posts.items() if n > 1}}, **values}
+
+    def reading(self, saved):
+        return (saved.title, saved.summary, saved.question, saved.body, saved.sections_cited, [str(credit) for credit in saved.credits.all()],
+                saved.answered_at, saved.review_note)
+
+    def test_a_refusal_in_a_later_reading_leaves_a_clean_one_as_it_is(self):
+        self.ordinary()
+        first = self.reading(self.reread(**self.GOOD))
+        for bad in ({'title': 'Renewal in 2031?'}, {'title': ''}, {'summary': 'Pay Rs. 900.'}, {'summary': ''}, {'question': 'By 2031?'},
+                    {'short_answer': 'Pay Rs. 900.'}, {'sections': [{'section': 'Section 99', 'quote': 'x'}]}, {'posts': [3, 9]}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.reading(self.reread(**{**self.GOOD, **bad})), first)
+
+    def test_a_reading_with_a_refusal_is_replaced_as_a_whole(self):
+        self.ordinary()
+        better = {**self.GOOD, 'title': 'How to apply?', 'summary': 'Apply again.', 'posts': [3]}
+        for bad in ({'title': 'Renewal in 2031?'}, {'title': ''}, {'summary': 'Pay Rs. 900.'}, {'summary': ''}, {'short_answer': 'Pay Rs. 900.'},
+                    {'short_answer': ''}, {'sections': [{'section': 'Section 99', 'quote': 'x'}]}):
+            with self.subTest(bad=bad):
                 KnowledgeItem.objects.all().delete()
-                self.assertTrue(getattr(self.reread(**good), name))
-                saved = self.reread(**{**good, field: bad})
-                self.assertEqual(getattr(saved, name), 'How to renew?' if field == 'title' else '')
-                self.assertIn('evidence rejected', saved.review_note)
-        # Once refused, the field is filled by the first reading that is not, together with the rest.
-        saved = self.reread(**{**good, 'title': 'How to apply?'})
-        self.assertEqual((saved.title, saved.body), ('How to apply?', 'Apply.'))
+                self.reread(**{**self.GOOD, **bad})
+                saved = self.reread(**better)
+                self.assertEqual(self.reading(saved), ('How to apply?', 'Apply again.', 'How?', 'Apply.', [], ['Mina'], NOW + timedelta(days=2), ''))
+
+    def test_a_stricter_check_replaces_a_reading_that_an_older_one_let_through(self):
+        self.ordinary()
+        self.reread(**self.GOOD)
+        with patch('pattic.ingest.VERSION', 'next'):
+            self.assertEqual(self.reread(**{**self.GOOD, 'summary': 'Pay Rs. 900.'}).summary, '')
+
+    def test_a_credit_that_was_refused_is_added_by_a_later_reading(self):
+        self.ordinary(source='newsletter', kind='announcement', options=(), posts={}, text='By Ravi. Apply under section 16.')
+        entry = lambda quote: [{'name': 'Ravi', 'kind': 'person', 'quote': quote}]
+        saved = self.reread(contributors=entry('Written by Ravi'))
+        self.assertEqual((saved.credits.count(), 'evidence rejected contributor' in saved.review_note), (0, True))
+        saved = self.reread(contributors=entry('By Ravi'))
+        self.assertEqual(([str(credit) for credit in saved.credits.all()], saved.review_note), (['Ravi'], ''))
+
+    def test_questions_follow_a_change_of_the_author_elsewhere_on_the_page(self):
+        self.answers[extract.EXTRACT] = draft(question='What?', short_answer='One.')
+        for day, (text, found, credited) in enumerate([
+                ('FAQ', [], ['PATTIC']), ('Written by Asha Rao', [('Asha Rao', 'Written by Asha Rao')], ['Asha Rao']),
+                ('By Asha Rao', [('Asha Rao', 'Written by Asha Rao')], []), ('FAQ', [], ['PATTIC'])]):
+            with self.subTest(day=day):
+                self.answers[extract.SPLIT] = {'questions': [2], 'contributors': [{'name': name, 'kind': 'person', 'quote': quote} for name, quote in found]}
+                self.run_items(self.faq(text=text, html=f'<p>{day}</p>{QuestionTests.HTML}', updated_at=NOW))
+                self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
+
+    def test_government_departments_are_not_credited(self):
+        for name in ('Income Tax Department', 'The Income-tax Department', 'Ministry of Labour & Employment', 'Ministry of Labour & Employment (MoLE)',
+                     'Ministry of Employment & Labour', 'Union Ministry of Labour and Employment, Government of India', 'Ministry of Home Affairs',
+                     'Ministry of Corporate Affairs', 'Central Board of Direct Taxes (CBDT)', 'CBDT', 'Government of Kerala', 'EPFO',
+                     "Employees' Provident Fund Organisation", 'Labour Department'):
+            with self.subTest(name=name):
+                self.assertTrue(is_government(name))
+        for name in ('Pacta', 'Prison Ministry India', 'Centre for Good Governance', 'Institute of Chartered Accountants of India (ICAI)', 'PATTIC',
+                     'Department of Social Work, Asha College', 'Bombay Stock Exchange', 'Mole Rao'):
+            with self.subTest(name=name):
+                self.assertFalse(is_government(name))
+
+    def test_what_a_department_wrote_is_credited_to_whoever_else_made_it_or_to_pattic(self):
+        entry = lambda name, quote: {'name': name, 'kind': 'organisation', 'quote': quote}
+        department, pacta = entry('Income Tax Department', 'Issued by the Income Tax Department'), entry('Pacta', 'with Pacta')
+        text = 'Issued by the Income Tax Department with Pacta'
+        for found, credited in [([department], ['PATTIC']), ([{**department, 'quote': 'Not there'}], ['PATTIC']), ([department, pacta], ['Pacta'])]:
+            with self.subTest(found=found):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                self.answers[extract.SPLIT] = {'questions': [2], 'contributors': found}
+                self.answers[extract.EXTRACT] = draft(contributors=found)
+                self.run_items(self.faq(text=text, html=f'<p>{found}</p>{QuestionTests.HTML}'), self.topic(
+                    source='newsletter', source_id='post-1', kind='announcement', options=(), posts={}, text=f'{text}. {found}'))
+                for source in ('library', 'newsletter'):
+                    self.assertEqual([str(credit) for credit in self.latest(source=source).credits.all()], credited)
+        self.assertFalse(Contributor.objects.filter(name__contains='Department').exists())
 
     def test_a_reading_that_finds_the_asker_clears_the_draft_of_an_earlier_one(self):
         self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}
@@ -356,6 +422,7 @@ class IngestTests(TestCase):
         for later in (named, {**named, 'title': 'Can a trust renew?', 'summary': 'Apply.', 'question': 'Can we?', 'short_answer': 'Apply.'}):
             with self.subTest(later=later):
                 KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
                 self.assertIn('Asha Trust', self.reread(**named, identifying=[]).summary)
                 saved = self.reread(**later, identifying=self.IDENTIFYING)
                 self.assertNotIn('Asha', f'{saved.title} {saved.summary} {saved.question} {saved.body}')
@@ -367,26 +434,51 @@ class IngestTests(TestCase):
         saved = self.reread(posts=[2, 3], identifying=[{'detail': 'Mina', 'type': 'person'}])
         self.assertEqual([str(credit) for credit in saved.credits.all()], ['Ravi'])
 
-    def test_a_note_about_a_credit_stays_as_long_as_the_credit(self):
-        Contributor.objects.create(name='Ravi', slug='ravi', kind='person')
-        self.same = {}
-        noted = 'credit to check: forum account ravi matched Ravi by display name only'
-        self.assertEqual(self.reread(posts=[2], identifying=[]).review_note, noted)
-        saved = self.reread(posts=[3], identifying=[], title='Another?')
-        self.assertEqual(([str(credit) for credit in saved.credits.all()], saved.review_note), (['Ravi'], noted))
+    def test_an_asker_is_found_under_another_form_of_the_name(self):
+        for known, author, username, detail in [('Mina Shah', 'CA Mina Shah', 'mina', 'CA Mina Shah'), ('CA Mina Shah', 'Mina Shah', 'mina', 'Mina Shah'),
+                                                ('M. Shah', 'M Shah', 'mina_shah', 'Mina Shah'), ('Mina', 'Mina', 'minashah', 'Ms Mina Shah')]:
+            with self.subTest(known=known, detail=detail):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                Contributor.objects.all().delete()
+                Contributor.objects.create(name=known, slug='mina', kind='person', aliases=['mina_shah'] if known == 'M. Shah' else [])
+                self.same = {'text': f'Apply under section 16, says Ravi. Thanks, {detail}',
+                             'posts': {**self.topic().posts, 3: Post(author, username, NOW + timedelta(days=2))}}
+                credits = lambda saved: [str(credit) for credit in saved.credits.all()]
+                self.assertEqual(credits(self.reread(posts=[2, 3], identifying=[])), ['Ravi', known])
+                saved = self.reread(posts=[2, 3], identifying=[{'detail': detail, 'type': 'person'}], summary=f'{name_key(detail).title()} asks.')
+                self.assertEqual((credits(saved), saved.summary), (['Ravi'], ''))
+                self.assertNotIn('Shah', saved.review_note)
+                self.assertIn('a reply is not credited', saved.review_note)
 
-    def test_what_a_calendar_says_of_a_filing(self):
-        text = ('Calendar\n\n11th June: GSTR 1 monthly\n\n15th June: EPF and ESI; Form 16\n\nPay online.\n\nJuly 2026\n\nPlain words.\n\n'
-                '20th July: GSTR 3B monthly\n\n#### Penalties\n\nPlain words.\n\n| GSTR-1 | Rs. 50 |\n| GSTR-3B | Rs. 1 |\n| ESIC | The ESI rate |\n\n'
-                '#### PoSH report\n\nDue on 31st January.\n\nSend it to the officer.')
-        names = ['GSTR 1 monthly', 'GSTR 3B monthly', 'EPF', 'ESI', 'Form 16', 'PoSH report']
-        for name, lines in [('GSTR 1 monthly', ['11th June: GSTR 1 monthly', '| GSTR-1 | Rs. 50 |']),
-                            ('GSTR 3B monthly', ['20th July: GSTR 3B monthly', '| GSTR-3B | Rs. 1 |']),
-                            ('EPF', ['15th June: EPF and ESI', 'Pay online.']), ('Form 16', ['Form 16', 'Pay online.']),
-                            ('ESI', ['15th June: EPF and ESI', 'Pay online.', '| ESIC | The ESI rate |']),
-                            ('PoSH report', ['#### PoSH report', 'Due on 31st January.', 'Send it to the officer.'])]:
-            with self.subTest(name=name):
-                self.assertEqual(passage(name, names, text), lines)
+    def test_a_reading_that_misses_the_asker_still_knows_an_earlier_one(self):
+        self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}
+        self.reread(title='Can a trust renew?', identifying=self.IDENTIFYING)
+        saved = self.reread(title='Can Asha Trust renew?', summary='Asha Trust can apply.', identifying=[])
+        self.assertEqual((saved.title, saved.summary, saved.slug), ('Anonymous question', '', 'can-a-trust-renew'))
+
+    def test_the_address_of_a_draft_loses_the_asker(self):
+        self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}
+        self.assertEqual(self.reread(title='Can Asha Trust renew?', identifying=[]).slug, 'can-asha-trust-renew')
+        saved = self.reread(title='Can a trust renew?', identifying=self.IDENTIFYING)
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((saved.slug, item.slug, item.source_review_required), ('can-a-trust-renew', 'can-a-trust-renew', False))
+
+    def test_an_editor_is_told_when_a_published_record_or_their_own_words_name_the_asker(self):
+        noted = 'identity to check: the record could identify the member who asked'
+        self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}
+        self.reread(title='Can Asha Trust renew?', identifying=[]).get_latest_revision().publish()
+        saved = self.reread(title='Can a trust renew?', identifying=self.IDENTIFYING)
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.title, item.slug, item.source_review_required), ('Can Asha Trust renew?', 'can-asha-trust-renew', True))
+        self.assertEqual((saved.title, saved.slug, saved.review_note), ('Can a trust renew?', 'can-asha-trust-renew', noted))
+        KnowledgeItem.objects.all().delete()
+        SourceRecord.objects.all().delete()
+        saved = self.reread(title='Can a trust renew?', identifying=[])
+        saved.title = 'Can Asha Trust renew?'
+        saved.save_revision(user=get_user_model().objects.create_user('editor'))
+        saved = self.reread(title='Can we renew?', identifying=self.IDENTIFYING)
+        self.assertEqual((saved.title, saved.review_note, KnowledgeItem.objects.get().source_review_required), ('Can Asha Trust renew?', noted, True))
 
     def test_questions_are_not_credited_to_pattic_when_the_page_names_an_author(self):
         for quote, credited in [('Written by Asha Rao', []), ('By Asha Rao', ['Asha Rao'])]:
@@ -672,20 +764,40 @@ class IngestTests(TestCase):
         self.run_items(page)
         self.assertTrue(self.calls[-1][2].endswith('Names used before:\nEPF\nESI'))
         self.assertEqual(list(KnowledgeItem.objects.order_by('pk').values_list('source_review_required', flat=True)), [False, True])
-        # A change elsewhere on the page does not reword a filing of which it says the same.
-        for text, dates, portal, title in [('16th April: GST', [april], '', 'EPF'), ('17th April: GST', [april, may], '', 'Provident fund'),
-                                           ('18th April: GST', [april, may], 'EPFO portal', 'Fund')]:
-            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', *dates, title=title if title != 'EPF' else 'Fund', portal=portal)]}
-            page.text += f'\n\n{text}. Provident fund'
-            self.run_items(page)
-            self.assertEqual(self.latest(source_id='page-9#epf').title, title)
-        # A new explanation with the same dates does.
-        for old, new, title in [('19th April: GST', '19th April: GST. ', 'Fund'), ('May: EPF and ESI', 'May: EPF and ESI\n\nThe fee has gone.', 'Fund again')]:
-            self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', april, may, title='Fund again', portal='EPFO portal')]}
-            page.text = f'{page.text.replace(old, new, 1)} '
-            page.text += '\n\n19th April: GST again.'
-            self.run_items(page)
-            self.assertEqual(self.latest(source_id='page-9#epf').title, title)
+        # The same page keeps the whole reading; any change on the page gives every deadline its new one.
+        read = lambda title, *dates, **values: {'contributors': [], 'filings': [filing('EPF', *dates, title=title, summary='A filing.', **values)]}
+        saved = lambda: ((each := self.latest(source_id='page-9#epf')).title, each.applies_to, each.due_dates.count())
+        self.answers[extract.DEADLINES] = read('Fund', april, may, applies_to='Employers', applies_to_quote='Every employer files')
+        page.text += '\n\nThe fee is 50.'
+        self.run_items(page)
+        self.assertEqual(saved(), ('Fund', 'Employers', 2))
+        page.updated_at += timedelta(days=1)
+        LawArea.objects.update(description='Foreign contributions.')
+        self.answers[extract.DEADLINES] = read('Provident fund', april, applies_to='Employers', applies_to_quote='Employers have to file')
+        self.assertEqual(self.run_items(page).counts['LLM calls'], 1)
+        self.assertEqual(saved(), ('Fund', 'Employers', 2))
+        page.text = page.text.replace('The fee is 50.', 'The fee is 100.')
+        self.run_items(page)
+        self.assertEqual(saved(), ('Provident fund', '', 1))
+
+    def test_every_change_on_a_calendar_reaches_its_deadlines(self):
+        for name, date, text, before, after in [
+                ('Annual return', '2026-09-30', 'September 2026\n\n30 September: Annual return\n\nSmall trusts are exempt.', 'Small trusts are exempt', 'All trusts must file'),
+                ('GSTR 3B', '2026-07-20', 'July 2026\n\n20th July: GSTR 3B; late fee Rs. 50 a day', 'Rs. 50', 'Rs. 100'),
+                ('Form 16', '2026-06-15', 'June 2026\n\n15th June: Form 16\n\nIt is a certificate.', 'certificate', 'tax certificate'),
+                ('ESI', '2026-06-15', 'June 2026\n\n15th June: Provident fund and ESI\n\nPay online.', 'online', 'at the bank')]:
+            with self.subTest(name=name):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                for days, title in enumerate(['Old', 'New']):
+                    page = (text.replace(before, after) if days else text) + '\n\nOld. New.'
+                    quote = next(line for line in page.splitlines() if ': ' in line)
+                    self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [
+                        {'name': each, 'title': title, 'summary': 'A filing.', 'law_area': '', 'sections': [], 'applies_to': '', 'applies_to_quote': '',
+                         'portal': '', 'due_dates': [{'date': date, 'label': '', 'quote': quote}]} for each in (name, 'Provident fund')]}
+                    self.run_items(Item(source='library', source_id='page-9', kind='deadline', title='Compliance Calendar', text=page,
+                                        source_url='https://library.example.org/c', updated_at=NOW + timedelta(days=days), published_at=NOW))
+                    self.assertEqual(self.latest(pk=KnowledgeItem.objects.earliest('pk').pk).title, title)
 
     def test_a_locked_deadline_holds_back_the_calendar_but_not_the_other_deadlines(self):
         def calendar(day, days):
