@@ -206,6 +206,28 @@ class CardTests(SiteTestCase):
             page.clock.run_for(11000)
             self.assertForm(page)
 
+    def test_the_ten_seconds_start_again_with_every_wait_for_a_token(self):
+        with self.page(['failed'], widget(automatic=False)) as page:
+            page.clock.install()
+            page.reload()
+            page.fill('#newsletter-email', 'asha@example.org')
+            words = None
+            for waits in ["turnstile.expire()", "document.querySelector('[data-newsletter] button').click()"]:
+                with self.subTest(waits=waits):
+                    page.evaluate("turnstile.pass('token')")
+                    page.clock.run_for(60000)
+                    self.assertForm(page, words)
+                    page.evaluate(waits)
+                    if 'click' in waits:
+                        words = 'That did not go through. Trying again is safe.'
+                        page.get_by_text(words).wait_for()
+                    page.clock.run_for(9000)
+                    self.assertForm(page, words, button=False)
+                    page.clock.run_for(1500)
+                    self.assertForm(page, words, link=True, button=False)
+            page.evaluate("turnstile.pass('late')")
+            self.assertForm(page, words)
+
     def test_a_button_that_a_browser_brings_back_enabled_sends_nothing(self):
         with self.page() as page:  # Without Cloudflare's script.
             self.assertEqual(page.get_attribute('[data-newsletter] button', 'autocomplete'), 'off')

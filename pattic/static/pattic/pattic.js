@@ -94,23 +94,23 @@ if (checked) {
     failed: 'That did not go through. Trying again is safe.',
     busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
   };
-  let sending = false;
+  let sending = false, timer;
 
   // With the class "broken" or "busy" the link to pattic.org stands under the form.
   const broken = (on) => checked.classList.toggle('broken', on);
-  // A script or a check that hangs says nothing, so after 10 seconds without a token the link is shown.
-  const wait = setTimeout(broken, 10000, true);
-  window.checkPassed = () => { clearTimeout(wait); button.disabled = sending; broken(false); };
-  window.checkExpired = () => { button.disabled = true; };
+  // For a token. A script or a check that hangs says nothing, so after 10 seconds the link is shown.
+  const waiting = () => { button.disabled = true; clearTimeout(timer); timer = setTimeout(broken, 10000, true); };
+  window.checkPassed = () => { clearTimeout(timer); button.disabled = sending; broken(false); };
+  window.checkExpired = waiting;
   window.checkFailed = () => { broken(true); return true; };  // True: it is dealt with.
-  button.disabled = true;  // A browser may bring back the button as it was before a reload.
+  waiting();  // A browser may have brought back the button as it was before a reload.
   box.dataset.theme = document.documentElement.dataset.theme || 'auto';
   box.dataset.size = box.clientWidth < 300 ? 'compact' : 'flexible';
   document.head.append(Object.assign(document.createElement('script'), {
     src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true, onerror: window.checkFailed}));
 
   // The next token enables the button.
-  const answered = () => { sending = false; button.textContent = label; window.turnstile?.reset(); };
+  const answered = () => { sending = false; button.textContent = label; waiting(); window.turnstile?.reset(); };
 
   // The server sends the confirmation email through pattic.org.
   const subscribe = async () => {
@@ -120,7 +120,7 @@ if (checked) {
       const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
       result = (await response.json()).result;
     } catch { /* No connection, or an answer that is not ours. */ }
-    answered();
+    if (result !== 'sent') answered();
     form.hidden = result === 'sent';
     checked.classList.toggle('busy', result === 'busy');
     message.textContent = MESSAGES[result] || MESSAGES.failed;
