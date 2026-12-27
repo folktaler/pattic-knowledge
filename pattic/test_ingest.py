@@ -172,11 +172,17 @@ class EvidenceTests(SimpleTestCase):
             self.assertEqual(last(quote, last_day='2026-01-14'), '2026-01-14', quote)
             self.assertEqual(last(quote, last_day='2026-01-12'), 'None', quote)
         self.assertEqual(last('January 10, 2026', last_day='2026-01-20'), 'None')
-        self.assertEqual(last('January 10 to 11 pm', last_day='2026-01-11'), 'None')
+        for quote, day in [('January 10 to 11 pm', 11), ('January 5 - 12 noon', 12), ('January 5 - 12 noon, 2026', 12), ('January 10 and 20 participants', 20),
+                           ('January 5 - 12.30 pm', 12), ('January 5 - 12 IST', 12), ('January 10 to 12 2000 hrs', 12)]:
+            self.assertEqual(last(quote, last_day=f'2026-01-{day}'), 'None', quote)
+        self.assertEqual(last('We meet on January 10 to 14. Join us.', last_day='2026-01-14'), '2026-01-14')
         for unit, end in [('week', '2026-01-11'), ('month', '2026-02-04')]:
             words = {'first_day': '2026-01-05', 'length': 1, 'length_unit': unit}
             self.assertEqual(last(f'A {unit}-long course from 5 January 2026', **words), end)
-            self.assertEqual(last(f'A course from 5 January 2026, this {unit}', **words), 'None')
+            for quote in [f'A course from 5 January 2026, this {unit}', f'A six-{unit}-long course from 5 January 2026',
+                          f'A 6 {unit} long course from 5 January 2026', f'A two and a half {unit} long course from 5 January 2026',
+                          f'A multi-{unit}-long course from 5 January 2026']:
+                self.assertEqual(last(quote, **words), 'None', quote)
 
     def test_the_model_is_asked_for_the_year_that_the_check_accepts(self):
         self.assertIn('take the year that puts it nearest to the day the text was posted', extract.COURSE_DATES)

@@ -47,7 +47,7 @@ class UpdateDocumentsTests(SimpleTestCase):
     def test_a_page_that_cannot_be_read_changes_nothing(self):
         self.update(SECTION)
         before = self.file.read_text()
-        for page in [URLError('down'), '<p>Moved</p>', SECTION.replace('desk__row', 'row'), SECTION.replace('>CSR<', '>Other<'), SECTION.replace('<dd>A1</dd>', '<dd></dd>'),
+        for page in [URLError('down'), '<p>Moved</p>', SECTION.replace('desk__row', 'row'), SECTION.replace('>CSR<', '>Other<'), SECTION.replace('>Policies<', '>CSR<'), SECTION.replace('<dd>A1</dd>', '<dd></dd>'),
                      SECTION.replace('https://drive.example/r', 'javascript:alert(1)'),
                      SECTION.replace('</section>', '<a href="https://drive.example/new">New</a></section>')]:
             with self.subTest(page=page), self.assertRaisesMessage(CommandError, 'nothing was changed'):

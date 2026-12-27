@@ -142,14 +142,12 @@ class Command(BaseCommand):
         if with_editor(record):  # Publishing would end the editor's request for review.
             return LEFT
         latest, draft = record.latest_revision_id, Revision.objects.filter(pk=row['latest']).first()
-        if latest == row['published'] and not draft:
-            return 'Left alone, because the draft it was published from is gone'
         flags = {'source_review_required': record.source_review_required} if isinstance(record, KnowledgeItem) else {}
         if earlier:
             earlier.publish()
         else:
             record.unpublish()
-        if latest == row['published']:
+        if latest == row['published'] and draft:  # Without its draft the published wording stays, as the draft.
             if not earlier:  # Lists of drafts read the table, which publishing had updated.
                 draft.as_object().save()
             Revision.objects.filter(pk=latest).delete()

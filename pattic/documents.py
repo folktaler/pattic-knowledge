@@ -47,6 +47,8 @@ def read(html):
         raise ValueError(f'not an https address: {", ".join(bad)}')
     del found['reports']
     groups = dict(found['documents'])
+    if len(groups) < len(found['documents']):
+        raise ValueError('two lists have the same heading')
     if gone := [name for name in SHOWN if name not in groups]:
         raise ValueError(f'no documents were found under: {", ".join(gone)}')
     return {**found, 'documents': [[name, groups[name]] for name in SHOWN]}

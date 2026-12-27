@@ -70,6 +70,7 @@ if (newsletter) {
     email: 'That address did not work — check it for a typo.',
     check: 'Security check failed. Try again.',
     failed: 'That did not go through. Trying again is safe.',
+    busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',  // The link follows it.
   };
   let widget, token = '', asking = false, give = () => {};
   const plain = () => { newsletter.classList.add('plain'); give(''); };
@@ -96,9 +97,10 @@ if (newsletter) {
     };
     document.head.append(script);
   };
-  // Waits 5 seconds for a token, or for as long as Cloudflare is asking the reader something.
+  // Waits 20 seconds for a token, for Cloudflare's script and check can be slow to arrive, or for as long as Cloudflare is
+  // asking the reader something. Without an answer by then it is null: no check has failed.
   const ready = () => token || new Promise((resolve) => {
-    const timer = setInterval(() => { if (!asking) give(''); }, 5000);
+    const timer = setInterval(() => { if (!asking) give(null); }, 20000);
     give = (value) => { clearInterval(timer); resolve(value); };
   });
   form.addEventListener('focusin', start);
@@ -109,10 +111,12 @@ if (newsletter) {
     message.hidden = true;
     button.ariaDisabled = 'true';
     button.textContent = 'Sending…';
-    let result = 'failed';
+    let result = 'failed', given = null;
     try {
-      const body = new URLSearchParams({email: form.email.value, token: await ready()});
+      given = await ready();
       if (newsletter.classList.contains('plain')) return;
+      if (given === null) throw new Error('no answer from Cloudflare yet');
+      const body = new URLSearchParams({email: form.email.value, token: given});
       const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
       result = (await response.json()).result;
     } catch {
@@ -124,8 +128,10 @@ if (newsletter) {
     message.textContent = MESSAGES[result] || MESSAGES.failed;
     message.hidden = false;
     form.hidden = result === 'sent';
+    newsletter.classList.toggle('plain', result === 'busy');
     if (result === 'email') form.email.focus(); else message.focus();
-    // A token works once.
+    // A token works once. A check that is still running goes on.
+    if (given === null) return;
     token = '';
     if (result !== 'sent' && widget !== undefined) turnstile.reset(widget);
   });

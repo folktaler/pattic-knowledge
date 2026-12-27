@@ -182,9 +182,9 @@ class PublishDraftsTests(IngestTestCase):
         self.publish('--apply')
         gone.revisions.exclude(pk=KnowledgeItem.objects.get(pk=gone.pk).live_revision_id).delete()
         out = self.publish('--undo', str(PublishRun.objects.get().pk))
-        self.assertIn('Left alone, because the draft it was published from is gone: 1\n', out)
-        self.assertEqual(list(public.items().values_list('pk', flat=True)), [gone.pk])
-        self.assertFalse(KnowledgeItem.objects.get(pk=other.pk).live)
+        self.assertIn('Off the site again: 3\n', out)  # The contributor too.
+        self.assertFalse(public.items().exists())
+        self.assertTrue(KnowledgeItem.objects.get(pk=gone.pk).latest_revision and KnowledgeItem.objects.get(pk=other.pk).latest_revision)
 
     def test_a_later_reading_waits_as_a_draft_on_a_published_record(self):
         self.drafted(title='First title?')

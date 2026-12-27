@@ -48,8 +48,10 @@ AND = r'(?:\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b))+\s*'
 VERB = (r'(?=\s+(?!(?:to|and|or(?!\s+may)|for|is|was|in|by|of|if|with|on|at|as|from|until|till|before|after|when|each|every|it|the|this)\b)'
         r'[A-Za-z])')
 MAY = re.compile(rf'(?<![A-Za-z])may{VERB}|(?i:\b(?:{LAW_WORDS}|forms?|types?|category|table)\s+\d+(?:\s?\(\w+\))*\s+)May{VERB}')
-# "January 10-14, 2026": catalog.evidence takes only the day beside the month.
-DAY_RANGE = re.compile(rf'\b{MONTHS}\s*(\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:[-–—&]|to|and)\s*)(\d{{1,2}})(?:st|nd|rd|th)?\b(?!\s*(?:[ap]\.?m\b|[:.]\d))', re.I)
+# "January 10-14, 2026": catalog.evidence takes only the day beside the month. The second number is a day only where its year
+# or the end of the sentence follows: "January 5 - 12 noon" and "January 10 and 20 participants" hold one day each.
+DAY_RANGE = re.compile(rf'\b{MONTHS}\s*(\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:[-–—&]|to|and)\s*)(\d{{1,2}})(?:st|nd|rd|th)?'
+                       r'(?=,?\s*20\d\d\b(?!\s*h(?:ou)?rs)|\s*(?:[.;)](?!\d)|$))', re.I)
 
 
 def months_only(text):
@@ -235,8 +237,9 @@ class Checker:
         first, length = self.day('first day', found['first_day'], found['first_day_quote'], posted), found['length']
         if not first or length < 1 or not found['length_unit']:
             return None
-        # "A week-long course" states one week without a figure.
-        lengths = figures(found['length_quote']) | ({1} if re.search(rf'\b{found["length_unit"]}[\s-]?long\b', found['length_quote'], re.I) else set())
+        # "A week-long course" states one week without a figure; "a six-week-long course" does not.
+        one = re.search(rf'\b(?:an?|the|this|our)\s+{found["length_unit"]}[\s-]?long\b', found['length_quote'], re.I)
+        lengths = figures(found['length_quote']) | ({1} if one else set())
         if not self.has(found['length_quote']) or length not in lengths:
             return self.reject('length', f'{length} {found["length_unit"]}', f'not stated in the quote: {found["length_quote"]!r}')
         # The longest it can take, so that nothing is called over too early.

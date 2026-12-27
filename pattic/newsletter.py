@@ -31,7 +31,7 @@ def call(url, data=None):
 
 
 def subscribe(email, token):
-    """'sent', or what went wrong: 'email', 'check' (Cloudflare's) or 'failed'."""
+    """'sent', or what went wrong: 'email', 'check' (Cloudflare's), 'busy' or 'failed'."""
     try:
         validate_email(email)
     except ValidationError:
@@ -51,7 +51,8 @@ def subscribe(email, token):
         if error.code == 400 and 'Email is not valid' in said:
             return 'email'
         logger.error('Newsletter sign-up: %s answered %s', error.url, error.code)
-        return 'failed'
+        # Ghost limits sign-ups by address, and for Ghost all readers here have this server's.
+        return 'busy' if error.code == 429 else 'failed'
     except (OSError, ValueError, http.client.HTTPException) as error:
         logger.error('Newsletter sign-up: %r', error)
         return 'failed'

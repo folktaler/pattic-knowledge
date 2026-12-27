@@ -55,7 +55,10 @@ class SignUpTests(SiteTestCase):
             return HTTPError(SEND, code, '', {}, BytesIO(said.encode()))
         self.answers[SEND] = refusal(400, '{"errors": [{"message": "Email is not valid"}]}')
         self.assertEqual(self.sign_up(), 'email')
-        for error in [refusal(429, 'Too many attempts'), refusal(400, 'Bad Request.'), URLError('down'), TimeoutError()]:
+        self.answers[SEND] = refusal(429, 'Too many different sign-in attempts, try again in 10 minutes')
+        with self.assertLogs('pattic.newsletter', 'ERROR'):
+            self.assertEqual(self.sign_up(), 'busy')
+        for error in [refusal(400, 'Bad Request.'), URLError('down'), TimeoutError()]:
             self.answers[SEND] = error
             with self.subTest(error=error), self.assertLogs('pattic.newsletter', 'ERROR') as log:
                 self.assertEqual(self.sign_up(), 'failed')
@@ -112,3 +115,37 @@ class CardTests(SiteTestCase):
             page.focus('#newsletter-email')
             page.locator('[data-newsletter] > a').wait_for()
             self.assertFalse(page.locator('#newsletter-email').is_visible())
+
+    def test_a_reader_is_sent_to_pattic_org_when_ghost_has_had_enough(self):
+        script = lambda route: route.fulfill(body=self.PASSES, content_type='text/javascript')
+        with browser_page(self.client.get('/', {'card': 3}).content.decode(), answers={
+                'http://testserver/newsletter/': lambda route: route.fulfill(json={'result': 'busy'}), self.API: script}) as page:
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.click('[data-newsletter] button')
+            page.get_by_text('Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.').wait_for()
+            self.assertTrue(page.locator('[data-newsletter] > a[href="https://pattic.org/#/portal/signup"]').is_visible())
+            self.assertFalse(page.locator('#newsletter-email').is_visible())
+
+    def test_a_slow_check_is_waited_for_and_is_not_called_a_failed_one(self):
+        # The script arrives at once and its answer when the page says so.
+        slow = '''window.turnstile = {resets: 0, render(box, options) { window.answer = options.callback; return 'w'; }, reset() { this.resets += 1; }};'''
+        sent = []
+
+        def answer(route):
+            sent.append(route.request.post_data)
+            route.fulfill(json={'result': 'sent'})
+        with browser_page(self.client.get('/', {'card': 4}).content.decode(), answers={
+                'http://testserver/newsletter/': answer, self.API: lambda route: route.fulfill(body=slow, content_type='text/javascript')}) as page:
+            page.clock.install()
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.wait_for_function('window.turnstile')
+            page.click('[data-newsletter] button')
+            page.clock.run_for(19000)
+            self.assertFalse(page.locator('#newsletter-message').is_visible())
+            page.clock.run_for(2000)
+            page.get_by_text('That did not go through. Trying again is safe.').wait_for()
+            self.assertEqual((sent, page.evaluate('turnstile.resets')), ([], 0))
+            page.evaluate("answer('late-token')")
+            page.click('[data-newsletter] button')
+            page.get_by_text('Great! Check your inbox').wait_for()
+        self.assertEqual(sent, ['email=asha%40example.org&token=late-token'])

@@ -85,7 +85,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   background: light-dark(var(--card), var(--background));
 
   > .hstack { gap: var(--space-6); }
-  nav a[aria-current] { font-weight: 600; text-decoration: var(--link-line); text-decoration-thickness: 2px; }
+  nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; }
 }
 .header-tools {
   flex-wrap: nowrap;
