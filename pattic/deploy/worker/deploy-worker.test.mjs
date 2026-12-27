@@ -8,21 +8,36 @@ import { afterEach, beforeEach, test } from 'node:test';
 
 const SCRIPT = new URL('deploy-worker.sh', import.meta.url).pathname;
 const GOOD = { token: 'the-token', account_id: 'the-account', zone_id: 'the-zone' };
-const ROUTES = [{ id: 'other', pattern: 'pattic.org/x/*', script: 'other' }, { id: 'ours', pattern: 'pattic.org/*', script: 'pattic-router' }];
+const OTHER = { id: 'other', pattern: 'pattic.org/x/*', script: 'other', request_limit_fail_open: false };
+const held = (script, open = false) => ({ id: 'the-route', pattern: 'pattic.org/*', script, request_limit_fail_open: open });
 let home;
 
 beforeEach(() => {
 	home = mkdtempSync(join(tmpdir(), 'deploy-worker-'));
 	for (const folder of ['bin', '_work']) mkdirSync(join(home, folder));
-	const standIn = (name, body) => {
-		writeFileSync(join(home, 'bin', name), `#!/bin/sh\n${body}\n`);
+	const standIn = (name, body, program = '/bin/sh') => {
+		writeFileSync(join(home, 'bin', name), `#!${program}\n${body}\n`);
 		chmodSync(join(home, 'bin', name), 0o755);
 	};
 	standIn('npx', `{ echo "npx $*"; ls -A "$HOME" | sed 's/^/in home: /'; env; } >> '${home}/calls'`);
-	standIn('curl', `echo "curl $* < $(cat)" >> '${home}/calls'; cat '${home}/routes'`);
-	writeFileSync(join(home, 'routes'), JSON.stringify({ result: ROUTES }));
+	// Cloudflare: one file with the routes, which PUT changes.
+	standIn('curl', `
+		const fs = require('fs'), args = process.argv.slice(2), file = '${home}/routes';
+		fs.appendFileSync('${home}/calls', 'curl ' + args.join(' ') + ' < ' + fs.readFileSync(0, 'utf8') + '\\n');
+		const { result } = JSON.parse(fs.readFileSync(file, 'utf8'));
+		if (args.includes('PUT')) {
+			if (fs.existsSync('${home}/refuse')) process.exit(22);
+			const id = args.at(-1).split('/').at(-1);
+			const sent = JSON.parse(args[args.indexOf('--data') + 1]);
+			fs.writeFileSync(file, JSON.stringify({ result: result.map((route) => route.id === id ? { id, ...sent } : route) }));
+		}
+		console.log(fs.readFileSync(file, 'utf8'));`, process.execPath);
+	cloudflareHas(OTHER, held('pattic-org-forum'));
 });
 afterEach(() => rmSync(home, { recursive: true }));
+
+const cloudflareHas = (...result) => writeFileSync(join(home, 'routes'), JSON.stringify({ result }));
+const routes = () => JSON.parse(readFileSync(join(home, 'routes'), 'utf8')).result;
 
 function run(command, keys) {
 	if (keys !== undefined) writeFileSync(join(home, '_work/cloudflare-pattic.json'), typeof keys === 'string' ? keys : JSON.stringify(keys));
@@ -41,7 +56,7 @@ for (const name of Object.keys(GOOD)) {
 }
 for (const [what, keys] of Object.entries(BAD)) {
 	test(`stops before npx and curl with ${what}`, () => {
-		for (const command of ['preview', 'preview-off', 'on', 'off']) {
+		for (const command of ['status', 'preview', 'preview-off', 'on', 'off']) {
 			const { status, stderr, stdout, calls } = run(command, keys);
 			assert.equal(status, 1, command);
 			assert.match(stderr, /^No (token|account_id|zone_id) in .*cloudflare-pattic\.json\. Nothing was done\.\n$/);
@@ -55,7 +70,8 @@ test('wrangler gets the token and the account from the file, an empty home folde
 		rmSync(join(home, 'calls'), { force: true });
 		const { status, stdout, stderr, calls } = run(command, GOOD);
 		assert.equal(status, 0, stderr);
-		assert.ok(calls.startsWith(`npx --yes wrangler@4.177.0 ${line} --env-file /dev/null\n`), calls);
+		assert.ok(calls.includes(`npx --yes wrangler@4.177.0 ${line} --env-file /dev/null\n`), calls);
+		assert.equal(calls.split('npx --yes').length, 2);
 		assert.match(calls, /^CLOUDFLARE_API_TOKEN=the-token$/m);
 		assert.match(calls, /^CLOUDFLARE_ACCOUNT_ID=the-account$/m);
 		assert.doesNotMatch(calls, /elsewhere|in home:/);
@@ -66,22 +82,77 @@ test('wrangler gets the token and the account from the file, an empty home folde
 	}
 });
 
-test('off removes our route and no other', () => {
-	const { status, stdout, stderr, calls } = run('off', GOOD);
+const line = (when, script, open = false) => `${when}: the route pattic.org/* is held by ${script} (fail open: ${open})`;
+const PUT = /^curl -fsS --max-time 30 -H @- -X PUT -H Content-Type: application\/json --data (\{.*\}) https:\/\/api\.cloudflare\.com\/client\/v4\/zones\/the-zone\/workers\/routes\/the-route < Authorization: Bearer the-token$/m;
+
+test('status shows who holds the route and changes nothing', () => {
+	for (const script of ['pattic-org-forum', 'pattic-router', 'another']) {
+		rmSync(join(home, 'calls'), { force: true });
+		cloudflareHas(OTHER, held(script, true));
+		const { status, stdout, calls } = run('status', GOOD);
+		assert.equal(status, 0);
+		assert.equal(stdout, `${line('Now', script, true)}\n`);
+		assert.equal(calls, 'curl -fsS --max-time 30 -H @- https://api.cloudflare.com/client/v4/zones/the-zone/workers/routes < Authorization: Bearer the-token\n');
+	}
+});
+
+test('on uploads first, then gives our Worker the route that is there', () => {
+	cloudflareHas(OTHER, held('pattic-org-forum', true));
+	const { status, stdout, stderr, calls } = run('on', GOOD);
 	assert.equal(status, 0, stderr);
-	const [list, remove, ...more] = calls.trim().split('\n');
-	assert.match(list, /-H @- https:\/\/api\.cloudflare\.com\/client\/v4\/zones\/the-zone\/workers\/routes < Authorization: Bearer the-token$/);
-	assert.match(remove, /-X DELETE https:\/\/api\.cloudflare\.com\/client\/v4\/zones\/the-zone\/workers\/routes\/ours < Authorization: Bearer the-token$/);
-	assert.deepEqual(more, []);
+	assert.ok(stdout.startsWith(`${line('Before', 'pattic-org-forum', true)}\n`));
+	assert.ok(stdout.endsWith(`${line('After', 'pattic-router', true)}\n`));
+	assert.deepEqual(JSON.parse(calls.match(PUT)[1]), { pattern: 'pattic.org/*', script: 'pattic-router', request_limit_fail_open: true });
+	assert.ok(calls.indexOf('npx --yes') < calls.search(PUT));
+	assert.deepEqual(routes(), [OTHER, held('pattic-router', true)]);
+	assert.doesNotMatch(calls, /DELETE|POST/);
 	assert.doesNotMatch(stdout + stderr, /the-token/);
 });
 
-test('off says so when there is no route of ours', () => {
-	writeFileSync(join(home, 'routes'), JSON.stringify({ result: ROUTES.slice(0, 1) }));
-	const { status, stderr, calls } = run('off', GOOD);
+test('on uploads again and leaves the route when it is ours already', () => {
+	cloudflareHas(held('pattic-router'));
+	const { status, stdout, calls } = run('on', GOOD);
+	assert.equal(status, 0);
+	assert.ok(stdout.endsWith(`${line('After', 'pattic-router')}\n`));
+	assert.match(calls, /npx --yes/);
+	assert.doesNotMatch(calls, PUT);
+});
+
+test('on leaves the route when the upload fails', () => {
+	writeFileSync(join(home, 'bin/npx'), '#!/bin/sh\nexit 1\n');
+	const { status, calls } = run('on', GOOD);
 	assert.equal(status, 1);
-	assert.match(stderr, /has no route/);
-	assert.doesNotMatch(calls, /DELETE/);
+	assert.doesNotMatch(calls, PUT);
+	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+});
+
+test('off gives the same route back and removes nothing', () => {
+	cloudflareHas(OTHER, held('pattic-router', true));
+	const { status, stdout, stderr, calls } = run('off', GOOD);
+	assert.equal(status, 0, stderr);
+	assert.equal(stdout, `${line('Before', 'pattic-router', true)}\n${line('After', 'pattic-org-forum', true)}\n`);
+	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum', true)]);
+	assert.doesNotMatch(calls, /DELETE|POST|npx/);
+});
+
+test('on and off stop when another Worker or none holds the route, or there is no route', () => {
+	for (const [result, says] of [[held('another'), /neither/], [{ ...held(), script: undefined }, /neither/], [OTHER, /has no route/]]) {
+		for (const command of ['on', 'off']) {
+			rmSync(join(home, 'calls'), { force: true });
+			cloudflareHas(result);
+			const { status, stderr, calls } = run(command, GOOD);
+			assert.equal(status, 1);
+			assert.match(stderr, says);
+			assert.doesNotMatch(calls, /PUT|npx/);
+		}
+	}
+});
+
+test('a refused change fails loudly', () => {
+	writeFileSync(join(home, 'refuse'), '');
+	const { status, stdout } = run('on', GOOD);
+	assert.notEqual(status, 0);
+	assert.doesNotMatch(stdout, /^After/m);
 });
 
 test('an unknown command does nothing', () => {

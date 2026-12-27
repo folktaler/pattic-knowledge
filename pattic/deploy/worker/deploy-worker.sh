@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Puts the Worker of pattic.org in place and takes it away. README.md says when to use which.
+#   deploy-worker.sh status        show which Worker holds the route pattic.org/*; changes nothing
 #   deploy-worker.sh preview       deploy pattic-router-preview, on workers.dev only
 #   deploy-worker.sh preview-off   remove it
-#   deploy-worker.sh on            deploy pattic-router with its route: pattic.org changes at once
-#   deploy-worker.sh off           remove the route: everything on pattic.org is Ghost's again
+#   deploy-worker.sh on            upload pattic-router and give it the route: pattic.org changes at once
+#   deploy-worker.sh off           give the route back to pattic-org-forum, which held it before
+# It never makes or removes a route, and never removes pattic-org-forum or pattic-router.
 set -euo pipefail
 cd "$(dirname "$0")"
 KEYS=$HOME/_work/cloudflare-pattic.json
 API=https://api.cloudflare.com/client/v4
+PATTERN='pattic.org/*'
+OURS=pattic-router
+EARLIER=pattic-org-forum
 
 stop() { echo "$1" >&2; exit 1; }
 
@@ -25,9 +30,38 @@ wrangler() {
 # The token goes in on stdin, where the list of processes does not show it.
 api() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -fsS --max-time 30 -H @- "$@"; }
 
+# Sets ROUTE, as Cloudflare has it now.
+read_route() {
+    local routes
+    routes=$(api "$API/zones/$ZONE/workers/routes")
+    ROUTE=$(jq -ce --arg pattern "$PATTERN" '.result[] | select(.pattern == $pattern)' <<<"$routes") || stop "The zone has no route $PATTERN."
+}
+holder() { jq -r '.script // "no Worker"' <<<"$ROUTE"; }
+show() { echo "$1: the route $PATTERN is held by $(holder) (fail open: $(jq -r '.request_limit_fail_open' <<<"$ROUTE"))"; }
+
+known_holder() {
+    case $(holder) in
+        "$OURS" | "$EARLIER") ;;
+        *) stop "That is neither $OURS nor $EARLIER. Nothing was done." ;;
+    esac
+}
+
+# The same route with another Worker. Its other settings go along, so that they stay as they are.
+give_route_to() {
+    local id body
+    if [ "$(holder)" != "$1" ]; then
+        id=$(jq -er .id <<<"$ROUTE")
+        body=$(jq -c --arg script "$1" 'del(.id) | .script = $script' <<<"$ROUTE")
+        api -X PUT -H 'Content-Type: application/json' --data "$body" "$API/zones/$ZONE/workers/routes/$id" >/dev/null
+    fi
+    read_route
+    show After
+    [ "$(holder)" = "$1" ] || stop "FAILED. It should be $1."
+}
+
 case ${1:-} in
-    preview | preview-off | on | off) ;;
-    *) stop "usage: deploy-worker.sh preview | preview-off | on | off" ;;
+    status | preview | preview-off | on | off) ;;
+    *) stop "usage: deploy-worker.sh status | preview | preview-off | on | off" ;;
 esac
 TOKEN=$(key token)
 ACCOUNT=$(key account_id)
@@ -36,17 +70,23 @@ EMPTY=$(mktemp -d)
 trap 'rm -rf "$EMPTY"' EXIT
 
 case $1 in
+    status)
+        read_route
+        show Now ;;
     preview)
         node --test worker.test.mjs
         wrangler deploy --env preview ;;
     preview-off) wrangler delete --env preview ;;
     on)
+        read_route
+        show Before
+        known_holder
         node --test worker.test.mjs
-        wrangler deploy --env= ;;
+        wrangler deploy --env=
+        give_route_to "$OURS" ;;
     off)
-        routes=$(api "$API/zones/$ZONE/workers/routes")
-        id=$(jq -er '.result[] | select(.pattern == "pattic.org/*" and .script == "pattic-router") | .id' <<<"$routes") ||
-            stop "The zone has no route pattic.org/* to pattic-router. Nothing was done."
-        api -X DELETE "$API/zones/$ZONE/workers/routes/$id" >/dev/null
-        echo "The route pattic.org/* is gone. pattic.org is Ghost's." ;;
+        read_route
+        show Before
+        known_holder
+        give_route_to "$EARLIER" ;;
 esac

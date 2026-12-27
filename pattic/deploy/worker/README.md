@@ -2,29 +2,35 @@
 
 A Cloudflare Worker on the route `pattic.org/*`. It sends the addresses of this site to https://pattic.folktaler.com and leaves every other one with Ghost. The list, and why each address is on it, is under "What the Worker sends here" in `../README.md`. It is not deployed yet.
 
-- `routes.mjs`: the list, and the function that decides.
+Today another Worker holds that route: `pattic-org-forum`, uploaded on 21 April 2025. It sends old forum addresses, such as `/t/…` and `/login`, to https://forum.pattic.org, and the rest to Ghost. A route has one Worker, so ours does the same redirects first, with the same list and the same rule. **Do not delete `pattic-org-forum`:** it is the way back.
+
+- `routes.mjs`: the two lists, ours and the forum's, and the functions that decide.
 - `worker.mjs`: sends the request on.
 - `back-soon.mjs`: the page for when this site is down.
 - `worker.test.mjs`: `node --test pattic/deploy/worker/worker.test.mjs`. It fails when the list and the table in `../README.md` differ.
-- `deploy-worker.sh`: the preview, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
+- `legacy/pattic-org-forum.js`: a copy of the source of `pattic-org-forum`. The tests compare our redirects with it.
+- `deploy-worker.sh`: status, the preview, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
 - `wrangler.jsonc`: the settings. Nothing in it is secret.
 
 `www.pattic.org` is not on the route. Cloudflare redirects it to the same address at `https://pattic.org`, and still does.
 
 ## The token
 
-It does not exist yet. Make it in the Cloudflare account that holds the zone `pattic.org`:
+It is in `~/_work/cloudflare-pattic.json` on the mini, mode 600, with the keys `token`, `account_id` and `zone_id`. It needs these permissions, in the Cloudflare account that holds the zone `pattic.org`:
 
 | Scope | Permission | For |
 | --- | --- | --- |
 | Account | Workers Scripts: Edit | the Worker itself |
 | Account | Account Settings: Read | wrangler reads the account |
-| Zone, `pattic.org` only | Workers Routes: Edit | the route, on and off |
-| Zone, `pattic.org` only | Zone: Read | finding the zone by its name |
+| Zone, `pattic.org` only | Workers Routes: Edit | who holds the route |
 
-Once it is made, save it on the mini in `~/_work/cloudflare-pattic.json`, mode 600, with the keys `token`, `account_id` and `zone_id`. `deploy-worker.sh` reads the file each time it runs, and never prints the token. It stops before it does anything when the file, a key or a value is missing. It never uses a login that wrangler has saved on the computer: wrangler gets an empty home folder, no `.env` file, and only this token and account.
+`deploy-worker.sh` reads the file each time it runs, and never prints the token. It stops before it does anything when the file, a key or a value is missing. It never uses a login that wrangler has saved on the computer: wrangler gets an empty home folder, no `.env` file, and only this token and account.
 
-Run the commands below in this folder.
+Run the commands below in this folder. This one shows which Worker holds the route, and changes nothing:
+
+```sh
+./deploy-worker.sh status
+```
 
 ## Preview
 
@@ -52,21 +58,21 @@ First do steps 1 to 3 under "Launch at pattic.org" in `../README.md`. Never star
 ./deploy-worker.sh on
 ```
 
-This runs the tests of the Worker, uploads it and adds the route. pattic.org changes at once.
+This runs the tests of the Worker, uploads it, and gives it the route that `pattic-org-forum` holds. pattic.org changes at once. It shows who holds the route before and after. It stops when a third Worker holds it. Once the Worker is on, the same command uploads a new version.
 
-On the Workers Free plan an account has 100,000 requests a day. Every request for pattic.org counts, Ghost's pages and pictures too. After that visitors get Cloudflare's error 1027, unless the route is set to "Fail open": then everything goes to Ghost until midnight UTC. wrangler has no setting for it. Set it on the route in the Cloudflare dashboard, and look at it again after each deploy.
+On the Workers Free plan an account has 100,000 requests a day. Every request for pattic.org counts, Ghost's pages and pictures too. They already do, because `pattic-org-forum` has the same route. After that visitors get Cloudflare's error 1027, unless the route is set to "Fail open": then everything goes to Ghost until midnight UTC, the old forum addresses too. `status` shows the setting. It is changed in the Cloudflare dashboard, and `on` and `off` keep it as it is.
 
 ## Switch off
 
-Take the route away. Everything is Ghost's again within seconds, and the Worker stays, unused.
+Give the route back to `pattic-org-forum`. pattic.org is as it was before within seconds, forum redirects included. Our Worker stays, unused.
 
 ```sh
 ./deploy-worker.sh off
 ```
 
-Or in the Cloudflare dashboard: `pattic.org`, Workers Routes, the route `pattic.org/*`, Remove.
+Or in the Cloudflare dashboard: `pattic.org`, Workers Routes, edit the route `pattic.org/*` and choose the Worker `pattic-org-forum`. Do not remove the route: the old forum addresses would then lead to Ghost's "not found" page.
 
-The next `./deploy-worker.sh on` puts the route back. To go back for good, continue with step 2 of "The way back" in `../README.md`.
+To go back for good, continue with step 2 of "The way back" in `../README.md`.
 
 ## When this site is down
 
