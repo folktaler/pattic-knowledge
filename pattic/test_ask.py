@@ -60,6 +60,8 @@ class QuestionTests(AskTestCase):
         self.assertEqual([(field.name, field['placeholder'], field.has_attr('required')) for field in form.select('textarea, [type=email]')],
                          [('textarea', 'Type here..', True), ('input', 'name@example.com', True)])
         self.assertEqual(form.button.get_text(), 'Submit')
+        link = page.select_one('.question-form > a')
+        self.assertEqual((link['href'], link.get_text().replace(' (opens in a new tab)', '')), ('https://pattic.org/submit-a-question/', 'Ask on pattic.org'))
         self.assertEqual((page.title.get_text(), page.h1.get_text()), ('Ask a question · PATTIC', 'Ask a question'))
         self.assertNotIn('tally', str(page.main or page.body).lower())
         self.assertNotContains(response, '1x0000000000000000000000000000000AA')

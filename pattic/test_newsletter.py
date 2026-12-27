@@ -124,6 +124,7 @@ class CardTests(SiteTestCase):
         with browser_page(self.client.get('/', {'card': 2}).content.decode()) as page:
             page.focus('#newsletter-email')
             page.locator('[data-newsletter] > a').wait_for()
+            self.assertIn('Subscribe on pattic.org', page.locator('[data-newsletter] > a').inner_text())
             self.assertUsable(page)
             page.fill('#newsletter-email', 'asha@example.org')
             page.click('[data-newsletter] button')  # No wait for a check that cannot come.
