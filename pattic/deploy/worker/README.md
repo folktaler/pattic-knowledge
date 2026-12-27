@@ -38,11 +38,13 @@ Run the commands below in this folder. This one shows which Worker holds the rou
 ./deploy-worker.sh preview
 ```
 
-This makes a second Worker, `pattic-router-preview`, on a `workers.dev` address. It has no route, so pattic.org does not change. Our addresses show our pages, always with `noindex`. For any other address it says "Ghost answers this address." and does not ask Ghost. Remove it when you are done:
+This makes a second Worker, `pattic-router-preview`, on a `workers.dev` address. It has no route, so pattic.org does not change. Our addresses show our pages, always with `noindex`. For any other address it says "Ghost answers this address." and does not ask Ghost. In the first 2 minutes it can answer 404 with "error code: 1042": Cloudflare is still putting the new address in place. Try again. Remove the preview when you are done:
 
 ```sh
 ./deploy-worker.sh preview-off
 ```
+
+This asks Cloudflare afterwards whether the preview is gone, and fails if it is not.
 
 To see Ghost's pages come through as well, run the Worker on this computer. It reads the live sites and changes nothing at Cloudflare. Open https://localhost:8787:
 

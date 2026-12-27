@@ -29,6 +29,13 @@ beforeEach(() => {
 	standIn('curl', `
 		const fs = require('fs'), args = process.argv.slice(2), file = '${home}/routes';
 		fs.appendFileSync('${home}/calls', 'curl ' + args.join(' ') + ' < ' + fs.readFileSync(0, 'utf8') + '\\n');
+		if (args.at(-1).includes('/workers/workers/')) { // The preview: "preview" has the answer to DELETE, then those to GET. The last one stays.
+			const answers = JSON.parse(fs.readFileSync('${home}/preview', 'utf8'));
+			const [status, body] = answers.length > 1 ? answers.shift() : answers[0];
+			fs.writeFileSync('${home}/preview', JSON.stringify(answers));
+			if (status === 'fails') process.exit(28);
+			return process.stdout.write(body + '\\n' + status);
+		}
 		if (args.includes('-w')) return process.stdout.write(fs.readFileSync('${home}/before', 'utf8')); // The question before the upload.
 		if (args.at(-1).endsWith('/deployments')) {
 			const answers = JSON.parse(fs.readFileSync('${home}/deployments', 'utf8'));
@@ -70,7 +77,7 @@ const routes = () => JSON.parse(readFileSync(join(home, 'routes'), 'utf8')).resu
 function run(command, keys) {
 	if (keys !== undefined) writeFileSync(join(home, '_work/cloudflare-pattic.json'), typeof keys === 'string' ? keys : JSON.stringify(keys));
 	const { NODE_TEST_CONTEXT, ...env } = process.env;
-	const done = spawnSync(SCRIPT, [command], { encoding: 'utf8', input: command === 'preview-off' ? '' : 'yes', env: { ...env, HOME: home, PATH: `${home}/bin:${env.PATH}`,
+	const done = spawnSync(SCRIPT, [command], { encoding: 'utf8', input: 'yes', env: { ...env, HOME: home, PATH: `${home}/bin:${env.PATH}`,
 		CLOUDFLARE_API_TOKEN: 'elsewhere', CLOUDFLARE_API_KEY: 'elsewhere', CLOUDFLARE_EMAIL: 'elsewhere', CF_API_TOKEN: 'elsewhere', XDG_CONFIG_HOME: '/elsewhere' } });
 	const calls = join(home, 'calls');
 	return { ...done, calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '' };
@@ -94,7 +101,7 @@ for (const [what, keys] of Object.entries(BAD)) {
 }
 
 test('wrangler gets the token and the account from the file, an empty home folder and nothing else', () => {
-	for (const [command, line] of [['on', 'deploy --strict --env='], ['preview', 'deploy --strict --env=preview'], ['preview-off', 'delete --env preview']]) {
+	for (const [command, line] of [['on', 'deploy --strict --env='], ['preview', 'deploy --strict --env=preview']]) {
 		rmSync(join(home, 'calls'), { force: true });
 		const { status, stdout, stderr, calls } = run(command, GOOD);
 		assert.equal(status, 0, stderr);
@@ -238,6 +245,45 @@ test('wrangler cannot ask anything during an upload, and the check asks Cloudfla
 		assert.match(calls, /^stdin: \[\]$/m);
 		assert.ok(calls.includes(`https://api.cloudflare.com/client/v4/accounts/the-account/workers/scripts/${name}/deployments < Authorization`));
 		assert.ok(stdout.includes(`Cloudflare runs version new of ${name}.\n`));
+	}
+});
+
+const GONE = [404, JSON.stringify(NOT_THERE)];
+const DELETED = [200, JSON.stringify({ result: null, success: true, errors: [] })];
+const STILL = [200, JSON.stringify({ result: { name: 'pattic-router-preview' }, success: true, errors: [] })];
+const previewAnswers = (...answers) => writeFileSync(join(home, 'preview'), JSON.stringify(answers));
+const asks = (calls) => calls.trim().split('\n');
+
+test('preview-off deletes the preview only, without wrangler, and checks that it is gone', () => {
+	const url = 'https://api.cloudflare.com/client/v4/accounts/the-account/workers/workers/pattic-router-preview < Authorization: Bearer the-token';
+	// Also when it was gone already, when the answer to the delete is lost, and when Cloudflare needs a moment.
+	for (const answers of [[DELETED, GONE], [GONE, GONE], [['fails'], GONE], [DELETED, STILL, ['fails'], [500, 'no JSON'], STILL, GONE]]) {
+		rmSync(join(home, 'calls'), { force: true });
+		previewAnswers(...answers);
+		const { status, stdout, stderr, calls } = run('preview-off', GOOD);
+		assert.equal(status, 0, stderr);
+		assert.equal(stdout, 'pattic-router-preview is gone.\n');
+		const [first, ...rest] = asks(calls);
+		assert.match(first, /^curl .* -X DELETE /);
+		assert.ok(first.endsWith(url));
+		assert.equal(rest.length, answers.length - 1);
+		for (const call of rest) assert.ok(call.startsWith('curl ') && call.endsWith(url) && !call.includes('-X'), call);
+		assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+	}
+});
+
+test('preview-off fails when Cloudflare does not say that the preview is gone', () => {
+	const refused = [403, JSON.stringify({ errors: [{ code: 10000, message: 'Authentication error' }] })];
+	for (const [answers, says] of [[[DELETED, STILL], /is gone\. Its answer to the delete: .*"success":true/], [[refused, refused], /Authentication error/], [[['fails']], /delete: none/],
+		[[DELETED, [404, 'no JSON']], /did not confirm/], [[DELETED, [404, JSON.stringify({ errors: [{ code: 7003 }] })]], /did not confirm/], [[DELETED, [500, GONE[1]]], /did not confirm/]]) {
+		rmSync(join(home, 'calls'), { force: true });
+		previewAnswers(...answers);
+		const { status, stdout, stderr, calls } = run('preview-off', GOOD);
+		assert.equal(status, 1);
+		assert.match(stderr, says);
+		assert.equal(stdout, '');
+		assert.equal(asks(calls).length, 6);
+		assert.doesNotMatch(stderr, /the-token/);
 	}
 });
 

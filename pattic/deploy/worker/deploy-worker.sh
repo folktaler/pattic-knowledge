@@ -30,11 +30,13 @@ wrangler() {
 # The token goes in on stdin, where the list of processes does not show it.
 api() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -fsS --max-time 30 -H @- "$@"; }
 
+# The same, but prints every answer, with its status on the last line.
+ask() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$@"; }
+
 # Stops when Cloudflare divides the visits to the Worker $1 between versions, or when it cannot tell. A Worker that is not there yet is fine.
 no_rollout() {
     local answer body versions
-    answer=$(printf 'Authorization: Bearer %s' "$TOKEN" |
-        curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
+    answer=$(ask "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
     body=${answer%$'\n'*}
     case ${answer##*$'\n'} in
         200) versions=$(jq -er '.result.deployments | arrays | if length == 0 then 0 else max_by(.created_on).versions | arrays | length end' <<<"$body") || versions=unknown ;;
@@ -67,6 +69,22 @@ upload() {
         [ "$try" = 5 ] || sleep 2
     done
     stop "The upload of $1 succeeded, version $version, but Cloudflare did not confirm that it runs. The route was not moved. If $1 already had the route, the new version may be live."
+}
+
+# Removes the preview, and stops unless Cloudflare then says that it does not exist. Not with "wrangler delete": that also looks for KV storage,
+# which the token may not read, and fails after the Worker is gone. The name is written out, so that nothing else can be deleted here.
+remove_preview() {
+    local worker=$API/accounts/$ACCOUNT/workers/workers/pattic-router-preview deleted answer try
+    deleted=$(ask -X DELETE "$worker") || deleted=
+    for try in 1 2 3 4 5; do
+        answer=$(ask "$worker") || answer= # A failed try.
+        if [ "${answer##*$'\n'}" = 404 ] && jq -e 'any(.errors[]; .code == 10007)' <<<"${answer%$'\n'*}" >/dev/null 2>&1; then
+            echo "pattic-router-preview is gone."
+            return
+        fi
+        [ "$try" = 5 ] || sleep 2
+    done
+    stop "Cloudflare did not confirm that pattic-router-preview is gone. Its answer to the delete: ${deleted:-none}"
 }
 
 # Sets ROUTE, as Cloudflare has it now.
@@ -115,7 +133,7 @@ case $1 in
     preview)
         node --test worker.test.mjs
         upload "$OURS-preview" --env=preview ;;
-    preview-off) wrangler delete --env preview ;;
+    preview-off) remove_preview ;;
     on)
         read_route
         show Before
