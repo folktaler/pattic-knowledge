@@ -24,7 +24,7 @@ from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
 from . import documents, newsletter, pdf, public, seo
-from .models import JobListing, KnowledgeItem, LawArea
+from .models import AskPage, JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
 
@@ -284,8 +284,12 @@ def contact(request):
     return render(request, 'pattic/contact.html', {'about': documents.load()})
 
 
+# Without a CSRF token, as below: Turnstile's token does that work, and nothing depends on who is signed in.
+@csrf_exempt
 def ask(request):
-    return render(request, 'pattic/ask.html')
+    """The form in Wagtail once the two keys of Turnstile are set, or else PATTIC's Tally form."""
+    page = AskPage.objects.live().first() if newsletter.site_key() else None
+    return page.serve(request) if page else render(request, 'pattic/ask.html')
 
 
 # Without a CSRF token: the home page is kept for all visitors, and Turnstile's token does that work. Nothing here depends on

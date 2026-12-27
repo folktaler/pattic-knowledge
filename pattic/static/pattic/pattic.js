@@ -80,24 +80,12 @@ if (ask) {
   document.head.append(script);
 }
 
-// The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
-// fetched from Cloudflare until a reader starts to use the box.
-const newsletter = document.querySelector('[data-newsletter]');
-if (newsletter) {
-  const form = newsletter.querySelector('form'), box = newsletter.querySelector('[data-turnstile]');
-  const button = form.querySelector('button'), label = button.textContent;
-  const message = document.getElementById('newsletter-message');
-  const MESSAGES = {
-    sent: 'Great! Check your inbox and click the link to confirm your subscription.',
-    email: 'That address did not work — check it for a typo.',
-    check: 'Security check failed. Try again.',
-    failed: 'That did not go through. Trying again is safe.',
-    // The link to pattic.org follows these two.
-    busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
-    stalled: 'That did not go through. Subscribe on pattic.org, or try again later.',
-  };
+// Cloudflare's check of whoever uses the form in root, which gets the class "plain" while its script or its check cannot run. arrived: called
+// when the script is there.
+const turnstileCheck = (root, sitekey, arrived) => {
+  const box = root.querySelector('[data-turnstile]');
   let widget, token = '', asking = false, give = () => {};
-  const plain = () => { newsletter.classList.add('plain'); give(''); };
+  const plain = () => { root.classList.add('plain'); give(''); };
   const start = () => {
     if (start.done) return;
     start.done = true;
@@ -106,10 +94,10 @@ if (newsletter) {
     script.onerror = plain;
     script.onload = () => {
       // It may come after the wait was over.
-      newsletter.classList.remove('plain');
-      message.hidden = true;
+      root.classList.remove('plain');
+      arrived();
       widget = turnstile.render(box, {
-        sitekey: newsletter.dataset.newsletter,
+        sitekey,
         appearance: 'interaction-only',  // Most readers never see it.
         size: box.clientWidth < 300 ? 'compact' : 'flexible',
         theme: document.documentElement.dataset.theme || 'auto',
@@ -130,20 +118,44 @@ if (newsletter) {
     const timer = setInterval(() => { if (!asking) give(null); }, 20000);
     give = (value) => { clearInterval(timer); resolve(value); };
   });
-  form.addEventListener('focusin', start);
+  // A token works once.
+  const used = (again) => {
+    token = '';
+    if (again && widget !== undefined) turnstile.reset(widget);
+  };
+  return {start, ready, used, arrived: () => widget !== undefined};
+};
+
+// The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
+// fetched from Cloudflare until a reader starts to use the box.
+const newsletter = document.querySelector('[data-newsletter]');
+if (newsletter) {
+  const form = newsletter.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
+  const message = document.getElementById('newsletter-message');
+  const MESSAGES = {
+    sent: 'Great! Check your inbox and click the link to confirm your subscription.',
+    email: 'That address did not work — check it for a typo.',
+    check: 'Security check failed. Try again.',
+    failed: 'That did not go through. Trying again is safe.',
+    // The link to pattic.org follows these two.
+    busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
+    stalled: 'That did not go through. Subscribe on pattic.org, or try again later.',
+  };
+  const check = turnstileCheck(newsletter, newsletter.dataset.newsletter, () => { message.hidden = true; });
+  form.addEventListener('focusin', check.start);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (button.ariaDisabled) return;
-    start();
+    check.start();
     message.hidden = true;
     button.ariaDisabled = 'true';
     button.textContent = 'Sending…';
     let result = 'failed', given = null;
     try {
-      given = await ready();
+      given = await check.ready();
       if (newsletter.classList.contains('plain')) return;
       if (given === null) {
-        if (widget === undefined) result = 'stalled';
+        if (!check.arrived()) result = 'stalled';
       } else {
         const body = new URLSearchParams({email: form.email.value, token: given});
         const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
@@ -160,9 +172,43 @@ if (newsletter) {
     form.hidden = result === 'sent';
     newsletter.classList.toggle('plain', result === 'busy' || result === 'stalled');
     if (result === 'email') form.email.focus(); else message.focus();
-    // A token works once. A check that is still running goes on.
-    if (given === null) return;
-    token = '';
-    if (result !== 'sent' && widget !== undefined) turnstile.reset(widget);
+    // A check that is still running goes on.
+    if (given !== null) check.used(result !== 'sent');
+  });
+}
+
+// The form in Wagtail on the Ask a question page. The server checks the same token and answers with a page.
+const question = document.querySelector('[data-question]');
+if (question) {
+  const form = question.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
+  const message = question.querySelector('[data-message]');
+  const check = turnstileCheck(question, question.dataset.question, () => { message.hidden = true; });
+  const free = () => { button.ariaDisabled = null; button.textContent = label; };
+  check.start();
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (button.ariaDisabled) return;
+    message.hidden = true;
+    button.ariaDisabled = 'true';
+    button.textContent = 'Sending…';
+    const token = question.classList.contains('plain') ? '' : await check.ready();
+    if (token) {
+      form.elements['cf-turnstile-response'].value = token;
+      form.submit();
+      return;
+    }
+    free();
+    if (!check.arrived()) question.classList.add('plain');
+    message.textContent = question.classList.contains('plain') ? 'That did not go through. Ask on pattic.org, or try again later.'
+      : token === null ? 'That did not go through. Trying again is safe.' : 'Security check failed. Try again.';
+    message.hidden = false;
+    message.focus();
+    if (token === '') check.used(true);
+  });
+  // Back from the next page, eg: when there was no connection.
+  addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    free();
+    check.used(true);
   });
 }

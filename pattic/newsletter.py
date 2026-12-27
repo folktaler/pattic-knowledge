@@ -39,19 +39,30 @@ def call(url, data=None):
         return response.read(100_000).decode()
 
 
+def check(token):
+    """Cloudflare's answer about a reader: '' when all is well, or 'check' or 'failed'. The Ask a question form uses it too."""
+    if not token:
+        return 'check'
+    try:
+        answer = json.loads(call(TURNSTILE, {'secret': settings.PATTIC_TURNSTILE_SECRET_KEY, 'response': token}))
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        logger.error('Turnstile: %r', error)
+        return 'failed'
+    if answer.get('success') is not True:
+        logger.warning('Turnstile refused a reader: %s', answer.get('error-codes'))
+        return 'check'
+    return ''
+
+
 def subscribe(email, token):
     """'sent', or what went wrong: 'email', 'check' (Cloudflare's), 'busy' or 'failed'."""
     try:
         validate_email(email)
     except ValidationError:
         return 'email'
-    if not token:
-        return 'check'
+    if wrong := check(token):
+        return wrong
     try:
-        checked = json.loads(call(TURNSTILE, {'secret': settings.PATTIC_TURNSTILE_SECRET_KEY, 'response': token}))
-        if checked.get('success') is not True:
-            logger.warning('Turnstile refused a newsletter sign-up: %s', checked.get('error-codes'))
-            return 'check'
         # Ghost gives this token to anyone, for 5 minutes. A sign-up without a current one is refused.
         call(f'{GHOST}/send-magic-link/', {'email': email, 'emailType': 'subscribe', 'integrityToken': call(f'{GHOST}/integrity-token/')})
     except urllib.error.HTTPError as error:

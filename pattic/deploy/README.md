@@ -24,7 +24,7 @@ pattic/deploy/load-data.sh --dry-run
 pattic/deploy/load-data.sh
 ```
 
-It refuses when the site already holds records, job listings or accounts. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
+It refuses when the site already holds records, job listings or accounts. `--force` replaces everything the site holds, including edits, settings, accounts and the questions that people sent, after a backup. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
 
 The dump holds no accounts, so nobody can sign in to `/admin/` until one is made. Make it after the load, which replaces accounts too:
 
@@ -50,7 +50,7 @@ In this order:
 
 1. Add the three settings to `.env` on the box.
 2. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
-3. If the newsletter box is to be on, run `pattic/deploy/newsletter-box.sh on`. Its Turnstile widget lists `pattic.org` too.
+3. If the newsletter box is to be on, run `pattic/deploy/newsletter-box.sh on`, which also switches the question form on. The Turnstile widget lists `pattic.org` too.
 4. Start the Worker straight after, with `pattic/deploy/worker/deploy-worker.sh on`. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
 5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. `/robots.txt` must hold the line `Sitemap: https://pattic.org/knowledge-sitemap.xml`: the Worker serves Ghost's file when ours does not answer 200. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
@@ -107,9 +107,11 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 - **The admin** stays at `https://pattic.folktaler.com/admin/`. The Worker sends `pattic.org/admin/` to the forum, as the Worker before it did.
 - **Ghost** can no longer show a page or post whose address is one of these words. Its page `/compliance-calendar/` is the only one today, and the owner decided that this site's calendar replaces it.
 
-## Switch the newsletter box on
+## Switch the newsletter box and the question form on
 
-It is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
+The same two keys switch both. With them, `/ask/` shows the form that is kept in Wagtail, and without them PATTIC's Tally form. `setup_pattic`, which `deploy.sh` runs, makes the form once; after that editors change it in the admin, under Pages, "Ask a question". What people send is in the admin under Forms, "Ask a question", with a button to download it. Everyone who may edit that page can read the questions and the email addresses. No email is sent about a new question. Questions sent to Tally stay in Tally.
+
+The newsletter box is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
 
 ```sh
 pattic/deploy/newsletter-box.sh on    # or off

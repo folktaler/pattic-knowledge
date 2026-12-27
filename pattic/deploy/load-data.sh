@@ -29,7 +29,7 @@ else
     [[ $held =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || stop "The box did not say what it holds. Run deploy.sh first."
     said="${BASH_REMATCH[1]} records, ${BASH_REMATCH[2]} job listings and ${BASH_REMATCH[3]} accounts"
     if [ "$held" != '0 0 0' ]; then
-        [ "$FORCE" ] || stop "The site already holds $said. Nothing was changed. --force replaces everything, with every edit, setting and account."
+        [ "$FORCE" ] || stop "The site already holds $said. Nothing was changed. --force replaces everything, with every edit, setting, account and question that people sent."
         echo "Replacing $said (--force)"
     fi
 fi

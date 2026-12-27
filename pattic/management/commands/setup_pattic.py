@@ -10,7 +10,7 @@ from wagtail.models import Site, Workflow, WorkflowContentType
 from catalog.models import InformationPage, PipelineSettings
 from pattic.choices import KIND_PATHS
 from pattic.ingest import known_contributor
-from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea, SearchText
+from pattic.models import AskField, AskPage, Contributor, JobListing, KnowledgeItem, LawArea, SearchText
 
 # Slug: name, description. The description is printed on the law's page and tells the LLM step what belongs there.
 LAW_AREAS = {
@@ -42,12 +42,22 @@ SITE = {
 }
 NAVIGATION = ['Q&A', 'Announcements', 'Deadlines', 'Courses', 'Concepts']  # In the order of KIND_PATHS.
 LAUNCH_HOST = 'pattic.org'
+# The words of the Tally form that it replaces.
+ASK = {
+    'title': 'Ask a question', 'slug': 'ask',
+    'intro': '<p>Questions submitted here may be posted <u>anonymously</u> on <a href="https://forum.pattic.org/">our forum</a> so the wider community '
+             'can learn from them.</p>',
+    'thank_you': '<h2>Your question has been submitted!</h2><p>Our team will review your question and post it to the forum within 36-48 business hours. '
+                 'You can browse others’ compliance questions on <a href="https://forum.pattic.org/">the forum</a> while you wait.</p>',
+}
+ASK_FIELDS = [('Your question (Please provide relevant details)', 'multiline', 'Type here..'),
+              ('Email (Only to reply to you, Will not be shared publicly)', 'email', 'name@example.com')]
 API_PAGE = Path(__file__).resolve().parents[2] / 'api_mcp.md'
 
 
 class Command(BaseCommand):
     help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas, contributors, the ' \
-           'website settings and the API & MCP page (idempotent). ' \
+           'website settings, the API & MCP page and the Ask a question form (idempotent). ' \
            'Run after setup_catalog.'
 
     @transaction.atomic
@@ -103,3 +113,8 @@ class Command(BaseCommand):
         root = site.root_page
         if not root.get_children().filter(slug='api-mcp').exists():
             root.add_child(instance=InformationPage(title='API & MCP', slug='api-mcp', body=API_PAGE.read_text()))
+        if not AskPage.objects.exists():
+            page = AskPage(**ASK)
+            page.form_fields = [AskField(sort_order=order, label=label, field_type=kind, placeholder=placeholder)
+                                for order, (label, kind, placeholder) in enumerate(ASK_FIELDS)]
+            root.add_child(instance=page)

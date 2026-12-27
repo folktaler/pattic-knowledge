@@ -184,8 +184,18 @@ button.link {
   &:not(.plain) > a { display: none; }
   &.plain > iframe { position: absolute; visibility: hidden; }  /* With its size, so that a form that comes late is laid out. */
 }
+/* The form in Wagtail. The same link takes its place where a script or Cloudflare's check cannot run, unless a question is typed already. */
+.question-form {
+  max-width: 48rem;
+  margin-block-end: var(--space-14);
+
+  &:not(.plain) > a, &.plain > form:has(textarea:placeholder-shown) { display: none; }
+  .prose, [role=alert] { margin-block-end: var(--space-6); }
+  [data-turnstile] { margin-block-end: var(--space-4); }
+}
 @media (scripting: none) {
-  .ask-form > iframe { display: none; }
+  .question-form > form, .ask-form > iframe { display: none; }
+  .question-form:not(.plain) > a { display: inline-flex; }
   .ask-form:not(.plain) > a { display: inline-flex; }
 }
 

@@ -3,7 +3,7 @@ import os
 
 from grants.settings import *  # noqa: F403
 
-INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps']  # noqa: F405
+INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps', 'wagtail.contrib.forms']  # noqa: F405
 ROOT_URLCONF = 'pattic.urls'
 MIDDLEWARE = ['pattic.middleware.PublicHost', *MIDDLEWARE]  # noqa: F405
 
@@ -24,8 +24,8 @@ PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 PATTIC_TYPST_URL = os.getenv('PATTIC_TYPST_URL', 'https://typst.folktaler.com').rstrip('/')
 PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
 
-# Cloudflare Turnstile, for the newsletter box on the home page (pattic.newsletter). Without both keys the page links to
-# pattic.org's own sign-up instead. The widget has to list this site's host.
+# Cloudflare Turnstile, for the newsletter box on the home page (pattic.newsletter) and the form at /ask/ (pattic.ask). Without both keys
+# the home page links to pattic.org's own sign-up instead, and /ask/ shows PATTIC's Tally form. The widget has to list this site's host.
 PATTIC_TURNSTILE_SITE_KEY = os.getenv('PATTIC_TURNSTILE_SITE_KEY', '')
 PATTIC_TURNSTILE_SECRET_KEY = os.getenv('PATTIC_TURNSTILE_SECRET_KEY', '')
 

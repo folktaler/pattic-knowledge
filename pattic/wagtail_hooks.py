@@ -1,5 +1,8 @@
 import django_filters
+from wagtail import hooks
 from wagtail.admin.filters import WagtailFilterSet
+from wagtail.admin.rich_text.converters.html_to_contentstate import InlineStyleElementHandler
+from wagtail.admin.rich_text.editors.draftail.features import InlineStyleFeature
 from wagtail.admin.ui.tables import Column, UpdatedAtColumn
 from wagtail.permission_policies import ModelPermissionPolicy
 from wagtail.permissions import register_permission_policy
@@ -75,3 +78,12 @@ class KnowledgeViewSetGroup(SnippetViewSetGroup):
 
 
 register_snippet(KnowledgeViewSetGroup)
+
+
+@hooks.register('register_rich_text_features')
+def underline(features):
+    """Wagtail's editor has none of its own. AskPage uses it."""
+    features.register_editor_plugin('draftail', 'underline', InlineStyleFeature(
+        {'type': 'UNDERLINE', 'label': 'U', 'description': 'Underline', 'style': {'textDecoration': 'underline'}}))
+    features.register_converter_rule('contentstate', 'underline', {
+        'from_database_format': {'u': InlineStyleElementHandler('UNDERLINE')}, 'to_database_format': {'style_map': {'UNDERLINE': 'u'}}})

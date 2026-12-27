@@ -6,12 +6,16 @@ from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from modelcluster.fields import ParentalKey
 from modelcluster.models import ClusterableModel
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.contrib.forms.models import AbstractForm, AbstractFormField
+from wagtail.contrib.forms.panels import FormSubmissionsPanel
+from wagtail.fields import RichTextField
 from wagtail.models import Orderable
 from wagtail.search import index
 
@@ -20,6 +24,8 @@ from catalog.fields import ChoiceArrayField, LinesArrayField
 from catalog.models import EditorialRecord, validate_slug
 
 from . import choices as c
+from . import newsletter
+from .ask import QuestionFormBuilder
 
 # As on Wagtail's pages.
 SEARCH_TITLE_HELP = 'The name of the page displayed on search engine results as the clickable headline.'
@@ -407,3 +413,36 @@ def remember_deleted(sender, instance, **kwargs):
     SourceRecord.objects.update_or_create(**same, defaults={'deleted': True}, create_defaults={
         'deleted': True, 'title': instance.title, 'source_url': instance.source_url, 'outcome': c.Outcome.DRAFTED,
         'source_updated_at': instance.source_updated_at or timezone.now()})
+
+
+class AskPage(AbstractForm):
+    """The form at /ask/ (views.ask). Wagtail keeps what readers send and lists it under Forms in the admin."""
+    intro = RichTextField(blank=True, features=['bold', 'italic', 'underline', 'link'], help_text='Above the form.')
+    thank_you = RichTextField(blank=True, features=['h2', 'bold', 'italic', 'underline', 'link'], help_text='Takes the place of the form once it is sent.')
+
+    content_panels = [FormSubmissionsPanel(), *AbstractForm.content_panels, FieldPanel('intro'), InlinePanel('form_fields', label='Field', heading='Fields'),
+                      FieldPanel('thank_you')]
+    promote_panels = []  # The address is fixed, and its search text is edited with that of the other pages.
+    form_builder = QuestionFormBuilder
+    template = landing_page_template = 'pattic/ask.html'
+    subpage_types = []
+    max_count = 1
+
+    def get_context(self, request, *args, **kwargs):
+        return {**super().get_context(request, *args, **kwargs), 'turnstile_site_key': newsletter.site_key()}
+
+    def serve(self, request, *args, **kwargs):
+        if request.method == 'GET' and 'sent' in request.GET:
+            return self.render_landing_page(request)
+        return super().serve(request, *args, **kwargs)
+
+    def render_landing_page(self, request, form_submission=None, *args, **kwargs):
+        # An address of its own, so that loading it again does not send the question again.
+        return redirect(f'{reverse("ask")}?sent') if form_submission else super().render_landing_page(request, *args, **kwargs)
+
+
+class AskField(AbstractFormField):
+    page = ParentalKey(AskPage, on_delete=models.CASCADE, related_name='form_fields')
+    placeholder = models.CharField(max_length=255, blank=True, help_text='Shown in the field while it is empty.')
+
+    panels = [*AbstractFormField.panels, FieldPanel('placeholder')]
