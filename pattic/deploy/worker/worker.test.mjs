@@ -179,6 +179,20 @@ test('our own error pages are passed on', async () => {
 	}
 });
 
+test('a 503 for a PDF is our own page and is passed on, and any other failure is not', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const ask = (path) => worker.fetch(new Request(`https://pattic.org${path}`));
+	const own = new Response('PDF not available', { status: 503 });
+	answering(() => own);
+	assert.equal(await ask('/answers/x.pdf?a=1'), own);
+	assert.equal(console.error.mock.callCount(), 0);
+	await isBackSoon(await ask('/answers/x/?a=.pdf'), 'GET');
+	for (const status of [502, 504, 522]) {
+		answering(() => new Response('down', { status }));
+		await isBackSoon(await ask('/answers/x.pdf'), 'GET');
+	}
+});
+
 test('other methods get the failure as it is, and a 502 when there is no answer', async (t) => {
 	t.mock.method(console, 'error', () => {});
 	const post = () => worker.fetch(new Request('https://pattic.org/newsletter/', { method: 'POST', body: 'a=1' }));
