@@ -84,6 +84,24 @@ verify_let_in() {
         [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $path for $PUBLIC"
     done
     grep -qx "Sitemap: https://$PUBLIC/knowledge-sitemap.xml" "$WORK/worker" || stop "robots.txt does not name the sitemap"
+    echo "No noindex on what the Worker asks for $PUBLIC. Every other answer has it."
+}
+
+# RELOAD, LAUNCH_FILE and put_back are for steps 11 and 14.
+RELOAD="docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile"
+LAUNCH_FILE="sed 's/^\([[:space:]]*header\) X-Robots-Tag/\1 @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy >$DIR/launch.caddy"
+# However the run ends, also with Ctrl-C or a lost session. So nothing here needs a terminal until the file is back.
+put_back() {
+    trap '' HUP INT PIPE TERM
+    if box "cp $DIR/pattic-knowledge.caddy $CADDY/pattic-knowledge.caddy
+$RELOAD" >"$WORK/back" 2>&1; then
+        echo "Search engines are not let in. Caddy has the file from step 11 again, which sends noindex on every answer." >&2
+    else
+        cat "$WORK/back" >&2
+        echo "Caddy did NOT take the checked file back. On the box, copy $DIR/pattic-knowledge.caddy to $CADDY/, then validate and reload Caddy." >&2
+    fi
+    echo "The new image is already the live one. The one before it is rollback-$STAMP." >&2
 }
 
 # Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
@@ -164,12 +182,28 @@ docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
+PUBLIC=$SITE INDEXING='' LAUNCHED='' FILE=pattic-knowledge.caddy
+if [ -z "$DRY" ]; then
+    # The site itself says what .env makes of it: its official host, or -, and whether search engines are let in there.
+    said=$(box "cd $DIR
+docker compose exec -T pattic-knowledge python manage.py shell -v0 -c 'from django.conf import settings
+print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'")
+    [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
+    [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
+    [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
+    # A launched site stays open to search engines during a deploy. A first launch waits for step 14.
+    if [ "$INDEXING" ]; then
+        LAUNCHED=$(box "if grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag' $CADDY/pattic-knowledge.caddy 2>/dev/null; then echo 1; fi")
+    fi
+fi
+[ -z "$LAUNCHED" ] || FILE=launch.caddy
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
 # one is taken away, unless Caddy accepts it.
-box "cd $CADDY
+box "${LAUNCHED:+$LAUNCH_FILE
+}cd $CADDY
 rm -f $DIR/earlier.caddy
 [ ! -e pattic-knowledge.caddy ] || cp pattic-knowledge.caddy $DIR/earlier.caddy
-cp $DIR/pattic-knowledge.caddy pattic-knowledge.caddy
+cp $DIR/$FILE pattic-knowledge.caddy
 if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; }; then
     if [ -e $DIR/earlier.caddy ]; then cp $DIR/earlier.caddy pattic-knowledge.caddy; else rm pattic-knowledge.caddy; fi
@@ -178,17 +212,10 @@ if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
 fi"
 
 step "12. Verify https://$SITE"
-PUBLIC=$SITE INDEXING=
 if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else
-    # The site itself says what .env makes of it: its official host, or -, and whether search engines are let in there.
-    said=$(box "cd $DIR
-docker compose exec -T pattic-knowledge python manage.py shell -v0 -c 'from django.conf import settings
-print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'")
-    [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
-    [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
-    [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
     verify
+    [ -z "$LAUNCHED" ] || verify_let_in
 fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
@@ -200,24 +227,27 @@ else
 fi
 docker tag $IMAGE:$SHA pattic-knowledge:live"
 
-# The file that has just passed every check is $DIR/pattic-knowledge.caddy. It goes back unless all of this works.
-RELOAD="docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
-docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile"
-LET_IN="sed 's/^\([[:space:]]*header\) X-Robots-Tag/\1 @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy >$DIR/launch.caddy
+LET_IN="$LAUNCH_FILE
 cp $DIR/launch.caddy $CADDY/pattic-knowledge.caddy
 $RELOAD"
 if [ "$DRY" ]; then
-    step "14. Only once PATTIC_INDEXING is on: let search engines in at the official host"
+    step "14. Only the first time after PATTIC_INDEXING is on: let search engines in at the official host"
     box "$LET_IN"
+elif [ "$LAUNCHED" ]; then
+    step "14. Let search engines in at $PUBLIC"
+    echo "Nothing to do: they were let in before this run, and stayed so."
 elif [ "$INDEXING" ]; then
     step "14. Let search engines in at $PUBLIC"
-    # In brackets, so that a failed check ends only the checks.
-    if box "$LET_IN" && (verify_let_in); then echo "No noindex on what the Worker asks for $PUBLIC. Every other answer has it."
-    else
-        box "cp $DIR/pattic-knowledge.caddy $CADDY/pattic-knowledge.caddy
-$RELOAD" || stop "Caddy did NOT take the checked file back. See \"Roll back\" in pattic/deploy/README.md."
-        stop "Search engines are not let in. Caddy has the file from step 11 again, which sends noindex on every answer."
-    fi
+    # Until every check has passed, put_back runs when the script ends. A signal is only noted: if it ended the script itself, that could
+    # come in the middle of put_back's start and skip it. It still ends ssh and curl, and so the step.
+    INTERRUPTED=
+    trap 'INTERRUPTED=1' HUP INT PIPE TERM
+    UNCHECKED=1
+    box "$LET_IN"
+    verify_let_in
+    [ -z "$INTERRUPTED" ] || stop "Interrupted"
+    UNCHECKED=
+    trap - HUP INT PIPE TERM
 fi
 
 step "Done"

@@ -26,6 +26,7 @@ case "$name $*" in
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
         exit ;;
     docker*caddy*)
+        if grep -q '^[[:space:]]*header @elsewhere X-' "$TEST_BOX/live/pattic-knowledge.caddy"; then echo 'Caddy file: open'; else echo 'Caddy file: closed'; fi >>"$CALLS"
         case "$REFUSED $*" in "validate "*validate*|"reload "*reload*) ! grep -qE '@elsewhere X-|^earlier' "$TEST_BOX/live/pattic-knowledge.caddy" ;; esac
         exit ;;
 esac
@@ -44,6 +45,8 @@ case "$name $*" in
             case $1 in -o) page=$2 ;; -D) headers=$2 ;; https:*) url=$1 ;; esac
             shift
         done
+        # Ctrl-C or a lost session, while the launch file is being checked.
+        case "$INTERRUPT $args" in ?*X-Pattic-Host*/robots.txt) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;; esac
         case $url in *"$BAD_PATH") code=$CODE robots=$ROBOTS text=$PAGE ;; *) code=200 robots='x-robots-tag: noindex, nofollow' text= ;; esac
         case "$args" in *'-H X-Pattic-Host: pattic.org '*) robots=$WORKER_ROBOTS ;; esac
         # As after a second try: curl keeps the headers of both answers.
@@ -81,13 +84,14 @@ class ScriptTests(SimpleTestCase):
                 (box / name).write_text(text)
         return box
 
-    def script(self, name, *options, folder=DEPLOY, dotenv=None, **answers):
+    def script(self, name, *options, folder=DEPLOY, dotenv=None, live='before', **answers):
         """Exit code, output and the commands that ran."""
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'TEST_BOX': str(self.box(dotenv=dotenv)), **answers}
-        done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, env={
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '',
+               'TEST_BOX': str(self.box(live=live, dotenv=dotenv)), **answers}
+        done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
         return done.returncode, done.stdout + done.stderr, calls.read_text()
@@ -168,6 +172,7 @@ class ScriptTests(SimpleTestCase):
         self.assertIn('\n\t@elsewhere not header X-Pattic-Host pattic.org\n', self.LET_IN)
         self.assertLess(calls.index('docker tag ghcr'), calls.index('launch.caddy'))
         self.assertGreater(calls.index('/robots.txt'), calls.index('launch.caddy'))
+        self.assertEqual(re.findall('Caddy file: (.*)', calls), ['closed', 'closed', 'open', 'open'])
 
     def test_the_checked_caddy_file_goes_back_when_letting_search_engines_in_fails(self):
         for wrong in [{'WORKER_ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, {'PAGE': self.LAUNCHED['PAGE'].replace('Sitemap:', '')}, {'REFUSED': 'validate'},
@@ -176,12 +181,43 @@ class ScriptTests(SimpleTestCase):
                 code, output, calls = self.script('deploy.sh', **{**self.LAUNCHED, **wrong})
                 self.assertEqual((code, self.live()), (1, self.CLOSED), output)
                 self.assertIn('launch.caddy', calls)
-                self.assertIn('Caddy has the file from step 11 again, which sends noindex on every answer.\nSTOPPED (exit 1) at: 14.', output)
-        for wrong in [{'ROBOTS': ''}, {'SAYS': 'pattic.example True'}, {'SAYS': ''}, {'SAYS': 'pattic.org'}]:  # Stopped at step 12.
+                self.assertIn('Caddy has the file from step 11 again, which sends noindex on every answer.\nThe new image is already the live one. '
+                              'The one before it is rollback-', output)
+                self.assertIn('STOPPED (exit 1) at: 14.', output)
+        for wrong in [{'ROBOTS': ''}, {'SAYS': 'pattic.example True'}, {'SAYS': ''}, {'SAYS': 'pattic.org'}]:  # Stopped before step 14.
             with self.subTest(wrong=wrong):
                 code, output, calls = self.script('deploy.sh', **{**self.LAUNCHED, **wrong})
-                self.assertEqual((code, self.live()), (1, self.CLOSED), output)
+                self.assertEqual((code, self.live()), (1, 'before' if 'SAYS' in wrong and 'True' not in wrong['SAYS'] else self.CLOSED), output)
                 self.assertNotIn('launch.caddy', calls)
+
+    def test_an_interrupted_launch_puts_the_checked_caddy_file_back(self):
+        for signal in ['INT', 'HUP', 'TERM']:
+            with self.subTest(signal=signal):
+                code, output, calls = self.script('deploy.sh', **self.LAUNCHED, INTERRUPT=signal)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.live(), self.CLOSED, output)
+                self.assertEqual(re.findall('Caddy file: (.*)', calls), ['closed', 'closed', 'open', 'open', 'closed', 'closed'])
+                self.assertIn('Caddy has the file from step 11 again', output)
+                self.assertNotIn('== Done', output)
+
+    def test_a_launched_site_never_closes_during_a_deploy(self):
+        before = self.LET_IN.replace('encode zstd gzip', 'encode gzip')
+        for wrong, code, stopped, left in [({}, 0, None, self.LET_IN), ({'ROBOTS': ''}, 1, 12, self.LET_IN), ({'BAD_PATH': '/sitemap.xml', 'CODE': '500'}, 1, 12, self.LET_IN),
+                                           ({'WORKER_ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, 1, 12, self.LET_IN), ({'INTERRUPT': 'INT'}, None, 12, self.LET_IN),
+                                           ({'SAYS': ''}, 1, 11, before)]:
+            with self.subTest(wrong=wrong):
+                done, output, calls = self.script('deploy.sh', live=before, **{**self.LAUNCHED, **wrong})
+                self.assertEqual((done, self.live()), (done if code is None else code, left), output)
+                self.assertNotIn('Caddy file: closed', calls)
+                self.assertEqual(('== Done' in output, 'Nothing to do: they were let in before this run' in output), (not stopped, not stopped), output)
+                if stopped:
+                    self.assertIn(f'== {stopped}.', output)
+                    self.assertNotIn(f'== {stopped + 1}.', output)
+        # Refused by Caddy: the earlier file is back.
+        self.assertEqual((self.script('deploy.sh', live=before, REFUSED='validate', **self.LAUNCHED)[0], self.live()), (1, before))
+        # The setting is off again: the closed file.
+        code, output, _ = self.script('deploy.sh', live=before, **{**self.LAUNCHED, 'SAYS': 'pattic.org False'})
+        self.assertEqual((code, self.live()), (0, self.CLOSED), output)
 
     def test_a_site_with_a_password_does_not_let_search_engines_in(self):
         folder = self.folder / 'deploy'
@@ -199,7 +235,11 @@ class ScriptTests(SimpleTestCase):
         script = next(part for part in re.findall(r'(?s)```sh\n(.*?)```', (DEPLOY / 'README.md').read_text()) if 'earlier.caddy' in part)
         there = 'Caddy has the earlier file.'
         failed = 'FAILED. Caddy does not have the earlier file.'
-        for name, earlier, refused, left, said in [('all is well', 'earlier', '', 'earlier', [there]), ('missing', None, '', 'now', [failed]),
+        for name, earlier, refused, left, said in [('all is well', 'earlier', '', 'earlier', [there, 'It asks for NO password.', 'It sends NO noindex.']),
+                                                   ('closed', self.CLOSED, '', self.CLOSED, [there, 'It asks for NO password.', 'It sends noindex on every answer.']),
+                                                   ('open, password', f'{self.LET_IN}\tbasic_auth {{', '', f'{self.LET_IN}\tbasic_auth {{',
+                                                    [there, 'It asks for a password.', 'It sends noindex, except on what the Worker asks for.']),
+                                                   ('missing', None, '', 'now', [failed]),
                                                    ('empty', '', '', 'now', [failed]),
                                                    ('refused', 'earlier', 'validate', 'now', ['FAILED. The current file is back.', failed]),
                                                    ('no reload', 'earlier', 'reload', 'now', ['FAILED. The current file is back.', failed])]:

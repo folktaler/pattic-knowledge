@@ -7,11 +7,16 @@ DIR=/opt/pattic-knowledge
 STAMP=$(date +%Y%m%d-%H%M)
 DRY=
 STEP=
+UNCHECKED=  # Set by deploy.sh while Caddy has a file that has not passed its checks. put_back then takes it away.
 WORK=$(mktemp -d)
 
 finish() {
     local code=$?
     trap - EXIT
+    if [ "$UNCHECKED" ]; then
+        put_back || true
+        [ "$code" != 0 ] || code=1
+    fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null || true
     rm -rf "$WORK"
