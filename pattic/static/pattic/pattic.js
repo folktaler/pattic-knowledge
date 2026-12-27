@@ -80,25 +80,22 @@ if (ask) {
   document.head.append(script);
 }
 
-// Cloudflare's check of whoever uses the form in root, which gets the class "plain" while its script or its check cannot run. arrived: called
-// when the script is there, and when a check that could not run has passed after all.
-const turnstileCheck = (root, sitekey, arrived) => {
+// Cloudflare's check of whoever uses the form in root, which has the class "check-broken" while its script or its check cannot run.
+// That class is all it changes: the forms below have the messages.
+const turnstileCheck = (root, sitekey) => {
   const box = root.querySelector('[data-turnstile]');
-  let widget, token = '', asking = false, broken = false, give = () => {};
-  const plain = () => { broken = true; root.classList.add('plain'); give(''); };
-  // Only the class that this check gave: the newsletter box also gives it when pattic.org is busy.
-  const mended = () => { if (broken) { broken = false; root.classList.remove('plain'); arrived(); } };
+  let widget, token = '', asking = false, give = () => {};
+  const broken = (on) => root.classList.toggle('check-broken', on);
+  const fail = () => { broken(true); give(''); };
   const start = () => {
     if (start.done) return;
     start.done = true;
     const script = document.createElement('script');
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.onerror = plain;
+    script.onerror = fail;
     script.onload = () => {
       // It may come after the wait was over.
-      broken = false;
-      root.classList.remove('plain');
-      arrived();
+      broken(false);
       widget = turnstile.render(box, {
         sitekey,
         appearance: 'interaction-only',  // Most readers never see it.
@@ -106,12 +103,12 @@ const turnstileCheck = (root, sitekey, arrived) => {
         theme: document.documentElement.dataset.theme || 'auto',
         'response-field': false,
         // Cloudflare tries again by itself after an error, so this may come after one.
-        callback: (value) => { token = value; asking = false; mended(); give(value); },
+        callback: (value) => { token = value; asking = false; broken(false); give(value); },
         'expired-callback': () => { token = ''; turnstile.reset(widget); },
         'before-interactive-callback': () => { asking = true; },
         'after-interactive-callback': () => { asking = false; },
         'timeout-callback': () => { asking = false; give(''); },
-        'error-callback': () => { plain(); return true; },
+        'error-callback': () => { fail(); return true; },
       });
     };
     document.head.append(script);
@@ -119,15 +116,20 @@ const turnstileCheck = (root, sitekey, arrived) => {
   // Waits 20 seconds for a token, for Cloudflare's script and check can be slow to arrive, or for as long as Cloudflare is
   // asking the reader something. Without an answer by then it is null: no check has failed.
   const ready = () => token || new Promise((resolve) => {
-    const timer = setInterval(() => { if (!asking) give(null); }, 20000);
+    const timer = setInterval(() => {
+      if (asking) return;
+      if (widget === undefined) broken(true);
+      give(null);
+    }, 20000);
     give = (value) => { clearInterval(timer); resolve(value); };
   });
   // A token works once.
-  const used = (again) => {
+  const used = () => {
     token = '';
-    if (again && widget !== undefined) turnstile.reset(widget);
+    if (widget !== undefined) turnstile.reset(widget);
   };
-  return {start, ready, used, token: () => token, arrived: () => widget !== undefined};
+  const remove = () => { turnstile.remove(widget); broken(false); };
+  return {start, ready, used, remove, token: () => token, broken: () => root.classList.contains('check-broken')};
 };
 
 // The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
@@ -145,7 +147,7 @@ if (newsletter) {
     busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
     stalled: 'That did not go through. Subscribe on pattic.org, or try again later.',
   };
-  const check = turnstileCheck(newsletter, newsletter.dataset.newsletter, () => { message.hidden = true; });
+  const check = turnstileCheck(newsletter, newsletter.dataset.newsletter);
   form.addEventListener('focusin', check.start);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -157,10 +159,9 @@ if (newsletter) {
     let result = 'failed', given = null;
     try {
       given = await check.ready();
-      if (newsletter.classList.contains('plain')) return;
-      if (given === null) {
-        if (!check.arrived()) result = 'stalled';
-      } else {
+      if (!given && check.broken()) {
+        result = 'stalled';
+      } else if (given !== null) {
         const body = new URLSearchParams({email: form.email.value, token: given});
         const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
         result = (await response.json()).result;
@@ -174,10 +175,10 @@ if (newsletter) {
     message.textContent = MESSAGES[result] || MESSAGES.failed;
     message.hidden = false;
     form.hidden = result === 'sent';
-    newsletter.classList.toggle('plain', result === 'busy' || result === 'stalled');
+    newsletter.classList.toggle('busy', result === 'busy');
     if (result === 'email') form.email.focus(); else message.focus();
-    // A check that is still running goes on.
-    if (given !== null) check.used(result !== 'sent');
+    if (result === 'sent') check.remove();
+    else if (given !== null) check.used();  // A check that is still running goes on.
   });
 }
 
@@ -186,7 +187,7 @@ const question = document.querySelector('[data-question]');
 if (question) {
   const form = question.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
   const message = question.querySelector('[data-message]');
-  const check = turnstileCheck(question, question.dataset.question, () => { message.hidden = true; });
+  const check = turnstileCheck(question, question.dataset.question);
   const free = () => { button.ariaDisabled = null; button.textContent = label; };
   // With the class "typed" the form stays in sight whatever happens to the check. The server gives it to a form that it sends back.
   const typed = () => question.classList.add('typed');
@@ -198,19 +199,18 @@ if (question) {
     message.hidden = true;
     button.ariaDisabled = 'true';
     button.textContent = 'Sending…';
-    const token = check.token() || (question.classList.contains('plain') ? '' : await check.ready());
+    const token = check.token() || (check.broken() ? '' : await check.ready());
     if (token) {
       form.elements['cf-turnstile-response'].value = token;
       form.submit();
       return;
     }
     free();
-    if (!check.arrived()) question.classList.add('plain');
-    message.textContent = question.classList.contains('plain') ? 'That did not go through. Ask on pattic.org, or try again later.'
+    message.textContent = check.broken() ? 'That did not go through. Ask on pattic.org, or try again later.'
       : token === null ? 'That did not go through. Trying again is safe.' : 'Security check failed. Try again.';
     message.hidden = false;
     message.focus();
-    if (token === '') check.used(true);
+    if (token === '') check.used();
   });
   addEventListener('pageshow', (event) => {
     // What the browser filled in again after a reload.
@@ -218,6 +218,6 @@ if (question) {
     // Back from the next page, eg: when there was no connection.
     if (!event.persisted) return;
     free();
-    check.used(true);
+    check.used();
   });
 }

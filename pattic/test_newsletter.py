@@ -91,7 +91,7 @@ class SignUpTests(SiteTestCase):
 class CardTests(SiteTestCase):
     API = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
     PASSES = '''window.turnstile = {resets: 0, render(box, options) { this.options = options; options.callback('token'); return 'w'; },
-                reset() { this.resets += 1; this.options.callback('token-' + this.resets); }};'''
+                reset() { this.resets += 1; this.options.callback('token-' + this.resets); }, remove(id) { this.removed = id; }};'''
 
     def test_the_reader_stays_on_the_page_and_is_told_what_happened(self):
         results, sent = ['email', 'failed', 'sent'], []
@@ -111,7 +111,7 @@ class CardTests(SiteTestCase):
                 page.click('[data-newsletter] button')
                 message.get_by_text(words).wait_for()
             self.assertFalse(page.locator('#newsletter-email').is_visible())
-            self.assertEqual(page.url, 'http://testserver/')
+            self.assertEqual((page.url, page.evaluate('turnstile.removed')), ('http://testserver/', 'w'))  # No later check touches the words.
         self.assertEqual(sent, [f'email=asha%40example.org&token={token}' for token in ['token', 'token-1', 'token-2']])
 
     def test_the_link_takes_over_when_cloudflare_cannot_be_reached(self):
@@ -129,10 +129,40 @@ class CardTests(SiteTestCase):
             page.get_by_text('Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.').wait_for()
             self.assertTrue(page.locator('[data-newsletter] > a[href="https://pattic.org/#/portal/signup"]').is_visible())
             self.assertFalse(page.locator('#newsletter-email').is_visible())
+            # The check breaks and then passes. pattic.org is still busy.
+            page.evaluate('turnstile.options["error-callback"](); turnstile.options.callback("token")')
+            self.assertTrue(page.get_by_text('Too many sign-ups here at the moment.').is_visible())
+            self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
+            self.assertFalse(page.locator('#newsletter-email').is_visible())
+
+    def test_a_sign_up_that_was_not_sent_keeps_its_message_when_the_check_passes_after_all(self):
+        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}, remove() {}};'
+        waiting = []
+        with browser_page(self.client.get('/', {'card': 6}).content.decode(), answers={
+                'http://testserver/newsletter/': waiting.append,
+                self.API: lambda route: route.fulfill(body=script, content_type='text/javascript')}) as page:
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.wait_for_function('window.check')
+            page.click('[data-newsletter] button')
+            page.evaluate('check["error-callback"]()')
+            message = page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.')
+            message.wait_for()
+            self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
+            page.evaluate('check.callback("token")')
+            self.assertEqual((message.is_visible(), page.input_value('#newsletter-email')), (True, 'asha@example.org'))
+            self.assertTrue(page.locator('#newsletter-email').is_visible())
+            self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
+            with page.expect_request('**/newsletter/'):
+                page.click('[data-newsletter] button')
+            page.evaluate('check["error-callback"]()')  # While pattic.org is answering.
+            waiting[0].fulfill(json={'result': 'sent'})
+            page.get_by_text('Great! Check your inbox').wait_for()
+            self.assertFalse(message.is_visible())
+            self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
 
     def test_a_slow_check_is_waited_for_and_is_not_called_a_failed_one(self):
         # The script arrives at once and its answer when the page says so.
-        slow = '''window.turnstile = {resets: 0, render(box, options) { window.answer = options.callback; return 'w'; }, reset() { this.resets += 1; }};'''
+        slow = '''window.turnstile = {resets: 0, render(box, options) { window.answer = options.callback; return 'w'; }, reset() { this.resets += 1; }, remove() {}};'''
         sent = []
 
         def answer(route):
@@ -167,5 +197,5 @@ class CardTests(SiteTestCase):
             waiting[0].fulfill(body=self.PASSES, content_type='text/javascript')
             page.locator('#newsletter-email').wait_for()
             self.assertEqual(page.input_value('#newsletter-email'), 'asha@example.org')
-            self.assertFalse(page.locator('#newsletter-message').is_visible())
+            self.assertTrue(page.locator('#newsletter-message').is_visible())  # Until the reader tries again.
             self.assertFalse(page.locator('[data-newsletter] > a').is_visible())

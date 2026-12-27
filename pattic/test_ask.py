@@ -74,6 +74,7 @@ class QuestionTests(AskTestCase):
         self.assertEqual(page.p.get_text().replace(' (opens in a new tab)', ''), 'Our team will review your question and post it to the forum within 36-48 business hours. '
                          'You can browse others’ compliance questions on the forum while you wait.')
         self.assertIsNone(page.form)
+        self.assertNotIn('data-question', page.attrs)  # So no check runs beside the words.
         self.assertEqual(FormSubmission.objects.count(), 1)
 
     def test_what_is_wrong_is_said_and_nothing_typed_is_lost(self):
@@ -204,7 +205,8 @@ class QuestionInBrowserTests(AskTestCase):
                     page.click('.question-form button')
                     page.get_by_text('Ask on pattic.org, or try again later.').wait_for()
                 page.evaluate('check.callback("token")')
-                self.assertEqual((page.locator('.question-form > a').is_visible(), page.locator('[data-message]').is_visible()), (False, False))
+                # What was not sent still says so.
+                self.assertEqual((page.locator('.question-form > a').is_visible(), page.locator('[data-message]').is_visible()), (False, typed_first))
                 if not typed_first:
                     self.fill(page)
                 page.click('.question-form button')

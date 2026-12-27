@@ -165,11 +165,12 @@ button.link {
 .autocomp-item a > span:has(> .org-icon) { display: none; }
 .autocomp-item small { grid-column: 1; }
 
-/* The link to pattic.org's own sign-up takes the place of the form where a script or Cloudflare's check cannot run. */
-[data-newsletter]:not(.plain) > a, [data-newsletter].plain > form { display: none; }
+/* The link to pattic.org's own sign-up takes the place of the form where a script or Cloudflare's check cannot run, and when pattic.org
+   takes no more sign-ups from here for a while. */
+[data-newsletter]:not(.check-broken, .busy) > a, [data-newsletter]:is(.check-broken, .busy) > form { display: none; }
 @media (scripting: none) {
   [data-newsletter] > form { display: none; }
-  [data-newsletter]:not(.plain) > a { display: inline-flex; }
+  [data-newsletter]:not(.check-broken, .busy) > a { display: inline-flex; }
 }
 
 /* PATTIC's Tally form has dark text and no background of its own here, so it stands on paper in dark too. The link to the form on
@@ -189,13 +190,13 @@ button.link {
   max-width: 48rem;
   margin-block-end: var(--space-14);
 
-  &:not(.plain) > a, &.plain:not(.typed) > form { display: none; }
+  &:not(.check-broken) > a, &.check-broken:not(.typed) > form { display: none; }
   .prose, [role=alert] { margin-block-end: var(--space-6); }
   [data-turnstile] { margin-block-end: var(--space-4); }
 }
 @media (scripting: none) {
   .question-form > form, .ask-form > iframe { display: none; }
-  .question-form:not(.plain) > a { display: inline-flex; }
+  .question-form:not(.check-broken) > a { display: inline-flex; }
   .ask-form:not(.plain) > a { display: inline-flex; }
 }
 
