@@ -98,6 +98,27 @@ class PublishDraftsTests(IngestTestCase):
             self.assertIn(f'  {reason}\n', out)
         self.assertFalse(public.items().exists())
 
+    def test_a_named_record_goes_with_its_note_or_without_a_summary(self):
+        self.drafted('note', sections=[{'section': 'Section 99', 'quote': 'none'}])
+        self.drafted('other', sections=[{'section': 'Section 99', 'quote': 'none'}])
+        self.drafted('summary', summary='')
+        self.drafted('answer', short_answer='')
+        before = self.state()
+        out = self.publish('--include', 'note', 'summary')
+        self.assertIn('New pages: 2\n', out)
+        self.assertIn('Included: note, ', out)
+        self.assertIn('Held back: 2\n', out)
+        for name, reason in [('answer', 'answer: Q&A without a short answer'), ('unknown', 'unknown: no draft with this source ID')]:
+            with self.assertRaisesMessage(CommandError, reason):
+                self.publish('--apply', '--include', 'note', name)
+        with self.assertRaisesMessage(CommandError, 'no use with --undo'):
+            self.publish('--undo', '1', '--include', 'note')
+        self.assertEqual(self.state(), before)
+        self.publish('--apply', '--include', 'note', 'summary')
+        self.assertEqual(set(public.items().values_list('source_id', flat=True)), {'note', 'summary'})
+        self.publish('--undo', str(PublishRun.objects.get().pk))
+        self.assertEqual(self.state(), before)
+
     def test_a_public_page_does_not_lose_its_answer(self):
         for source_id, lost in [('summary', {'summary': ''}), ('answer', {'short_answer': ''}), ('waiting', {'posts': []})]:
             with self.subTest(lost=lost):

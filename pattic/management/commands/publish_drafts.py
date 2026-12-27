@@ -21,8 +21,9 @@ def with_editor(record):
     return bool(record.locked or record.current_workflow_state)
 
 
-def held(item, draft):
-    """Why this record waits for an editor, or ''. draft is its latest one."""
+def held(item, draft, named=False):
+    """Why this record waits for an editor, or ''. draft is its latest one. named: whoever runs the command asked for this record,
+    so it goes without a summary, or with a note."""
     if with_editor(item) or item.latest_revision.user_id:
         return EDITOR
     if not item.live and item.first_published_at:
@@ -38,6 +39,8 @@ def held(item, draft):
     # A public page may take a draft that lacks what the page lacks too.
     if draft.kind == Kind.QA and not draft.body and (item.body or not item.live):
         return 'Q&A without a short answer'
+    if named:
+        return ''
     if not draft.summary and (item.summary or not item.live):
         return 'no summary'
     # The page of a public record already has the source it was read from. A new one starts with an editor's look at the note.
@@ -49,25 +52,32 @@ class Command(BaseCommand):
             'nothing without --apply.')
 
     def add_arguments(self, parser):
+        parser.add_argument('--include', nargs='+', default=[], metavar='SOURCE_ID',
+                            help='Also publish these records, eg: book-5, although they have a note or no summary.')
         action = parser.add_mutually_exclusive_group()
         action.add_argument('--apply', action='store_true', help='Publish them, and record the run so that it can be undone.')
         action.add_argument('--undo', type=int, metavar='RUN', help='Put back what this run published. Leaves whatever was published again since.')
 
-    def handle(self, apply, undo, **options):
+    def handle(self, apply, undo, include, **options):
+        if undo is not None and include:
+            raise CommandError('--include has no use with --undo, which puts back a whole run.')
         with transaction.atomic():
-            run = self.undo(undo) if undo is not None else self.publish(apply)
+            run = self.undo(undo) if undo is not None else self.publish(apply, set(include))
         if run:
             cache.clear()  # Pages kept for anonymous readers.
         if apply and run:
             self.stdout.write(f'Published as run {run.pk}. To undo it: python manage.py publish_drafts --undo {run.pk}')
 
-    def publish(self, apply):
-        chosen, holding = self.choose()
+    def publish(self, apply, include):
+        chosen, holding = self.choose(include)
         for group in GROUPS:
             kinds = Counter(draft.get_kind_display() for _, draft in chosen[group])
             self.stdout.write(f'{group}: {len(chosen[group]):,}')
             for kind, count in kinds.most_common():
                 self.stdout.write(f'  {kind}: {count:,}')
+        for item, draft in chosen[NEW] + chosen[WAITING]:
+            if item.source_id in include:
+                self.stdout.write(f'Included: {item.source_id}, {draft.title}')
         self.stdout.write(f'Held back: {holding.total():,}')
         for reason, count in holding.most_common():
             self.stdout.write(f'  {reason}: {count:,}')
@@ -78,15 +88,20 @@ class Command(BaseCommand):
             return None
         return PublishRun.objects.create(records=[self.release(*pair) for group in GROUPS for pair in chosen[group]])
 
-    def choose(self):
-        chosen, holding = {group: [] for group in GROUPS}, Counter()
+    def choose(self, include):
+        chosen, holding, left = {group: [] for group in GROUPS}, Counter(), {name: 'no draft with this source ID' for name in include}
         for item in KnowledgeItem.objects.filter(has_unpublished_changes=True).exclude(latest_revision=None).select_for_update(
                 of=('self',)).select_related('latest_revision').order_by('pk'):
             draft = item.get_latest_revision_as_object()
-            if reason := held(item, draft):
+            reason = held(item, draft, item.source_id in include)
+            if item.source_id in include:
+                left[item.source_id] = reason
+            if reason:
                 holding[reason] += 1
             else:
                 chosen[WAITING if item.live else NEW].append((item, draft))
+        if left := {name: reason for name, reason in left.items() if reason}:
+            raise CommandError(f'Nothing was changed. Cannot include {"; ".join(f"{name}: {reason}" for name, reason in sorted(left.items()))}.')
         for contributor in Contributor.objects.filter(live=False, needs_review=True, first_published_at=None).exclude(
                 latest_revision=None).select_for_update(of=('self',)).select_related('latest_revision').order_by('pk'):
             if with_editor(contributor) or contributor.latest_revision.user_id:
