@@ -1,0 +1,16 @@
+{
+	"$schema": "https://unpkg.com/wrangler/config-schema.json",
+	"name": "pattic-router",
+	"main": "worker.mjs",
+	"compatibility_date": "2026-12-27",
+	// The account is not named here: wrangler reads CLOUDFLARE_ACCOUNT_ID.
+	"routes": [{ "pattern": "pattic.org/*", "zone_name": "pattic.org" }],
+	"workers_dev": false,
+	"preview_urls": false,
+	// Only what the Worker itself logs. Not each visit, and no query: Ghost's links carry members' keys there.
+	"observability": { "enabled": true, "redact_query_string": true, "logs": { "invocation_logs": false } },
+	"env": {
+		// "pattic-router-preview", on workers.dev only. It never touches pattic.org.
+		"preview": { "routes": [], "workers_dev": true }
+	}
+}
