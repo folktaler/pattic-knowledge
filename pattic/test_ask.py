@@ -214,4 +214,10 @@ class QuestionInBrowserTests(AskTestCase):
         with self.page() as page:
             page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
             self.assertForm(page, link=True, button=False)
+            self.assertEqual(page.get_attribute('.question-form button', 'autocomplete'), 'off')
             self.fill(page)
+            page.evaluate("document.querySelector('.question-form button').disabled = false")  # As a browser may after a reload.
+            page.click('.question-form button')
+            page.wait_for_timeout(300)
+            self.assertForm(page, link=True)
+            self.assertEqual((self.sent, page.input_value('textarea')), ([], 'Is a trust liable?'))

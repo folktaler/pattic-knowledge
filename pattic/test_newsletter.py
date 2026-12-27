@@ -188,6 +188,38 @@ class CardTests(SiteTestCase):
             self.assertIn('Subscribe on pattic.org', page.locator('[data-newsletter] > a').inner_text())
             self.assertForm(page, link=True, button=False)
 
+    def test_the_link_is_shown_when_no_token_comes_for_ten_seconds(self):
+        silent = {API: lambda route: route.fulfill(body='', content_type='text/javascript')}
+        for name, answers in {'check': widget(automatic=False), 'script': silent}.items():  # Which of the two says nothing.
+            with self.subTest(name), self.page(answers=answers) as page:
+                page.clock.install()
+                page.reload()
+                page.clock.run_for(9000)
+                self.assertForm(page, button=False)
+                page.clock.run_for(1500)
+                self.assertForm(page, link=True, button=False)
+                page.evaluate("checkPassed('token')")
+                self.assertForm(page)
+        with self.page(answers=widget()) as page:
+            page.clock.install()
+            page.reload()
+            page.clock.run_for(11000)
+            self.assertForm(page)
+
+    def test_a_button_that_a_browser_brings_back_enabled_sends_nothing(self):
+        with self.page() as page:  # Without Cloudflare's script.
+            self.assertEqual(page.get_attribute('[data-newsletter] button', 'autocomplete'), 'off')
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.evaluate("document.querySelector('[data-newsletter] button').disabled = false")
+            page.click('[data-newsletter] button')
+            page.wait_for_timeout(300)
+            self.assertForm(page, link=True)
+        self.assertEqual(self.sent, [])
+        html = self.client.get('/', {'card': 'enabled'}).content.decode().replace('autocomplete="off" disabled', '')
+        with browser_page(html, answers=widget(automatic=False)) as page:
+            page.wait_for_function('window.turnstile')
+            self.assertForm(page, button=False)  # pattic.js has disabled it.
+
     def test_a_reader_is_sent_to_pattic_org_when_ghost_has_had_enough(self):
         with self.page(['busy', 'sent'], widget()) as page:
             page.wait_for_function('window.turnstile')

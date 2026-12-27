@@ -98,16 +98,19 @@ if (checked) {
 
   // With the class "broken" or "busy" the link to pattic.org stands under the form.
   const broken = (on) => checked.classList.toggle('broken', on);
-  window.checkPassed = () => { button.disabled = sending; broken(false); };
+  // A script or a check that hangs says nothing, so after 10 seconds without a token the link is shown.
+  const wait = setTimeout(broken, 10000, true);
+  window.checkPassed = () => { clearTimeout(wait); button.disabled = sending; broken(false); };
   window.checkExpired = () => { button.disabled = true; };
   window.checkFailed = () => { broken(true); return true; };  // True: it is dealt with.
+  button.disabled = true;  // A browser may bring back the button as it was before a reload.
   box.dataset.theme = document.documentElement.dataset.theme || 'auto';
   box.dataset.size = box.clientWidth < 300 ? 'compact' : 'flexible';
   document.head.append(Object.assign(document.createElement('script'), {
     src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true, onerror: window.checkFailed}));
 
   // The next token enables the button.
-  const answered = () => { sending = false; button.textContent = label; turnstile.reset(); };
+  const answered = () => { sending = false; button.textContent = label; window.turnstile?.reset(); };
 
   // The server sends the confirmation email through pattic.org.
   const subscribe = async () => {
@@ -127,6 +130,7 @@ if (checked) {
 
   // A question goes the way of any form, and the server answers with a page.
   form.addEventListener('submit', (event) => {
+    if (!form.elements['cf-turnstile-response']?.value) { event.preventDefault(); return; }
     sending = button.disabled = true;
     button.textContent = 'Sending…';
     message.hidden = true;
