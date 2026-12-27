@@ -37,8 +37,9 @@ def is_anonymous(item):
 class Identity:
     """What would identify the asker: details the LLM step found, and numbers and addresses the asker wrote.
 
-    earlier: the details of an earlier reading. They still count once the topic no longer has them, as a record may."""
-    def __init__(self, item, found, earlier=()):
+    earlier: the details of an earlier reading. They still count once the topic no longer has them, as a record may.
+    cleared: details that someone found not to be the asker's."""
+    def __init__(self, item, found, earlier=(), cleared=()):
         parts = POST.split(item.text)
         asked = '\n'.join([item.title, *(text for number, text in zip(parts[1::2], parts[2::2])
                                          if int(number) in item.posts and item.posts[int(number)].username == RELAY)])
@@ -51,7 +52,9 @@ class Identity:
         # "CA Mina Shah" is also Mina Shah. One word alone, the Rao of "Mr Rao", could be anyone's: see is_asker.
         details.update({key: kind for detail, kind in details.items()
                         if kind in ('person', 'organisation') and ' ' in (key := name_key(detail)) and key != canonical(detail)})
-        self.details = dict(sorted(details.items(), key=lambda detail: -len(detail[0])))
+        cleared = set(map(name_key, cleared))
+        self.details = dict(sorted(((detail, kind) for detail, kind in details.items() if name_key(detail) not in cleared),
+                                   key=lambda detail: -len(detail[0])))
 
     def types(self):
         return sorted(set(self.details.values()))

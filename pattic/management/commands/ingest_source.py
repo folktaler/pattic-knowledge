@@ -35,16 +35,18 @@ class Command(BaseCommand):
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
                                                                  'still answered from the stored responses, but after a change to the '
-                                                                 'prompts or law areas the drafts are worded anew. Also forgets which details '
-                                                                 'identified an anonymous asker in earlier readings: use it with --ids when one of '
-                                                                 'them was wrong. A record that still names an asker whom the topic no longer names '
-                                                                 'is then not found.')
+                                                                 'prompts or law areas the drafts are worded anew.')
+        parser.add_argument('--not-asker', nargs='+', default=[], metavar='DETAIL', help='With --ids: names or numbers that were wrongly taken to '
+                                                                 'identify the anonymous asker of these topics. Reads the topics again, and '
+                                                                 'later runs remember it.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. No LLM calls or database writes.')
 
-    def handle(self, source, limit, ids, force, dry_run, **options):
+    def handle(self, source, limit, ids, force, not_asker, dry_run, **options):
+        if not_asker and not ids:
+            raise CommandError('--not-asker needs --ids: a name can be the asker\'s in another topic.')
         adapter = SOURCES[source](None)
         adapter.only = set(ids)
-        ingest = Ingest(adapter, force=force)
+        ingest = Ingest(adapter, force=force or bool(not_asker), not_asker=not_asker)
         done, failed, in_a_row, expected = 0, [], 0, Counter()
         items = adapter.calls()
         while limit is None or done < limit:

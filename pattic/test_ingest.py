@@ -389,6 +389,17 @@ class IngestTests(TestCase):
         LLMRequest.objects.all().delete()  # The kind would come from the stored answer.
         self.assertEqual((self.reading(self.reread(**{**self.GOOD, 'title': 'Another?'})), self.latest().kind), (first, 'qa'))
 
+    def test_the_date_asked_follows_the_kind_that_a_record_keeps(self):
+        self.ordinary()
+        for kept, asked in [('qa', NOW), ('announcement', None)]:
+            with self.subTest(kept=kept):
+                KnowledgeItem.objects.all().delete()
+                for kind in (kept, 'announcement' if kept == 'qa' else 'qa'):
+                    LLMRequest.objects.all().delete()
+                    self.answers[extract.CLASSIFY] = {'kind': kind, 'reason': ''}
+                    saved = self.reread(**self.GOOD)
+                    self.assertEqual((saved.kind, saved.asked_at), (kept, asked))
+
     def test_a_misquoted_author_leaves_a_page_as_it_is_and_a_later_quote_mends_it(self):
         text = 'June 2026\n\n15th June: EPF\n\nBy Asha Rao'
         def read(source, title, quote):
@@ -500,6 +511,10 @@ class IngestTests(TestCase):
                 ('ICAI', ['PATTIC']), ('Institute of Chartered Accountants of India', ['PATTIC']), ('The Institute of Chartered Accountants of India', ['PATTIC']),
                 ('Institute of Chartered Accountants of India (ICAI)', ['PATTIC']), ('Accounting Standards Board (ASB) of ICAI', ['PATTIC']),
                 ('Accounting Standards Board of the Institute of Chartered Accountants of India', ['PATTIC']),
+                ('Committee for Co-operatives and NPO Sectors of ICAI', ['PATTIC']), ('Auditing and Assurance Standards Board (AASB) of ICAI', ['PATTIC']),
+                ('Accounting Standards Board, ICAI', ['PATTIC']), ('Council of ICAI', ['PATTIC']), ('WIRC of ICAI', ['PATTIC']),
+                ('Ernakulam Branch of SIRC of ICAI', ['PATTIC']), ('ICAI Kochi Branch', ['PATTIC']),
+                ('ICAI member Mina Shah', ['ICAI member Mina Shah']), ('ICAI Registered Valuers Organisation', ['ICAI Registered Valuers Organisation']),
                 ('S. Sahoo & Co. Chartered Accountants', ['S. Sahoo & Co. Chartered Accountants']), ('ICAIR', ['ICAIR'])]:
             for others in ([], ['Pacta']):
                 with self.subTest(name=name, others=others):
@@ -593,15 +608,32 @@ class IngestTests(TestCase):
                                      ('can-asha-trust-renew', True, noted) if live else ('can-a-trust-renew', False, ''))
                     self.assertIn('Asha Trust', [each['detail'] for each in SourceRecord.objects.get().evidence['details']])
 
-    def test_a_forced_run_forgets_a_wrong_detail(self):
+    def test_a_forced_run_still_knows_the_asker(self):
         self.same = {'text': self.ASKED}
-        answer = {'title': 'Can we renew?', 'summary': 'Ravi says apply.', 'posts': [2]}
-        credits = lambda: [str(credit) for credit in self.latest().credits.all()]
-        self.reread(**answer, identifying=[{'detail': 'Ravi', 'type': 'person'}])
-        self.assertEqual((self.reread(**answer, identifying=[]).summary, credits()), ('', []))
+        self.reread(title='Can we renew?', identifying=self.IDENTIFYING)
+        self.answers[extract.ANONYMOUS] = draft(title='Can Asha Trust renew?', identifying=[])
+        LLMRequest.objects.all().delete()
         self.run_items(self.topic(**self.same), force=True)
-        self.assertEqual((self.latest().summary, credits()), ('Ravi says apply.', ['Ravi']))
-        self.assertEqual((self.reread(**answer, identifying=[]).summary, credits()), ('Ravi says apply.', ['Ravi']))
+        self.assertNotIn('Asha Trust', self.latest().title)
+        self.assertIn('Asha Trust', [each['detail'] for each in SourceRecord.objects.get().evidence['details']])
+
+    def test_a_wrong_detail_is_cleared_for_good_and_without_a_call(self):
+        self.same = {'text': self.ASKED}
+        topic = self.topic(**self.same)
+        self.answers[extract.ANONYMOUS] = draft(title='Can we renew?', summary='Ravi says apply.', posts=[2],
+                                                identifying=[*self.IDENTIFYING, {'detail': 'Ravi', 'type': 'person'}])
+        read = lambda: (self.latest().summary, [str(credit) for credit in self.latest().credits.all()])
+        self.run_items(topic)
+        self.assertEqual(read(), ('', []))
+        self.assertIn('--ids', self.command(topic, options=['--not-asker', 'ravi'])[1])
+        calls = len(self.calls)
+        self.command(topic, options=['--ids', '7', '--not-asker', 'ravi'])
+        self.assertEqual((read(), len(self.calls)), (('Ravi says apply.', ['Ravi']), calls))
+        with patch('pattic.ingest.VERSION', 'next'):
+            self.run_items(topic)
+        self.assertEqual(read(), ('Ravi says apply.', ['Ravi']))
+        details = [each['detail'] for each in SourceRecord.objects.get().evidence['details']]
+        self.assertEqual(('Asha Trust' in details, 'Ravi' in details), (True, False))
 
     def test_the_address_of_a_draft_loses_the_asker(self):
         self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}

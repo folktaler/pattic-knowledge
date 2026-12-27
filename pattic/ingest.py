@@ -43,8 +43,11 @@ GOVERNMENT = re.compile(
     r'employees provident fund organi[sz]ation\b|employees state insurance corporation\b|'
     r'(?:cbdt|cbic|mole|mha|epfo|esic)$)')
 # Treated as a department for now, by the owner's decision of 27 December 2026: the Institute of Chartered Accountants of India,
-# with its boards and branches. To credit it again, remove this and its use in creditable, and raise VERSION.
-ICAI = re.compile(r'(?:the )?(?:[\w ]+ (?:board|committee|council|branch)(?: asb)? of (?:the )?)?(?:icai|institute of chartered accountants of india)\b')
+# with its boards, councils and branches, named before or after it. To credit it again, remove this and its use in creditable, and
+# raise VERSION.
+ICAI_BODY = r'(?:board|committee|council|branch|chapter|[censw]irc)'
+ICAI = re.compile(rf'(?:the )?(?:(?:[\w ]+ )?{ICAI_BODY}(?: [\w ]+)? )?(?:icai|institute of chartered accountants of india(?: icai)?)'
+                  rf'(?: (?:[\w ]+ )?{ICAI_BODY})?')
 SOURCE_FACTS = ('source_url', 'published_at', 'asked_at')  # Given by the source. The rest of a record is a reading of its text.
 TITLE_LENGTH = 90  # Of a question.
 
@@ -96,7 +99,7 @@ def is_government(name):
 
 def creditable(found):
     """Without government departments and ICAI, which the text names and nobody credits."""
-    return [entry for entry in found if not is_government(entry['name']) and not ICAI.match(canonical(entry['name']))]
+    return [entry for entry in found if not is_government(entry['name']) and not ICAI.fullmatch(canonical(entry['name']))]
 
 
 def unique_slug(model, slug, length):
@@ -139,8 +142,9 @@ def source_text(item):
 
 
 class Ingest:
-    def __init__(self, adapter, *, force=False):
-        self.adapter, self.force = adapter, force
+    def __init__(self, adapter, *, force=False, not_asker=()):
+        """not_asker: details that an earlier reading wrongly took for the asker's. The topics that are read remember them."""
+        self.adapter, self.force, self.not_asker = adapter, force, not_asker
         self.counts, self.usage = Counter(), Counter()
         self.notes, self.review = [], []  # (source ID, title, note), to print at the end.
 
@@ -211,10 +215,11 @@ class Ingest:
         answer['contributors'] = creditable(answer['contributors'])
         fallback, identity, askers = item.title, None, set()
         if anonymous:
-            # What an earlier reading found still identifies the asker, whether or not this one lists it. A forced run starts
-            # without it: that is how a wrong detail is cleared.
-            earlier = None if self.force else SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
-            identity = privacy.Identity(item, answer['identifying'], earlier.evidence.get('details', []) if earlier else [])
+            # What an earlier reading found still identifies the asker, whether or not this one lists it, unless it was cleared.
+            earlier = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
+            evidence = earlier.evidence if earlier else {}
+            cleared = checker.evidence['not_asker'] = sorted({*evidence.get('not_asker', []), *self.not_asker})
+            identity = privacy.Identity(item, answer['identifying'], evidence.get('details', []), cleared)
             fallback = self.anonymise(answer, item, identity, checker)
             # The member who asked may join the topic later under their own name; crediting them would name them.
             askers = {post.username for post in item.posts.values() if identity.is_asker(post.author, post.username)}
@@ -421,6 +426,8 @@ class Ingest:
             # A field that an editor changed and then gave back takes its value from the last reading again.
             given_back = [name for name in values if name in last and name not in record.protected_fields and plain(value(record, name)) != last[name]]
             values = {**{name: restored(name, last[name]) for name in given_back}, **{name: values[name] for name in SOURCE_FACTS if name in values}}
+            if 'asked_at' in values:  # By the kind that stays, not the one just returned.
+                values['asked_at'] = item.asked_at if last['kind'] == Kind.QA else None
             note, settled = record.review_note, reading
         # Without protected fields, a flag can only mean that the source had dropped this record, and here it is again.
         review, seen, changed = existing.source_review_required and bool(record.protected_fields), {}, False
