@@ -419,6 +419,18 @@ class OtherPageTests(SiteTestCase):
                 self.assertEqual(self.client.get(url).status_code, 200)
                 self.assertFalse([query['sql'][:300] for query in queries if '"full_text"' in query['sql'] or '"source_values"' in query['sql']])
 
+    def test_the_home_page_opens_with_the_members_and_without_the_description(self):
+        site = PipelineSettings.load()
+        site.site_name, site.hero_description = 'PATTIC', 'Answers and deadlines.'
+        site.save()
+        page = BeautifulSoup(self.client.get('/').content, 'html.parser')
+        self.assertNotIn('Answers and deadlines.', page.body.get_text())
+        self.assertEqual(page.find('meta', attrs={'name': 'description'})['content'], 'Answers and deadlines.')
+        counts = [' '.join(count.get_text().split()) for count in page.select('.hero-stats > span:not([aria-hidden])')]
+        self.assertEqual(counts[:2], ['30,000 active members', '1 forum topic'])
+        self.assertEqual(page.select_one('.hero-stats strong').get_text(), '30,000')
+        self.assertIn('Join 30,000 active members. No spam, unsubscribe anytime.', page.get_text())
+
     def test_the_feed_has_the_latest_answers_and_announcements(self):
         self.item('qa', 'Waiting & open?', 'waiting', status='awaiting_answer', asked_at=timezone.now())
         self.item('qa', 'Library question?', 'library-question', source='library', source_updated_at=timezone.now())

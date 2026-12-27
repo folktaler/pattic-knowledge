@@ -43,6 +43,7 @@
 /* Links in running text are underlined in both. */
 a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .hero-stats :is(a, button.link) { text-decoration: var(--link-line); }
+.hero-stats strong { color: var(--primary); }  /* Also the number that is no link. */
 :is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
 :is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
 .badge:is([data-variant=warning], [data-variant=danger]) {
