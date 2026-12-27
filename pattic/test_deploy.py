@@ -27,7 +27,7 @@ case "$name $*" in
     docker*" build "*) exit "$BUILD_EXIT" ;;
     gh*) echo "$VISIBILITY" ;;
     curl*)
-        page=/dev/null headers=/dev/null
+        page=/dev/null headers=/dev/null args=$*
         while [ $# -gt 0 ]; do
             case $1 in -o) page=$2 ;; -D) headers=$2 ;; https:*) url=$1 ;; esac
             shift
@@ -36,6 +36,7 @@ case "$name $*" in
         # As after a second try: curl keeps the headers of both answers.
         printf 'HTTP/2 502\\r\\nx-robots-tag: noindex, nofollow\\r\\n\\r\\nHTTP/2 %s\\r\\n%s\\r\\n\\r\\n' "$code" "$robots" >"$headers"
         echo "${text:-PATTIC <link href=\\"/static/a.css\\"> <loc>https://pattic.folktaler.com/</loc> <a href=\\"https://github.com/folktaler/pattic-knowledge\\">}" >"$page"
+        case "$args" in *--config*) ;; *" https://pattic.folktaler.com/") code=$NO_LOGIN ;; esac
         printf %s "$code"
         ;;
 esac
@@ -61,7 +62,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', **answers}
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -124,7 +125,7 @@ class ScriptTests(SimpleTestCase):
 
     def test_the_site_opens_only_with_a_public_link_to_its_source_code(self):
         output = self.script('deploy.sh', '--dry-run')[1]
-        self.assertLess(output.index('no link to the source code'), output.index('caddy reload'))
+        self.assertLess(output.index('no link to the source code'), output.index('compose up -d --no-build'))
         self.assertIn('PATTIC_SOURCE_URL: https://github.com/folktaler/pattic-knowledge\n', (DEPLOY / 'compose.yaml').read_text())
 
     def test_the_checks_sign_in_once_the_caddy_file_asks_for_a_password(self):
@@ -134,6 +135,10 @@ class ScriptTests(SimpleTestCase):
         (self.folder / '_work/pattic-test-site.json').write_text('{"user": "pattic", "password": "secret"}')
         for name in ['deploy.sh', 'load-data.sh']:
             self.assertIn('user = "pattic:secret"', self.script(name, folder=folder)[2], name)
+        self.assertEqual(self.script('deploy.sh', folder=folder)[0], 0)
+        code, output, _ = self.script('deploy.sh', folder=folder, NO_LOGIN='200')
+        self.assertEqual(code, 1)
+        self.assertIn('Without the password the site answered 200, not 401', output)
 
     def test_a_deploy_stops_at_the_first_failure(self):
         for answers, never in [({'ADDRESS': ''}, 'git'), ({'BAD_PATH': '/pattic-knowledge', 'CODE': '404'}, ' build '), ({'FREE': '3999'}, ' build '), ({'FREE': ''}, ' build '),

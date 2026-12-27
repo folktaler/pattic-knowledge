@@ -48,8 +48,12 @@ build() {
 }
 
 verify() {
-    local styles
+    local styles code
     get / home
+    if has_password; then
+        code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "https://$SITE/")
+        [ "$code" = 401 ] || stop "Without the password the site answered $code, not 401"
+    fi
     grep -q PATTIC "$WORK/home" || stop "The home page does not show PATTIC"
     grep -qF "href=\"$SOURCE\"" "$WORK/home" || stop "The home page has no link to the source code"
     styles=$(grep -o '/static/[^"]*\.css' "$WORK/home" | sort | sed -n 1p)
@@ -124,20 +128,21 @@ cd $DIR
 docker compose up -d --wait --wait-timeout 120 pattic-knowledge-db
 docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-deploy-$STAMP.dump"
 
-step "9. Migrate, create the cache tables, seed what is missing (static files are in the image)"
+step "9. Migrate, create the cache tables, seed what is missing, and look for the link to the source code on the home page"
+# In containers of their own, while the earlier image still answers visitors. Static files are in the image. The query keeps
+# the page apart from a cached one.
 box "cd $DIR
 export PATTIC_IMAGE=$IMAGE:$SHA
-docker compose run --rm -T pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'"
+docker compose run --rm -T pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'
+home=\$(docker compose run --rm -T pattic-knowledge python manage.py shell -v0 -c 'from django.test import Client
+print(Client(SERVER_NAME=\"localhost\").get(\"/?deploy=$STAMP-$$\").content.decode())')
+[[ \$home == *'href=\"$SOURCE\"'* ]] || { echo 'The home page has no link to the source code' >&2; exit 1; }"
 
-step "10. Start the site, empty the page cache, which names the earlier static files, and look for the link to the source code"
-# Before Caddy: a site without the link is not opened.
+step "10. Start the site and empty the page cache, which names the earlier static files"
 box "cd $DIR
 export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose up -d --no-build --wait --wait-timeout 180
-docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'
-docker compose exec -T pattic-knowledge python -c 'from urllib.request import urlopen; print(urlopen(\"http://localhost:8000/\").read().decode())' >$DIR/home.html
-grep -qF 'href=\"$SOURCE\"' $DIR/home.html || { echo 'The home page has no link to the source code' >&2; exit 1; }
-rm $DIR/home.html"
+docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this

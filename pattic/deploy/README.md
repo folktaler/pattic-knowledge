@@ -11,7 +11,7 @@ pattic/deploy/deploy.sh --dry-run   # prints every step, contacts nothing
 pattic/deploy/deploy.sh             # the real run; stops at the first failure
 ```
 
-The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. Every run needs https://github.com/folktaler/pattic-knowledge to be public, because the site must link to its source code (AGPL-3.0). The script looks for that link before it changes Caddy. It also creates the folder and the secrets (`/opt/pattic-knowledge/.env`).
+The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. Every run needs https://github.com/folktaler/pattic-knowledge to be public, because the site must link to its source code (AGPL-3.0). The script looks for that link before the new image answers visitors. It also creates the folder and the secrets (`/opt/pattic-knowledge/.env`).
 
 Do not pipe the script into `tail`: that hides its exit code. Send the output to a file instead.
 
@@ -49,7 +49,7 @@ The owner removed it on 27 December 2026, "for now". To put it back:
    ```
 
 2. In `pattic/test_deploy.py`, change `test_the_site_is_open_and_closed_to_search_engines`, which expects no password.
-3. Push and run `deploy.sh`. The scripts see the password in the Caddy file and sign in for their checks. Then open the site without it: the answer must be 401.
+3. Push and run `deploy.sh`. The scripts see the password in the Caddy file and sign in for their checks, and `deploy.sh` checks that the site answers 401 without it.
 
 The user name and password are the ones from before. They are in `~/_work/pattic-test-site.json` on the mini, and their hash is in `/opt/scribe/caddy.d/pattic-knowledge.users.inc` on the box. Keep both files. Caddy does not read an `.inc` file by itself, so that one does nothing now.
 
