@@ -18,9 +18,10 @@ h1 { font-size: 1.75rem; line-height: 1.25; }
 </html>
 `;
 
-export function backSoon(method, path) {
+export function backSoon(method, { pathname, searchParams }) {
 	// The page is for the addresses that a person opens.
-	const plain = /^\/(api|mcp|static|knowledge-feed)(\/|$)|^\/knowledge-sitemap\.xml$/.test(path);
+	const plain = /^\/(api|mcp|static|knowledge-feed|browse\/suggest)(\/|$)|^\/knowledge-sitemap\.xml$/.test(pathname)
+		|| searchParams.getAll('format').includes('json');
 	const [type, body] = plain ? ['text/plain', '503 Service Unavailable\n'] : ['text/html', PAGE];
 	return new Response(method === 'HEAD' ? null : body, {
 		status: 503,
