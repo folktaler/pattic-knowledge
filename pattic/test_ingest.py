@@ -493,6 +493,26 @@ class IngestTests(TestCase):
             with self.subTest(name=name):
                 self.assertFalse(is_government(name))
 
+    def test_icai_is_not_credited_for_now(self):
+        text = 'Issued by {} with Pacta'
+        entry = lambda name, quote: {'name': name, 'kind': 'organisation', 'quote': quote}
+        for name, credited in [
+                ('ICAI', ['PATTIC']), ('Institute of Chartered Accountants of India', ['PATTIC']), ('The Institute of Chartered Accountants of India', ['PATTIC']),
+                ('Institute of Chartered Accountants of India (ICAI)', ['PATTIC']), ('Accounting Standards Board (ASB) of ICAI', ['PATTIC']),
+                ('Accounting Standards Board of the Institute of Chartered Accountants of India', ['PATTIC']),
+                ('S. Sahoo & Co. Chartered Accountants', ['S. Sahoo & Co. Chartered Accountants']), ('ICAIR', ['ICAIR'])]:
+            for others in ([], ['Pacta']):
+                with self.subTest(name=name, others=others):
+                    KnowledgeItem.objects.all().delete()
+                    SourceRecord.objects.all().delete()
+                    self.answers[extract.SPLIT] = {'questions': [2], 'contributors': [entry(name, f'Issued by {name}'), *(entry(each, f'with {each}') for each in others)]}
+                    self.answers[extract.EXTRACT] = draft(title='What is it?', summary=f'{name} says so.')
+                    self.run_items(self.faq(text=text.format(name), html=f'<p>{name} {others}</p>{QuestionTests.HTML.replace("One", f"One, says {name}")}'))
+                    saved = self.latest()
+                    self.assertEqual([str(credit) for credit in saved.credits.all()], [*(credited if credited != ['PATTIC'] or not others else []), *others])
+                    self.assertEqual(saved.summary, f'{name} says so.')
+        self.assertFalse(Contributor.objects.filter(name__contains='India').exists())
+
     def test_what_a_department_wrote_is_credited_to_whoever_else_made_it_or_to_pattic(self):
         entry = lambda name, quote: {'name': name, 'kind': 'organisation', 'quote': quote}
         department, pacta = entry('Income Tax Department', 'Issued by the Income Tax Department'), entry('Pacta', 'with Pacta')

@@ -32,7 +32,7 @@ PUBLISHER = 'PATTIC'  # Credited for a library page or newsletter that names no 
 # The publisher again: "Source: Library, ...".
 OWN_NAMES = {'library', 'team pattic', 'pattic team', 'the pattic team', 'pattic library', 'pattic forum', 'pattic newsletter'}
 # Government departments are named in the text and never credited. Only names that leave no doubt: "Prison Ministry India"
-# is a non-profit, and a body such as ICAI is for an editor to decide.
+# is a non-profit.
 GOVERNMENT = re.compile(
     r'(?:the )?(?:(?:union|central|state|indian) )?(?:'
     r'(?:government|govt) of |'
@@ -42,6 +42,9 @@ GOVERNMENT = re.compile(
     r'central board of (?:direct|indirect) taxes\b|registrar of companies\b|'
     r'employees provident fund organi[sz]ation\b|employees state insurance corporation\b|'
     r'(?:cbdt|cbic|mole|mha|epfo|esic)$)')
+# Treated as a department for now, by the owner's decision of 27 December 2026: the Institute of Chartered Accountants of India,
+# with its boards and branches. To credit it again, remove this and its use in creditable, and raise VERSION.
+ICAI = re.compile(r'(?:the )?(?:[\w ]+ (?:board|committee|council|branch)(?: asb)? of (?:the )?)?(?:icai|institute of chartered accountants of india)\b')
 SOURCE_FACTS = ('source_url', 'published_at', 'asked_at')  # Given by the source. The rest of a record is a reading of its text.
 TITLE_LENGTH = 90  # Of a question.
 
@@ -91,8 +94,9 @@ def is_government(name):
     return bool(GOVERNMENT.match(canonical(re.sub(r"['’]", '', name))))
 
 
-def without_government(found):
-    return [entry for entry in found if not is_government(entry['name'])]
+def creditable(found):
+    """Without government departments and ICAI, which the text names and nobody credits."""
+    return [entry for entry in found if not is_government(entry['name']) and not ICAI.match(canonical(entry['name']))]
 
 
 def unique_slug(model, slug, length):
@@ -204,7 +208,7 @@ class Ingest:
         prompt, schema = ((extract.ANONYMOUS, extract.anonymous_schema(areas, kind)) if anonymous else
                           (extract.EXTRACT, extract.extract_schema(areas, kind)))
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, prompt, schema, f'Kind: {kind or "not known"}\n\n{text}', spent)
-        answer['contributors'] = without_government(answer['contributors'])
+        answer['contributors'] = creditable(answer['contributors'])
         fallback, identity, askers = item.title, None, set()
         if anonymous:
             # What an earlier reading found still identifies the asker, whether or not this one lists it. A forced run starts
@@ -292,7 +296,7 @@ class Ingest:
         found = sorted(set(answer['questions']) & set(headings))
         if not found:
             return self.draft(page, '', spent, reason='No questions were found on this FAQ page.')
-        named = without_government(answer['contributors'])
+        named = creditable(answer['contributors'])
         credits = checker.contributors(named)
         # The contributors of the whole page, whether it named any and whether one was refused. An author can be named anywhere on
         # the page, so its whole text counts as what a question is read from.
@@ -334,7 +338,7 @@ class Ingest:
                           if any(entry['status'] != 'rejected' for entry in found)) if last else ''
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas),
                           f'{text}\n\nNames used before:\n{names}' if names else text, spent)
-        named = without_government(answer['contributors'])
+        named = creditable(answer['contributors'])
         supported, reading = checker.contributors(named), digest(VERSION, text)
         # Only once a deadline takes this reading: nobody is added to the contributors for one that is not taken.
         credits = cache(lambda: authors(item, [contributor(entry['name'], entry['kind']) for entry in supported], named))
