@@ -1,4 +1,5 @@
 import json
+import re
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -69,13 +70,15 @@ class PagesTests(TestCase):
 
     def test_contact_and_the_footer(self):
         self.assertContains(self.client.get('/contact/'), new_tab('<a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a>', ''), html=True)
-        credit = ('<p class="text-light"><small><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani '
-                  'Philanthropies</a></small></p>')
+        lines = ['Supported by Samagata Foundation · Rohini Nilekani Philanthropies',
+                 'A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani Philanthropies']
         for path in ['/', '/browse/', '/contact/', '/proudly-not-for-profit/', '/grants/']:
             with self.subTest(path=path):
                 page = self.client.get(path).content.decode()
-                self.assertInHTML(credit if path == '/grants/' else new_tab(credit, ''), page, 1)
-                self.assertGreater(page.index('A Proudly Not for profit'), page.rindex('mosaichq.org') if 'mosaichq.org' in page else 0)
+                # The last two lines of the footer, neither with a link, below the one on the source code.
+                self.assertRegex(page, r'\s*'.join(re.escape(f'<p class="text-light"><small>{line}</small></p>') for line in lines) + r'\s*</div>\s*</footer>')
+                self.assertGreater(page.index(lines[0]), page.rindex('mosaichq.org') if 'mosaichq.org' in page else 0)
+                self.assertNotIn('https://pattic.org/resources/', page)
         for path in ['/contact/', '/proudly-not-for-profit/']:
             self.assertContains(self.client.get('/'), f'<li><a href="{path}">')
             self.assertContains(self.client.get('/sitemap.xml'), f'{path}</loc>')

@@ -719,9 +719,9 @@ class SetupTests(TestCase):
                     page = self.client.get(path).content.decode()
                     theirs = path in ['/grants/', '/institutions/', '/calendar/', '/fields/']
                     self.assertInHTML(link if theirs else new_tab(link, ''), page, 1)
-                    # The last two lines, below the columns: this one, then the credit.
+                    # The last lines, below the columns: this one, then the two that test_documents checks.
                     self.assertRegex(page, r'(?s)</nav>\s*</div>\s*<div class="container mt-8">\s*<p[^>]*><small><a href="https://code.example/pattic"[^>]*>.*?</p>'
-                                           r'\s*<p[^>]*><small><a[^>]*>A Proudly Not for profit [^<]*(<span[^<]*</span>)?</a></small></p>\s*</div>\s*</footer>')
+                                           r'\s*<p[^>]*><small>Supported by [^<]*</small></p>\s*<p[^>]*><small>A Proudly Not for profit [^<]*</small></p>\s*</div>\s*</footer>')
 
     def test_the_india_grants_layout_is_theirs_with_one_line_more(self):
         theirs, ours = [(settings.BASE_DIR / app / 'templates/web/base.html').read_text() for app in ('web', 'pattic')]
