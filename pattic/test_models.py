@@ -92,6 +92,13 @@ class KnowledgeItemTests(TestCase):
 
 
 class AdminTests(TestCase):
+    def test_the_admin_is_named_pattic(self):
+        self.assertNotContains(self.client.get(reverse('wagtailadmin_login')), 'India')
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        home = self.client.get(reverse('wagtailadmin_home'))
+        self.assertRegex(home.content.decode(), r'<h1[^>]*>\s*PATTIC\s*</h1>')
+        self.assertNotContains(home, 'India Science Grants')
+
     def test_lists_can_be_searched_with_every_filter_and_order(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
         area = LawArea.objects.create(name='FCRA', slug='fcra')

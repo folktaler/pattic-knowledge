@@ -5,6 +5,7 @@ from grants.settings import *  # noqa: F403
 
 INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps', 'wagtail.contrib.forms']  # noqa: F405
 ROOT_URLCONF = 'pattic.urls'
+WAGTAIL_SITE_NAME = 'PATTIC'  # The name on the admin's home page.
 MIDDLEWARE = ['pattic.middleware.PublicHost', *MIDDLEWARE]  # noqa: F405
 
 # The official host of the site once it is launched, eg: pattic.org. While it is empty, addresses name the host that was asked for.
