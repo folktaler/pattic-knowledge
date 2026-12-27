@@ -121,6 +121,8 @@ It changes nothing when the site that runs does not hold the consent line, or is
 
 A sign-up is a real one, on the test address too: Ghost emails the person a link to confirm it.
 
+The same two keys show "Suggest correction" on every record, so `on` and `off` switch it too. What readers send is in the admin under Suggestions. Settings > Portal has the addresses that get an email about each one; it needs the `EMAIL_` settings of `.env`. The two Turnstile keys in Settings > Portal are for the India Grants pages only.
+
 ## Put the password back
 
 The owner removed it on 27 December 2026, "for now". To put it back:

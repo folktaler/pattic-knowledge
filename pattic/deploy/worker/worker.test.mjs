@@ -77,6 +77,10 @@ test('/newsletter/ is ours only for POST', () => {
 	assert.equal(ours('/newsletter/', 'POST'), true);
 });
 
+test('corrections to a record are ours', () => {
+	for (const word of ['answers', 'updates', 'deadlines', 'courses', 'concepts']) assert.equal(ours(`/${word}/x/corrections/`, 'POST'), true, word);
+});
+
 test('the forum list is the one of the Worker before, and none of our addresses begins with one of them', () => {
 	const list = read('legacy/pattic-org-forum.js').match(/discoursePaths = \[(.*?)\]/s)[1];
 	assert.deepEqual(FORUM, [...list.matchAll(/'(.*?)'/g)].map(([, start]) => start));
