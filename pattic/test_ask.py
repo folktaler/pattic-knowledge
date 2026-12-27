@@ -14,7 +14,7 @@ from wagtail.admin.rich_text.converters.contentstate import ContentstateConverte
 from wagtail.contrib.forms.models import FormSubmission
 
 from .models import AskField, AskPage
-from .test_newsletter import KEYS
+from .test_newsletter import KEYS, widget
 from .test_site import browser_page
 
 QUESTION, EMAIL = 'your_question_please_provide_relevant_details', 'email_only_to_reply_to_you_will_not_be_shared_publicly'
@@ -164,90 +164,52 @@ class QuestionTests(AskTestCase):
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 @KEYS
 class QuestionInBrowserTests(AskTestCase):
-    API = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
-    PASSES = '''window.turnstile = {render(box, options) { options.callback('token'); return 'w'; }, reset() {}};'''
-
-    def page(self, script=None):
+    def page(self, answers=()):
         self.sent = []
 
         def answer(route):
             self.sent.append(route.request.post_data)
             route.fulfill(body='The next page', content_type='text/html')
-        script = script and (lambda route, body=script: route.fulfill(body=body, content_type='text/javascript'))
-        return browser_page(self.client.get('/ask/').content.decode(), answers={'http://testserver/ask/': answer, **({self.API: script} if script else {})})
+        return browser_page(self.client.get('/ask/').content.decode(), answers={'http://testserver/ask/': answer, **dict(answers)})
 
     def fill(self, page):
         page.fill('textarea', 'Is a trust liable?')
         page.fill('[type=email]', 'asha@example.org')
 
-    def test_a_question_goes_with_the_token(self):
-        with self.page(self.PASSES) as page:
-            self.assertFalse(page.locator('.question-form > a').is_visible())
-            self.fill(page)
-            page.click('.question-form button')
-            page.get_by_text('The next page').wait_for()
-        self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
-
-    def assertUsable(self, page):
-        """Every field and the button can be seen and used."""
+    def assertForm(self, page, words=None, link=False):
+        """Every field and the button can be used, with these words and the link to pattic.org under them, or without."""
         for selector in ['textarea', '[type=email]', '.question-form button']:
             page.focus(selector)
             self.assertTrue(page.locator(selector).is_visible() and page.locator(selector).evaluate('(each) => each === document.activeElement'), selector)
+        shown = page.locator('.question-form > [role=status]')
+        self.assertEqual((shown.inner_text() if shown.is_visible() else None, page.locator('.question-form > a').is_visible()), (words, link))
 
-    def test_the_link_stands_under_the_form_when_cloudflare_cannot_be_reached(self):
-        with self.page() as page:
-            page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
-            self.assertUsable(page)
+    def test_a_question_goes_once_with_the_token(self):
+        with self.page(widget()) as page:
+            page.wait_for_function('window.turnstile')
+            self.assertForm(page)
             self.fill(page)
-            page.click('.question-form button')  # No wait for a check that cannot come.
-            page.get_by_text('Ask on pattic.org, or try again later.').wait_for(timeout=5000)
-            self.assertUsable(page)
-            self.assertEqual((self.sent, page.input_value('textarea')), ([], 'Is a trust liable?'))
+            page.evaluate("const button = document.querySelector('.question-form button'); button.click(); button.click()")
+            page.get_by_text('The next page').wait_for()
+        self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
 
-    def test_the_form_stays_and_works_when_a_check_passes_after_an_error(self):
-        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}};'
-        for typed_first in [False, True]:
-            with self.subTest(typed_first=typed_first), self.page(script) as page:
-                page.wait_for_function('window.check')
-                if typed_first:
-                    self.fill(page)
-                page.evaluate('check["error-callback"]()')
-                self.assertTrue(page.locator('.question-form > a').is_visible())
-                self.assertUsable(page)
-                if typed_first:
-                    page.click('.question-form button')
-                    page.get_by_text('Ask on pattic.org, or try again later.').wait_for()
-                page.evaluate('check.callback("token")')
-                # What was not sent still says so.
-                self.assertEqual((page.locator('.question-form > a').is_visible(), page.locator('[data-message]').is_visible()), (False, typed_first))
-                if not typed_first:
-                    self.fill(page)
-                page.click('.question-form button')
-                page.get_by_text('The next page').wait_for()
-                self.assertTrue(self.sent[0].endswith('=token'))
-
-    def test_a_token_that_is_there_is_used_after_an_error(self):
-        script = 'window.turnstile = {render(box, options) { window.check = options; options.callback("token"); return "w"; }, reset() {}};'
-        with self.page(script) as page:
-            page.wait_for_function('window.check')
+    def test_without_a_token_nothing_is_sent_and_the_widget_goes_on(self):
+        with self.page(widget(gives=False)) as page:
+            page.wait_for_function('window.turnstile')
             self.fill(page)
-            page.evaluate('check["error-callback"]()')
+            page.click('.question-form button')
+            self.assertForm(page, 'Security check failed. Try again.')
+            self.assertEqual((self.sent, page.evaluate('turnstile.resets'), page.input_value('textarea')), ([], 0, 'Is a trust liable?'))
+            page.evaluate("turnstile.give('late')")
             page.click('.question-form button')
             page.get_by_text('The next page').wait_for()
-            self.assertTrue(self.sent[0].endswith('=token'))
+        self.assertTrue(self.sent[0].endswith('=late'))
 
-    def test_a_typed_question_stays_when_the_check_does_not_come(self):
-        for script, words, link in [('window.turnstile = {render() { return "w"; }, reset() {}};', 'That did not go through. Trying again is safe.', False),
-                                    ('window.turnstile = {render(box, options) { window.fail = options["error-callback"]; return "w"; }, reset() {}};',
-                                     'That did not go through. Ask on pattic.org, or try again later.', True)]:
-            with self.subTest(words=words), self.page(script) as page:
-                page.clock.install()
-                page.wait_for_function('window.turnstile')
-                self.fill(page)
-                if link:
-                    page.evaluate('fail()')
-                page.click('.question-form button')
-                page.clock.run_for(21000)
-                page.get_by_text(words).wait_for()
-                self.assertEqual((page.input_value('textarea'), page.locator('.question-form > a').is_visible(), self.sent), ('Is a trust liable?', link, []))
-                self.assertEqual(page.locator('.question-form button').inner_text(), 'Submit')
+    def test_the_link_stands_under_the_form_when_cloudflares_script_is_blocked(self):
+        with self.page() as page:
+            page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
+            self.assertForm(page, link=True)
+            self.fill(page)
+            page.click('.question-form button')
+            self.assertForm(page, 'Security check failed. Try again.', link=True)
+            self.assertEqual((self.sent, page.input_value('textarea')), ([], 'Is a trust liable?'))

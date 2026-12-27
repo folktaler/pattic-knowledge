@@ -80,140 +80,64 @@ if (ask) {
   document.head.append(script);
 }
 
-// Cloudflare's check of whoever uses the form in root, which has the class "check-broken" while its script or its check cannot run.
-// That class is all it changes. It adds the link to pattic.org under the form, which itself never goes away.
-const turnstileCheck = (root, sitekey) => {
-  const box = root.querySelector('[data-turnstile]');
-  let widget, token = '', asking = false, give = () => {};
-  const broken = (on) => root.classList.toggle('check-broken', on);
-  const isBroken = () => root.classList.contains('check-broken');
-  const fail = () => { broken(true); give(''); };
-  const start = () => {
-    if (start.done) return;
-    start.done = true;
-    const script = document.createElement('script');
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.onerror = fail;
-    script.onload = () => {
-      // It may come after the wait was over.
-      broken(false);
-      widget = turnstile.render(box, {
-        sitekey,
-        appearance: 'interaction-only',  // Most readers never see it.
-        size: box.clientWidth < 300 ? 'compact' : 'flexible',
-        theme: document.documentElement.dataset.theme || 'auto',
-        'response-field': false,
-        // Cloudflare tries again by itself after an error, so this may come after one.
-        callback: (value) => { token = value; asking = false; broken(false); give(value); },
-        'expired-callback': () => { token = ''; turnstile.reset(widget); },
-        'before-interactive-callback': () => { asking = true; },
-        'after-interactive-callback': () => { asking = false; },
-        'timeout-callback': () => { asking = false; give(''); },
-        'error-callback': () => { fail(); return true; },
-      });
-    };
-    document.head.append(script);
-  };
-  // Waits 20 seconds for a token, for Cloudflare's script and check can be slow to arrive, or for as long as Cloudflare is
-  // asking the reader something. Without an answer by then it is null: no check has failed. A broken check is not waited for.
-  const ready = () => token || (isBroken() ? '' : new Promise((resolve) => {
-    const timer = setInterval(() => {
-      if (asking) return;
-      if (widget === undefined) broken(true);
-      give(null);
-    }, 20000);
-    give = (value) => { clearInterval(timer); resolve(value); };
-  }));
-  // A token works once.
-  const used = () => {
-    token = '';
-    if (widget !== undefined) turnstile.reset(widget);
-  };
-  const remove = () => { turnstile.remove(widget); broken(false); };
-  return {start, ready, used, remove, broken: isBroken};
-};
-
-// The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
-// fetched from Cloudflare until a reader starts to use the box.
-const newsletter = document.querySelector('[data-newsletter]');
-if (newsletter) {
-  const form = newsletter.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
-  const message = document.getElementById('newsletter-message');
+// The newsletter box and the form in Wagtail on the Ask a question page. Cloudflare's widget stands in the form, as in its documentation and
+// in India Grants' correction dialog: it tries again and renews itself, and puts its token in a field of the form. A token works once.
+const checked = document.querySelector('[data-newsletter], [data-question]');
+if (checked) {
+  const form = checked.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
+  const message = checked.querySelector('[role=status]'), newsletter = checked.matches('[data-newsletter]');
   const MESSAGES = {
     sent: 'Great! Check your inbox and click the link to confirm your subscription.',
     email: 'That address did not work — check it for a typo.',
     check: 'Security check failed. Try again.',
     failed: 'That did not go through. Trying again is safe.',
-    // The link to pattic.org follows these two.
     busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
-    stalled: 'That did not go through. Subscribe on pattic.org, or try again later.',
   };
-  const check = turnstileCheck(newsletter, newsletter.dataset.newsletter);
-  form.addEventListener('focusin', check.start);
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (button.ariaDisabled) return;
-    check.start();
-    message.hidden = true;
-    button.ariaDisabled = 'true';
-    button.textContent = 'Sending…';
-    let result = 'failed', given = null;
-    try {
-      given = await check.ready();
-      if (!given && check.broken()) {
-        result = 'stalled';
-      } else if (given !== null) {
-        const body = new URLSearchParams({email: form.email.value, token: given});
-        const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
-        result = (await response.json()).result;
-      }
-    } catch {
-      // No connection, or an answer that is not ours.
-    } finally {
-      button.ariaDisabled = null;
-      button.textContent = label;
-    }
-    message.textContent = MESSAGES[result] || MESSAGES.failed;
-    message.hidden = false;
-    form.hidden = result === 'sent';
-    newsletter.classList.toggle('busy', result === 'busy');
-    if (result === 'email') form.email.focus(); else message.focus();
-    if (result === 'sent') check.remove();
-    else if (given !== null) check.used();  // A check that is still running goes on.
-  });
-}
+  // With the class "fallback" the link to pattic.org stands under the form.
+  const fallback = (on) => checked.classList.toggle('fallback', on);
+  const sending = (on) => { button.ariaDisabled = on ? 'true' : null; button.textContent = on ? 'Sending…' : label; };
+  const say = (result) => { message.textContent = MESSAGES[result] || MESSAGES.failed; message.hidden = false; message.focus(); };
 
-// The form in Wagtail on the Ask a question page. The server checks the same token and answers with a page.
-const question = document.querySelector('[data-question]');
-if (question) {
-  const form = question.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
-  const message = question.querySelector('[data-message]');
-  const check = turnstileCheck(question, question.dataset.question);
-  const free = () => { button.ariaDisabled = null; button.textContent = label; };
-  check.start();
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (button.ariaDisabled) return;
+  const load = () => {
+    const box = form.querySelector('.cf-turnstile');
+    box.dataset.theme = document.documentElement.dataset.theme || 'auto';
+    box.dataset.size = box.clientWidth < 300 ? 'compact' : 'flexible';
+    document.head.append(Object.assign(document.createElement('script'), {
+      src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true, onerror: () => fallback(true)}));
+  };
+  // Nothing on the home page comes from Cloudflare until a reader starts to use the box.
+  if (newsletter) form.addEventListener('focusin', load, {once: true}); else load();
+
+  // The server sends the confirmation email through pattic.org.
+  const subscribe = async (token) => {
+    let result = 'failed';
+    try {
+      const body = new URLSearchParams({email: form.email.value, token});
+      const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
+      result = (await response.json()).result;
+    } catch { /* No connection, or an answer that is not ours. */ }
+    sending(false);
+    turnstile.reset();
+    form.hidden = result === 'sent';
+    fallback(result === 'busy');
+    say(result);
+    if (result === 'email') form.email.focus();
+  };
+
+  // A question goes the way of any form, and the server answers with a page.
+  form.addEventListener('submit', (event) => {
+    const token = form.elements['cf-turnstile-response']?.value, waiting = button.ariaDisabled;
+    if (newsletter || waiting || !token) event.preventDefault();
+    if (waiting) return;
     message.hidden = true;
-    button.ariaDisabled = 'true';
-    button.textContent = 'Sending…';
-    const token = await check.ready();
-    if (token) {
-      form.elements['cf-turnstile-response'].value = token;
-      form.submit();
-      return;
-    }
-    free();
-    message.textContent = check.broken() ? 'That did not go through. Ask on pattic.org, or try again later.'
-      : token === null ? 'That did not go through. Trying again is safe.' : 'Security check failed. Try again.';
-    message.hidden = false;
-    message.focus();
-    if (token === '') check.used();
+    if (!token) return say('check');
+    sending(true);
+    if (newsletter) subscribe(token);
   });
-  // Back from the next page, eg: when there was no connection.
+  // Back from the next page.
   addEventListener('pageshow', (event) => {
-    if (!event.persisted) return;
-    free();
-    check.used();
+    if (!event.persisted || !button.ariaDisabled) return;
+    sending(false);
+    turnstile.reset();
   });
 }

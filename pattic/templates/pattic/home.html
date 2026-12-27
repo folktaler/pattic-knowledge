@@ -79,7 +79,7 @@
               <button type="submit">Subscribe</button>
             </fieldset>
             <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
-            <div data-turnstile></div>
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only"></div>
           </form>
           <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
           <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>

@@ -85,149 +85,100 @@ class SignUpTests(SiteTestCase):
         self.assertEqual(self.client.get('/newsletter/').status_code, 405)
 
 
+# Cloudflare's script as far as our pages use it: a widget in the form, whose token stands in a field that it adds.
+WIDGET = '''window.turnstile = {resets: 0, give(token) { this.field.value = token; }, reset() { this.resets += 1; this.give(GIVES ? 'token-' + this.resets : ''); }};
+            turnstile.field = Object.assign(document.createElement('input'), {type: 'hidden', name: 'cf-turnstile-response'});
+            document.querySelector('form .cf-turnstile[data-sitekey]').append(turnstile.field);
+            turnstile.give(GIVES ? 'token' : '');'''
+API = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
+
+
+def widget(gives=True):
+    body = WIDGET.replace('GIVES', 'true' if gives else 'false')
+    return {API: lambda route: route.fulfill(body=body, content_type='text/javascript')}
+
+
 @skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 @KEYS
 class CardTests(SiteTestCase):
-    API = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
-    PASSES = '''window.turnstile = {resets: 0, render(box, options) { this.options = options; options.callback('token'); return 'w'; },
-                reset() { this.resets += 1; this.options.callback('token-' + this.resets); }, remove(id) { this.removed = id; }};'''
-
-    def test_the_reader_stays_on_the_page_and_is_told_what_happened(self):
-        results, sent = ['email', 'failed', 'sent'], []
+    def page(self, results=(), answers=()):
+        """The home page in a browser. results: what the server answers, one after the other."""
+        self.sent, results = [], iter(results)
 
         def answer(route):
-            sent.append(route.request.post_data)
-            route.fulfill(json={'result': results[len(sent) - 1]})
-        script = lambda route: route.fulfill(body=self.PASSES, content_type='text/javascript')
-        with browser_page(self.client.get('/', {'card': 1}).content.decode(), answers={
-                'http://testserver/newsletter/': answer, self.API: script}) as page:
-            self.assertEqual(page.evaluate('typeof turnstile'), 'undefined')  # Nothing from Cloudflare until the box is used.
-            self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
-            page.fill('#newsletter-email', 'asha@example.org')
-            message = page.locator('#newsletter-message')
-            for words in ['That address did not work — check it for a typo.', 'That did not go through. Trying again is safe.',
-                          'Great! Check your inbox and click the link to confirm your subscription.']:
-                page.click('[data-newsletter] button')
-                message.get_by_text(words).wait_for()
-            self.assertFalse(page.locator('#newsletter-email').is_visible())
-            self.assertEqual((page.url, page.evaluate('turnstile.removed')), ('http://testserver/', 'w'))  # No later check touches the words.
-        self.assertEqual(sent, [f'email=asha%40example.org&token={token}' for token in ['token', 'token-1', 'token-2']])
+            self.sent.append(route.request.post_data)
+            route.fulfill(json={'result': next(results)})
+        # An address of its own for each test, for the home page is cached.
+        html = self.client.get('/', {'card': self.id()}).content.decode()
+        return browser_page(html, answers={'http://testserver/newsletter/': answer, **dict(answers)})
 
-    def assertUsable(self, page):
-        """The field and the button can be seen and used."""
+    def assertForm(self, page, words=None, link=False):
+        """The field and the button can be used, with these words and the link to pattic.org under them, or without."""
         for selector in ['[data-newsletter] button', '#newsletter-email']:
             page.focus(selector)
             self.assertTrue(page.locator(selector).is_visible() and page.locator(selector).evaluate('(each) => each === document.activeElement'), selector)
+        shown = page.locator('#newsletter-message')
+        self.assertEqual((shown.inner_text() if shown.is_visible() else None, page.locator('[data-newsletter] > a').is_visible()), (words, link))
 
-    def test_the_link_stands_under_the_form_when_cloudflare_cannot_be_reached(self):
-        with browser_page(self.client.get('/', {'card': 2}).content.decode()) as page:
-            page.focus('#newsletter-email')
-            page.locator('[data-newsletter] > a').wait_for()
-            self.assertIn('Subscribe on pattic.org', page.locator('[data-newsletter] > a').inner_text())
-            self.assertUsable(page)
+    def test_the_reader_stays_on_the_page_and_is_told_what_happened(self):
+        refused = {'email': 'That address did not work — check it for a typo.', 'check': 'Security check failed. Try again.',
+                   'failed': 'That did not go through. Trying again is safe.', '?': 'That did not go through. Trying again is safe.'}
+        with self.page([*refused, 'sent'], widget()) as page:
+            self.assertEqual(page.evaluate('typeof turnstile'), 'undefined')  # Nothing from Cloudflare until the box is used.
+            self.assertForm(page)
             page.fill('#newsletter-email', 'asha@example.org')
-            page.click('[data-newsletter] button')  # No wait for a check that cannot come.
-            page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.').wait_for(timeout=5000)
-            self.assertUsable(page)
-
-    def test_a_reader_is_sent_to_pattic_org_when_ghost_has_had_enough(self):
-        script = lambda route: route.fulfill(body=self.PASSES, content_type='text/javascript')
-        with browser_page(self.client.get('/', {'card': 3}).content.decode(), answers={
-                'http://testserver/newsletter/': lambda route: route.fulfill(json={'result': 'busy'}), self.API: script}) as page:
-            page.fill('#newsletter-email', 'asha@example.org')
-            page.click('[data-newsletter] button')
-            page.get_by_text('Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.').wait_for()
-            self.assertTrue(page.locator('[data-newsletter] > a[href="https://pattic.org/#/portal/signup"]').is_visible())
-            self.assertUsable(page)
-            # The check breaks and then passes. pattic.org is still busy.
-            page.evaluate('turnstile.options["error-callback"](); turnstile.options.callback("token")')
-            self.assertTrue(page.get_by_text('Too many sign-ups here at the moment.').is_visible())
-            self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-            self.assertUsable(page)
-
-    def test_a_wrong_address_can_be_corrected_when_the_check_breaks_while_it_is_sent(self):
-        for result, words in [('email', 'That address did not work — check it for a typo.'), ('check', 'Security check failed. Try again.'),
-                              ('failed', 'That did not go through. Trying again is safe.')]:
-            waiting = []
-            script = '''window.turnstile = {render(box, options) { window.check = options; options.callback('token'); return 'w'; }, reset() {}, remove() {}};'''
-            with self.subTest(result=result), browser_page(self.client.get('/', {'card': 7}).content.decode(), answers={
-                    'http://testserver/newsletter/': waiting.append,
-                    self.API: lambda route, body=script: route.fulfill(body=body, content_type='text/javascript')}) as page:
-                page.fill('#newsletter-email', 'asha@exmaple')
-                with page.expect_request('**/newsletter/'):
+            page.wait_for_function('window.turnstile')
+            for number, (result, words) in enumerate(refused.items(), 1):
+                with self.subTest(result=result):
                     page.click('[data-newsletter] button')
-                page.evaluate('check["error-callback"]()')
-                self.assertUsable(page)
-                waiting[0].fulfill(json={'result': result})
-                page.get_by_text(words).wait_for()
-                focused = page.evaluate('document.activeElement.id')
-                self.assertEqual(focused, 'newsletter-email' if result == 'email' else 'newsletter-message')
-                self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-                self.assertUsable(page)
-
-    def test_a_sign_up_that_was_not_sent_keeps_its_message_when_the_check_passes_after_all(self):
-        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}, remove() {}};'
-        waiting = []
-        with browser_page(self.client.get('/', {'card': 6}).content.decode(), answers={
-                'http://testserver/newsletter/': waiting.append,
-                self.API: lambda route: route.fulfill(body=script, content_type='text/javascript')}) as page:
-            page.fill('#newsletter-email', 'asha@example.org')
-            page.wait_for_function('window.check')
+                    page.wait_for_function(f'turnstile.resets === {number}')
+                    self.assertEqual(page.evaluate('document.activeElement.id'), 'newsletter-email' if result == 'email' else 'newsletter-message')
+                    self.assertForm(page, words)
             page.click('[data-newsletter] button')
-            page.evaluate('check["error-callback"]()')
-            message = page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.')
-            message.wait_for()
-            self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-            self.assertUsable(page)
-            page.evaluate('check.callback("token")')
-            self.assertEqual((message.is_visible(), page.input_value('#newsletter-email')), (True, 'asha@example.org'))
-            self.assertTrue(page.locator('#newsletter-email').is_visible())
+            page.get_by_text('Great! Check your inbox and click the link to confirm your subscription.').wait_for()
+            self.assertFalse(page.locator('#newsletter-email').is_visible())
             self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
-            with page.expect_request('**/newsletter/'):
-                page.click('[data-newsletter] button')
-            page.evaluate('check["error-callback"]()')  # While pattic.org is answering.
-            waiting[0].fulfill(json={'result': 'sent'})
-            page.get_by_text('Great! Check your inbox').wait_for()
-            self.assertFalse(message.is_visible())
-            self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
+            self.assertEqual(page.url, 'http://testserver/')
+        self.assertEqual(self.sent, [f'email=asha%40example.org&token={token}' for token in ['token', 'token-1', 'token-2', 'token-3', 'token-4']])
 
-    def test_a_slow_check_is_waited_for_and_is_not_called_a_failed_one(self):
-        # The script arrives at once and its answer when the page says so.
-        slow = '''window.turnstile = {resets: 0, render(box, options) { window.answer = options.callback; return 'w'; }, reset() { this.resets += 1; }, remove() {}};'''
-        sent = []
-
-        def answer(route):
-            sent.append(route.request.post_data)
-            route.fulfill(json={'result': 'sent'})
-        with browser_page(self.client.get('/', {'card': 4}).content.decode(), answers={
-                'http://testserver/newsletter/': answer, self.API: lambda route: route.fulfill(body=slow, content_type='text/javascript')}) as page:
-            page.clock.install()
+    def test_without_a_token_nothing_is_sent_and_the_widget_goes_on(self):
+        with self.page(['sent'], widget(gives=False)) as page:
             page.fill('#newsletter-email', 'asha@example.org')
             page.wait_for_function('window.turnstile')
             page.click('[data-newsletter] button')
-            page.clock.run_for(19000)
-            self.assertFalse(page.locator('#newsletter-message').is_visible())
-            page.clock.run_for(2000)
-            page.get_by_text('That did not go through. Trying again is safe.').wait_for()
-            self.assertEqual((sent, page.evaluate('turnstile.resets')), ([], 0))
-            page.evaluate("answer('late-token')")
+            self.assertForm(page, 'Security check failed. Try again.')
+            self.assertEqual((self.sent, page.evaluate('turnstile.resets'), page.input_value('#newsletter-email')), ([], 0, 'asha@example.org'))
+            page.evaluate("turnstile.give('late')")
             page.click('[data-newsletter] button')
             page.get_by_text('Great! Check your inbox').wait_for()
-        self.assertEqual(sent, ['email=asha%40example.org&token=late-token'])
+        self.assertEqual(self.sent, ['email=asha%40example.org&token=late'])
 
-    def test_the_link_stands_under_the_form_until_a_late_script_comes(self):
-        waiting = []
-        with browser_page(self.client.get('/', {'card': 5}).content.decode(), answers={self.API: waiting.append}) as page:
-            page.clock.install()
+    def test_the_link_stands_under_the_form_when_cloudflares_script_is_blocked(self):
+        with self.page() as page:
             page.fill('#newsletter-email', 'asha@example.org')
+            page.locator('[data-newsletter] > a').wait_for()
+            self.assertIn('Subscribe on pattic.org', page.locator('[data-newsletter] > a').inner_text())
+            self.assertForm(page, link=True)
             page.click('[data-newsletter] button')
-            page.clock.run_for(21000)
-            page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.').wait_for()
-            self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-            self.assertUsable(page)
-            waiting[0].fulfill(body=self.PASSES, content_type='text/javascript')
-            page.locator('[data-newsletter] > a').wait_for(state='hidden')
-            self.assertEqual(page.input_value('#newsletter-email'), 'asha@example.org')
-            self.assertTrue(page.locator('#newsletter-message').is_visible())  # Until the reader tries again.
+            self.assertForm(page, 'Security check failed. Try again.', link=True)
+        self.assertEqual(self.sent, [])
+
+    def test_a_reader_is_sent_to_pattic_org_when_ghost_has_had_enough(self):
+        with self.page(['busy', 'sent'], widget()) as page:
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.wait_for_function('window.turnstile')
+            page.click('[data-newsletter] button')
+            page.locator('[data-newsletter] > a[href="https://pattic.org/#/portal/signup"]').wait_for()
+            self.assertForm(page, 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.', link=True)
+            page.click('[data-newsletter] button')
+            page.get_by_text('Great! Check your inbox').wait_for()
             self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
+
+    def test_pressing_twice_sends_once(self):
+        with self.page(['sent', 'sent'], widget()) as page:
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.wait_for_function('window.turnstile')
+            page.evaluate("document.querySelectorAll('[data-newsletter] button').forEach((button) => { button.click(); button.click(); })")
+            page.get_by_text('Great! Check your inbox').wait_for()
+        self.assertEqual(len(self.sent), 1)
