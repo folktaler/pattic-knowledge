@@ -2,35 +2,44 @@
 # Loads a database dump from the mini into the test site. Run it on the mini, once, after the first deploy.sh.
 #   load-data.sh --dry-run   print every step, change nothing and contact nothing
 #   load-data.sh             refuses when the site already holds records, job listings or accounts
-#   load-data.sh --force     replaces everything the site holds, after a backup
+#   load-data.sh --force     replaces everything the site holds, after a backup, but still refuses when readers have sent suggestions or questions
+#   load-data.sh --force --drop-reader-messages     replaces those too
 # PATTIC_DUMP names another dump file.
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
 FORCE=
+DROP=
 for option in "$@"; do
     case $option in
         --dry-run) DRY=1 ;;
         --force) FORCE=1 ;;
-        *) stop "usage: load-data.sh [--dry-run] [--force]" ;;
+        --drop-reader-messages) DROP=1 ;;
+        *) stop "usage: load-data.sh [--dry-run] [--force [--drop-reader-messages]]" ;;
     esac
 done
 DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
-# Everything somebody can have made on the site needs an account, or is a record or a job listing.
+# Everything somebody can have made on the site needs an account, or is a record, a job listing or a message from a reader.
+# An image from before the question form has no table for what it sends, and a plain count would then fail.
 HOLDS="cd $DIR
 docker image inspect pattic-knowledge:live >/dev/null
 docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
-    (select count(*) from pattic_joblisting), (select count(*) from auth_user)'"
+    (select count(*) from pattic_joblisting), (select count(*) from auth_user), (select count(*) from catalog_suggestion),
+    case when to_regclass(\$\$wagtailforms_formsubmission\$\$) is null then 0 else
+        (xpath(\$\$/row/n/text()\$\$, query_to_xml(\$\$select count(*) as n from wagtailforms_formsubmission\$\$, false, true, \$\$\$\$)))[1]::text::int end'"
 
-step "1. The dump is there, and the site holds no records, job listings or accounts"
+step "1. The dump is there, and the site holds no records, job listings, accounts or messages from readers"
 [ -s "$DUMP" ] || stop "No dump at $DUMP"
 if [ "$DRY" ]; then box "$HOLDS"
 else
     held=$(box "$HOLDS")
-    [[ $held =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || stop "The box did not say what it holds. Run deploy.sh first."
-    said="${BASH_REMATCH[1]} records, ${BASH_REMATCH[2]} job listings and ${BASH_REMATCH[3]} accounts"
-    if [ "$held" != '0 0 0' ]; then
-        [ "$FORCE" ] || stop "The site already holds $said. Nothing was changed. --force replaces everything, with every edit, setting, account and question that people sent."
-        echo "Replacing $said (--force)"
+    [[ $held =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || stop "The box did not say what it holds. Run deploy.sh first."
+    messages="${BASH_REMATCH[4]} suggestions and ${BASH_REMATCH[5]} form submissions from readers"
+    said="${BASH_REMATCH[1]} records, ${BASH_REMATCH[2]} job listings, ${BASH_REMATCH[3]} accounts, $messages"
+    if [ "$held" != '0 0 0 0 0' ]; then
+        [ "${BASH_REMATCH[4]}${BASH_REMATCH[5]}" = 00 ] || [ "$FORCE$DROP" = 11 ] ||
+            stop "The site holds $messages. Nothing was changed. --force alone does not replace them. --force --drop-reader-messages does: their only copy is then the backup that it makes first, $DIR/backups/before-load-<date-time>.dump on the box."
+        [ "$FORCE" ] || stop "The site already holds $said. Nothing was changed. --force replaces everything, with every edit, setting and account."
+        echo "Replacing $said (--force${DROP:+ --drop-reader-messages}). The backup will be $DIR/backups/before-load-$STAMP.dump on the box."
     fi
 fi
 
@@ -78,7 +87,7 @@ if [ "$DRY" ]; then
     box "$HOLDS"
     echo "  https://$SITE/api/knowledge/ must list published records"
 else
-    echo "The site holds (records, job listings, accounts): $(box "$HOLDS")"
+    echo "The site holds (records, job listings, accounts, suggestions, form submissions): $(box "$HOLDS")"
     site --fail -o "$WORK/api" "https://$SITE/api/knowledge/"
     python3 - "$WORK/api" <<'PY'
 import json, sys
