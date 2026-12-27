@@ -2,7 +2,7 @@
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 
-from . import api, mcp, views
+from . import api, corrections, mcp, views
 from .choices import KIND_PATHS
 from .feeds import LatestFeed
 from .sitemaps import SITEMAPS, knowledge_sitemap, robots
@@ -15,6 +15,8 @@ urlpatterns = [
     *[path(f'{route}/<slug:slug>/', views.record, {'kind': kind}, name=f'{route}-record')
       for kind, route in KIND_PATHS.items()],
     *[path(f'{route}/<slug:slug>.pdf', views.record_pdf, {'kind': kind}, name=f'{route}-pdf')
+      for kind, route in KIND_PATHS.items()],
+    *[path(f'{route}/<slug:slug>/corrections/', corrections.submit, {'kind': kind}, name=f'{route}-correction')
       for kind, route in KIND_PATHS.items()],
     # Not below /deadlines/, where a record could have the same slug.
     path('compliance-calendar/', views.calendar, name='deadline-calendar'),
