@@ -184,7 +184,22 @@ class PublishDraftsTests(IngestTestCase):
         out = self.publish('--undo', str(PublishRun.objects.get().pk))
         self.assertIn('Off the site again: 3\n', out)  # The contributor too.
         self.assertFalse(public.items().exists())
-        self.assertTrue(KnowledgeItem.objects.get(pk=gone.pk).latest_revision and KnowledgeItem.objects.get(pk=other.pk).latest_revision)
+        self.assertTrue(KnowledgeItem.objects.get(pk=other.pk).latest_revision)
+
+    def test_a_record_whose_draft_is_gone_is_to_review_after_the_undo(self):
+        self.drafted()
+        self.publish('--apply')
+        for record in [KnowledgeItem.objects.get(), Contributor.objects.get()]:
+            record.revisions.exclude(pk=record.live_revision_id).delete()
+        self.publish('--undo', str(PublishRun.objects.get().pk))
+        for item in [KnowledgeItem.objects.get(), self.latest()]:
+            self.assertEqual((item.live, item.status), (False, 'needs_review'))
+        for person in [Contributor.objects.get(), Contributor.objects.get().get_latest_revision_as_object()]:
+            self.assertEqual((person.live, person.needs_review), (False, True))
+        out = self.publish('--apply')  # So the next run takes both again.
+        self.assertIn('New pages: 1\n', out)
+        self.assertIn('Contributors: 1\n', out)
+        self.assertTrue(KnowledgeItem.objects.get().live and Contributor.objects.get().live)
 
     def test_a_later_reading_waits_as_a_draft_on_a_published_record(self):
         self.drafted(title='First title?')

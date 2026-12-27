@@ -48,10 +48,14 @@ AND = r'(?:\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b))+\s*'
 VERB = (r'(?=\s+(?!(?:to|and|or(?!\s+may)|for|is|was|in|by|of|if|with|on|at|as|from|until|till|before|after|when|each|every|it|the|this)\b)'
         r'[A-Za-z])')
 MAY = re.compile(rf'(?<![A-Za-z])may{VERB}|(?i:\b(?:{LAW_WORDS}|forms?|types?|category|table)\s+\d+(?:\s?\(\w+\))*\s+)May{VERB}')
-# "January 10-14, 2026": catalog.evidence takes only the day beside the month. The second number is a day only where its year
-# or the end of the sentence follows: "January 5 - 12 noon" and "January 10 and 20 participants" hold one day each.
-DAY_RANGE = re.compile(rf'\b{MONTHS}\s*(\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:[-–—&]|to|and)\s*)(\d{{1,2}})(?:st|nd|rd|th)?'
-                       r'(?=,?\s*20\d\d\b(?!\s*h(?:ou)?rs)|\s*(?:[.;)](?!\d)|$))', re.I)
+# "January 10-14, 2026": catalog.evidence takes only the day beside the month. The second number is a day too, unless what
+# follows makes it a time or a count: "January 5 - 12 noon", "January 5 - 10 to 11 am", "January 10 and 20 participants".
+TIME = r"\s*(?:[ap]\.?\s?m\b|noon\b|midnight\b|h(?:ou)?rs?\b|o['’]clock\b|(?:IST|GMT|UTC)\b|in\s+the\s+(?:morning|afternoon|evening)\b)|[:.]\d"
+COUNTED = (r'\s*[%+]|\s*per\s?cent\b|[ -]?(?:(?:day|week|month|year|hour|minute|min)s?|weekly|participants|people|persons|attendees|members|seats|spots|places|'
+           r'slots|sessions|modules|classes|lessons|webinars|workshops|speakers|trainers|teams|students|women|organi[sz]ations|non-?profits|NGOs|'
+           r'lakhs?|crores?|states)\b(?!\s*:)')  # "Sessions:" is the next heading.
+DAY_RANGE = re.compile(rf'\b{MONTHS}\s*(\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:[-–—&]|to|and)\s*)(\d{{1,2}})(?:st|nd|rd|th)?\b'
+                       rf'(?!{TIME}|{COUNTED}|\s*(?:[-–—]|to)\s*\d{{1,2}}(?:{TIME}))', re.I)
 
 
 def months_only(text):
@@ -238,7 +242,9 @@ class Checker:
         if not first or length < 1 or not found['length_unit']:
             return None
         # "A week-long course" states one week without a figure; "a six-week-long course" does not.
-        one = re.search(rf'\b(?:an?|the|this|our)\s+{found["length_unit"]}[\s-]?long\b', found['length_quote'], re.I)
+        before = [canonical(found['length_quote'][:match.start()]).split()[-1:] or ['']
+                  for match in re.finditer(rf'\b{found["length_unit"]}[\s-]?long\b', found['length_quote'], re.I)]
+        one = before and not any(re.match(r'\d|(?:multi|half|several|few)$', word) for word, in before)
         lengths = figures(found['length_quote']) | ({1} if one else set())
         if not self.has(found['length_quote']) or length not in lengths:
             return self.reject('length', f'{length} {found["length_unit"]}', f'not stated in the quote: {found["length_quote"]!r}')

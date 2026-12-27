@@ -152,6 +152,11 @@ class Command(BaseCommand):
                 draft.as_object().save()
             Revision.objects.filter(pk=latest).delete()
             rows.filter(pk=record.pk).update(latest_revision=draft)
+        elif latest == row['published'] and not earlier:  # A person has to look at it again, as release() no longer asks for.
+            name, value = ('status', Status.NEEDS_REVIEW) if flags else ('needs_review', True)
+            published = Revision.objects.get(pk=latest)
+            Revision.objects.filter(pk=latest).update(content={**published.content, name: value})
+            rows.filter(pk=record.pk).update(**{name: value})
         elif not earlier and flags:  # A later draft waits on top of the one that was published. Both stay, and the lists show the later one.
             record.get_latest_revision_as_object().save(update_fields=['kind', 'title', 'status', 'law_area'])
         # What the source has changed since is still to check.

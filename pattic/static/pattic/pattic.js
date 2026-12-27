@@ -131,7 +131,10 @@ if (newsletter) {
     newsletter.classList.toggle('plain', result === 'busy');
     if (result === 'email') form.email.focus(); else message.focus();
     // A token works once. A check that is still running goes on.
-    if (given === null) return;
+    if (given === null) {
+      if (widget === undefined) plain();  // Not even the script has come: the link below the message still works.
+      return;
+    }
     token = '';
     if (result !== 'sent' && widget !== undefined) turnstile.reset(widget);
   });
