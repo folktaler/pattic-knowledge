@@ -81,11 +81,13 @@ if (ask) {
 }
 
 // Cloudflare's check of whoever uses the form in root, which gets the class "plain" while its script or its check cannot run. arrived: called
-// when the script is there.
+// when the script is there, and when a check that could not run has passed after all.
 const turnstileCheck = (root, sitekey, arrived) => {
   const box = root.querySelector('[data-turnstile]');
-  let widget, token = '', asking = false, give = () => {};
-  const plain = () => { root.classList.add('plain'); give(''); };
+  let widget, token = '', asking = false, broken = false, give = () => {};
+  const plain = () => { broken = true; root.classList.add('plain'); give(''); };
+  // Only the class that this check gave: the newsletter box also gives it when pattic.org is busy.
+  const mended = () => { if (broken) { broken = false; root.classList.remove('plain'); arrived(); } };
   const start = () => {
     if (start.done) return;
     start.done = true;
@@ -94,6 +96,7 @@ const turnstileCheck = (root, sitekey, arrived) => {
     script.onerror = plain;
     script.onload = () => {
       // It may come after the wait was over.
+      broken = false;
       root.classList.remove('plain');
       arrived();
       widget = turnstile.render(box, {
@@ -102,7 +105,8 @@ const turnstileCheck = (root, sitekey, arrived) => {
         size: box.clientWidth < 300 ? 'compact' : 'flexible',
         theme: document.documentElement.dataset.theme || 'auto',
         'response-field': false,
-        callback: (value) => { token = value; asking = false; give(value); },
+        // Cloudflare tries again by itself after an error, so this may come after one.
+        callback: (value) => { token = value; asking = false; mended(); give(value); },
         'expired-callback': () => { token = ''; turnstile.reset(widget); },
         'before-interactive-callback': () => { asking = true; },
         'after-interactive-callback': () => { asking = false; },
@@ -123,7 +127,7 @@ const turnstileCheck = (root, sitekey, arrived) => {
     token = '';
     if (again && widget !== undefined) turnstile.reset(widget);
   };
-  return {start, ready, used, arrived: () => widget !== undefined};
+  return {start, ready, used, token: () => token, arrived: () => widget !== undefined};
 };
 
 // The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
@@ -184,6 +188,9 @@ if (question) {
   const message = question.querySelector('[data-message]');
   const check = turnstileCheck(question, question.dataset.question, () => { message.hidden = true; });
   const free = () => { button.ariaDisabled = null; button.textContent = label; };
+  // With the class "typed" the form stays in sight whatever happens to the check. The server gives it to a form that it sends back.
+  const typed = () => question.classList.add('typed');
+  form.addEventListener('input', typed);
   check.start();
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -191,7 +198,7 @@ if (question) {
     message.hidden = true;
     button.ariaDisabled = 'true';
     button.textContent = 'Sending…';
-    const token = question.classList.contains('plain') ? '' : await check.ready();
+    const token = check.token() || (question.classList.contains('plain') ? '' : await check.ready());
     if (token) {
       form.elements['cf-turnstile-response'].value = token;
       form.submit();
@@ -205,8 +212,10 @@ if (question) {
     message.focus();
     if (token === '') check.used(true);
   });
-  // Back from the next page, eg: when there was no connection.
   addEventListener('pageshow', (event) => {
+    // What the browser filled in again after a reload.
+    if ([...form.elements].some((field) => 'defaultValue' in field && field.value !== field.defaultValue)) typed();
+    // Back from the next page, eg: when there was no connection.
     if (!event.persisted) return;
     free();
     check.used(true);

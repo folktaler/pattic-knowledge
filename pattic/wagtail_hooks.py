@@ -4,6 +4,7 @@ from wagtail.admin.filters import WagtailFilterSet
 from wagtail.admin.rich_text.converters.html_to_contentstate import InlineStyleElementHandler
 from wagtail.admin.rich_text.editors.draftail.features import InlineStyleFeature
 from wagtail.admin.ui.tables import Column, UpdatedAtColumn
+from wagtail.contrib.forms.views import SubmissionsListView
 from wagtail.permission_policies import ModelPermissionPolicy
 from wagtail.permissions import register_permission_policy
 from wagtail.snippets.models import register_snippet
@@ -78,6 +79,15 @@ class KnowledgeViewSetGroup(SnippetViewSetGroup):
 
 
 register_snippet(KnowledgeViewSetGroup)
+
+
+class QuestionsView(SubmissionsListView):
+    """What readers sent with the form at /ask/. Anybody can send text that a spreadsheet program would run as a formula. Wagtail
+    prevents that in its XLSX export only."""
+    def preprocess_field_value(self, field, value, export_format):
+        value = super().preprocess_field_value(field, value, export_format)
+        risky = export_format == self.FORMAT_CSV and isinstance(value, str) and value.startswith(('=', '+', '-', '@', '\t', '\r'))
+        return f"'{value}" if risky else value
 
 
 @hooks.register('register_rich_text_features')

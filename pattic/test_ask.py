@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from openpyxl import load_workbook
 from wagtail.admin.rich_text.converters.contentstate import ContentstateConverter
 from wagtail.contrib.forms.models import FormSubmission
 
@@ -78,10 +79,11 @@ class QuestionTests(AskTestCase):
     def test_what_is_wrong_is_said_and_nothing_typed_is_lost(self):
         for values, words in [({'question': ' '}, 'This field is required.'), ({'email': 'asha'}, 'Enter a valid email address.'),
                               ({'question': 'x' * 10_001}, 'Ensure this value has at most 10000 characters (it has 10001).'),
-                              ({'question': 'x\0'}, 'Null characters are not allowed.')]:
+                              ({'question': '\0\x0b'}, 'This field is required.')]:
             with self.subTest(words=words):
                 wrong, question, email = self.said(self.send(**values))
                 self.assertEqual((wrong, email), ([words], values.get('email', 'asha@example.org')))
+                self.assertContains(self.send(**values), 'class="question-form typed"')
         self.assertEqual(self.checks, 0)  # Cloudflare's token is not used up on them.
         for answer, token, words in [('{"success": false, "error-codes": ["timeout-or-duplicate"]}', 'x', 'Security check failed. Try again.'),
                                      ('{}', '', 'Security check failed. Try again.'), (URLError('down'), 'x', 'That did not go through. Trying again is safe.'),
@@ -130,6 +132,27 @@ class QuestionTests(AskTestCase):
             request = page.make_preview_request(preview_mode=mode)
             self.assertIn(words, request.render().content.decode() if hasattr(request, 'render') else request.content.decode())
 
+    def exported(self, kind):
+        self.client.force_login(get_user_model().objects.get_or_create(username='owner', is_superuser=True)[0])
+        response = self.client.get(f'/admin/forms/submissions/{AskPage.objects.get().pk}/', {'export': kind})
+        return b''.join(response.streaming_content)
+
+    def test_control_characters_do_not_stop_the_export(self):
+        self.send('One\0\x0btwo\tthree\x1f\uffff\nfour ❤ 😀')
+        [[_, question, _]] = load_workbook(BytesIO(self.exported('xlsx'))).active.iter_rows(min_row=2, values_only=True)
+        self.assertEqual(question, 'Onetwo\tthree\nfour ❤ 😀')
+
+    def test_a_question_is_never_a_formula_in_the_export(self):
+        texts = ['=HYPERLINK("https://evil.example/")', '+1', '-1', '@SUM(1)', 'Is 1=1?']
+        for text in texts:
+            self.send(text)
+        rows = list(csv.reader(StringIO(self.exported('csv').decode())))[1:]
+        self.assertEqual([row[1] for row in rows], [*("'" + text for text in texts[:4]), texts[4]])
+        view = AskPage.objects.get().get_submissions_list_view_class()()
+        self.assertEqual([view.preprocess_field_value('x', text, 'csv') for text in ['\t=1', '\r=1', ['=1', 'b'], None]], ["'\t=1", "'\r=1", "'=1, b", None])
+        cells = [row[1] for row in load_workbook(BytesIO(self.exported('xlsx'))).active.iter_rows(min_row=2)]
+        self.assertEqual([(cell.value, cell.data_type) for cell in cells], [(text, 's') for text in texts])
+
     def test_the_editor_keeps_the_underlined_word(self):
         converter = ContentstateConverter(AskPage._meta.get_field('intro').features)
         self.assertIn('<u>anonymously</u>', converter.to_database_format(converter.from_database_format(AskPage.objects.get().intro)))
@@ -167,6 +190,46 @@ class QuestionInBrowserTests(AskTestCase):
         with self.page() as page:
             page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
             self.assertFalse(page.locator('textarea').is_visible())
+
+    def test_a_check_that_passes_after_an_error_brings_the_form_back(self):
+        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}};'
+        for typed_first in [False, True]:
+            with self.subTest(typed_first=typed_first), self.page(script) as page:
+                page.wait_for_function('window.check')
+                if typed_first:
+                    self.fill(page)
+                page.evaluate('check["error-callback"]()')
+                self.assertTrue(page.locator('.question-form > a').is_visible())
+                if typed_first:
+                    page.click('.question-form button')
+                    page.get_by_text('Ask on pattic.org, or try again later.').wait_for()
+                page.evaluate('check.callback("token")')
+                self.assertEqual((page.locator('.question-form > a').is_visible(), page.locator('[data-message]').is_visible()), (False, False))
+                if not typed_first:
+                    self.fill(page)
+                page.click('.question-form button')
+                page.get_by_text('The next page').wait_for()
+                self.assertTrue(self.sent[0].endswith('=token'))
+
+    def test_a_token_that_is_there_is_used_after_an_error(self):
+        script = 'window.turnstile = {render(box, options) { window.check = options; options.callback("token"); return "w"; }, reset() {}};'
+        with self.page(script) as page:
+            page.wait_for_function('window.check')
+            self.fill(page)
+            page.evaluate('check["error-callback"]()')
+            page.click('.question-form button')
+            page.get_by_text('The next page').wait_for()
+            self.assertTrue(self.sent[0].endswith('=token'))
+
+    def test_the_form_stays_once_anything_is_typed_in_any_field(self):
+        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}};'
+        with self.page(script) as page:
+            page.wait_for_function('window.check')
+            page.fill('[type=email]', 'asha@example.org')
+            page.evaluate('check["error-callback"]()')
+            self.assertTrue(page.locator('textarea').is_visible())
+            page.fill('[type=email]', '')
+            self.assertTrue(page.locator('textarea').is_visible())
 
     def test_a_typed_question_stays_when_the_check_does_not_come(self):
         for script, words, link in [('window.turnstile = {render() { return "w"; }, reset() {}};', 'That did not go through. Trying again is safe.', False),

@@ -428,6 +428,10 @@ class AskPage(AbstractForm):
     subpage_types = []
     max_count = 1
 
+    def get_submissions_list_view_class(self):
+        from .wagtail_hooks import QuestionsView  # As Wagtail does: its views need the models first.
+        return QuestionsView
+
     def get_context(self, request, *args, **kwargs):
         return {**super().get_context(request, *args, **kwargs), 'turnstile_site_key': newsletter.site_key()}
 
