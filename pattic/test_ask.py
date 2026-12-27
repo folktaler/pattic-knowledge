@@ -84,7 +84,6 @@ class QuestionTests(AskTestCase):
             with self.subTest(words=words):
                 wrong, question, email = self.said(self.send(**values))
                 self.assertEqual((wrong, email), ([words], values.get('email', 'asha@example.org')))
-                self.assertContains(self.send(**values), 'class="question-form typed"')
         self.assertEqual(self.checks, 0)  # Cloudflare's token is not used up on them.
         for answer, token, words in [('{"success": false, "error-codes": ["timeout-or-duplicate"]}', 'x', 'Security check failed. Try again.'),
                                      ('{}', '', 'Security check failed. Try again.'), (URLError('down'), 'x', 'That did not go through. Trying again is safe.'),
@@ -187,12 +186,23 @@ class QuestionInBrowserTests(AskTestCase):
             page.get_by_text('The next page').wait_for()
         self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
 
-    def test_the_link_takes_over_when_cloudflare_cannot_be_reached(self):
+    def assertUsable(self, page):
+        """Every field and the button can be seen and used."""
+        for selector in ['textarea', '[type=email]', '.question-form button']:
+            page.focus(selector)
+            self.assertTrue(page.locator(selector).is_visible() and page.locator(selector).evaluate('(each) => each === document.activeElement'), selector)
+
+    def test_the_link_stands_under_the_form_when_cloudflare_cannot_be_reached(self):
         with self.page() as page:
             page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
-            self.assertFalse(page.locator('textarea').is_visible())
+            self.assertUsable(page)
+            self.fill(page)
+            page.click('.question-form button')  # No wait for a check that cannot come.
+            page.get_by_text('Ask on pattic.org, or try again later.').wait_for(timeout=5000)
+            self.assertUsable(page)
+            self.assertEqual((self.sent, page.input_value('textarea')), ([], 'Is a trust liable?'))
 
-    def test_a_check_that_passes_after_an_error_brings_the_form_back(self):
+    def test_the_form_stays_and_works_when_a_check_passes_after_an_error(self):
         script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}};'
         for typed_first in [False, True]:
             with self.subTest(typed_first=typed_first), self.page(script) as page:
@@ -201,6 +211,7 @@ class QuestionInBrowserTests(AskTestCase):
                     self.fill(page)
                 page.evaluate('check["error-callback"]()')
                 self.assertTrue(page.locator('.question-form > a').is_visible())
+                self.assertUsable(page)
                 if typed_first:
                     page.click('.question-form button')
                     page.get_by_text('Ask on pattic.org, or try again later.').wait_for()
@@ -222,16 +233,6 @@ class QuestionInBrowserTests(AskTestCase):
             page.click('.question-form button')
             page.get_by_text('The next page').wait_for()
             self.assertTrue(self.sent[0].endswith('=token'))
-
-    def test_the_form_stays_once_anything_is_typed_in_any_field(self):
-        script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}};'
-        with self.page(script) as page:
-            page.wait_for_function('window.check')
-            page.fill('[type=email]', 'asha@example.org')
-            page.evaluate('check["error-callback"]()')
-            self.assertTrue(page.locator('textarea').is_visible())
-            page.fill('[type=email]', '')
-            self.assertTrue(page.locator('textarea').is_visible())
 
     def test_a_typed_question_stays_when_the_check_does_not_come(self):
         for script, words, link in [('window.turnstile = {render() { return "w"; }, reset() {}};', 'That did not go through. Trying again is safe.', False),

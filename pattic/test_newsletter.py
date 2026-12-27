@@ -114,11 +114,21 @@ class CardTests(SiteTestCase):
             self.assertEqual((page.url, page.evaluate('turnstile.removed')), ('http://testserver/', 'w'))  # No later check touches the words.
         self.assertEqual(sent, [f'email=asha%40example.org&token={token}' for token in ['token', 'token-1', 'token-2']])
 
-    def test_the_link_takes_over_when_cloudflare_cannot_be_reached(self):
+    def assertUsable(self, page):
+        """The field and the button can be seen and used."""
+        for selector in ['[data-newsletter] button', '#newsletter-email']:
+            page.focus(selector)
+            self.assertTrue(page.locator(selector).is_visible() and page.locator(selector).evaluate('(each) => each === document.activeElement'), selector)
+
+    def test_the_link_stands_under_the_form_when_cloudflare_cannot_be_reached(self):
         with browser_page(self.client.get('/', {'card': 2}).content.decode()) as page:
             page.focus('#newsletter-email')
             page.locator('[data-newsletter] > a').wait_for()
-            self.assertFalse(page.locator('#newsletter-email').is_visible())
+            self.assertUsable(page)
+            page.fill('#newsletter-email', 'asha@example.org')
+            page.click('[data-newsletter] button')  # No wait for a check that cannot come.
+            page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.').wait_for(timeout=5000)
+            self.assertUsable(page)
 
     def test_a_reader_is_sent_to_pattic_org_when_ghost_has_had_enough(self):
         script = lambda route: route.fulfill(body=self.PASSES, content_type='text/javascript')
@@ -128,12 +138,32 @@ class CardTests(SiteTestCase):
             page.click('[data-newsletter] button')
             page.get_by_text('Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.').wait_for()
             self.assertTrue(page.locator('[data-newsletter] > a[href="https://pattic.org/#/portal/signup"]').is_visible())
-            self.assertFalse(page.locator('#newsletter-email').is_visible())
+            self.assertUsable(page)
             # The check breaks and then passes. pattic.org is still busy.
             page.evaluate('turnstile.options["error-callback"](); turnstile.options.callback("token")')
             self.assertTrue(page.get_by_text('Too many sign-ups here at the moment.').is_visible())
             self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-            self.assertFalse(page.locator('#newsletter-email').is_visible())
+            self.assertUsable(page)
+
+    def test_a_wrong_address_can_be_corrected_when_the_check_breaks_while_it_is_sent(self):
+        for result, words in [('email', 'That address did not work — check it for a typo.'), ('check', 'Security check failed. Try again.'),
+                              ('failed', 'That did not go through. Trying again is safe.')]:
+            waiting = []
+            script = '''window.turnstile = {render(box, options) { window.check = options; options.callback('token'); return 'w'; }, reset() {}, remove() {}};'''
+            with self.subTest(result=result), browser_page(self.client.get('/', {'card': 7}).content.decode(), answers={
+                    'http://testserver/newsletter/': waiting.append,
+                    self.API: lambda route, body=script: route.fulfill(body=body, content_type='text/javascript')}) as page:
+                page.fill('#newsletter-email', 'asha@exmaple')
+                with page.expect_request('**/newsletter/'):
+                    page.click('[data-newsletter] button')
+                page.evaluate('check["error-callback"]()')
+                self.assertUsable(page)
+                waiting[0].fulfill(json={'result': result})
+                page.get_by_text(words).wait_for()
+                focused = page.evaluate('document.activeElement.id')
+                self.assertEqual(focused, 'newsletter-email' if result == 'email' else 'newsletter-message')
+                self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
+                self.assertUsable(page)
 
     def test_a_sign_up_that_was_not_sent_keeps_its_message_when_the_check_passes_after_all(self):
         script = 'window.turnstile = {render(box, options) { window.check = options; return "w"; }, reset() {}, remove() {}};'
@@ -148,6 +178,7 @@ class CardTests(SiteTestCase):
             message = page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.')
             message.wait_for()
             self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
+            self.assertUsable(page)
             page.evaluate('check.callback("token")')
             self.assertEqual((message.is_visible(), page.input_value('#newsletter-email')), (True, 'asha@example.org'))
             self.assertTrue(page.locator('#newsletter-email').is_visible())
@@ -184,7 +215,7 @@ class CardTests(SiteTestCase):
             page.get_by_text('Great! Check your inbox').wait_for()
         self.assertEqual(sent, ['email=asha%40example.org&token=late-token'])
 
-    def test_the_link_takes_over_until_a_late_script_comes(self):
+    def test_the_link_stands_under_the_form_until_a_late_script_comes(self):
         waiting = []
         with browser_page(self.client.get('/', {'card': 5}).content.decode(), answers={self.API: waiting.append}) as page:
             page.clock.install()
@@ -193,9 +224,9 @@ class CardTests(SiteTestCase):
             page.clock.run_for(21000)
             page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.').wait_for()
             self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
-            self.assertFalse(page.locator('#newsletter-email').is_visible())
+            self.assertUsable(page)
             waiting[0].fulfill(body=self.PASSES, content_type='text/javascript')
-            page.locator('#newsletter-email').wait_for()
+            page.locator('[data-newsletter] > a').wait_for(state='hidden')
             self.assertEqual(page.input_value('#newsletter-email'), 'asha@example.org')
             self.assertTrue(page.locator('#newsletter-message').is_visible())  # Until the reader tries again.
             self.assertFalse(page.locator('[data-newsletter] > a').is_visible())

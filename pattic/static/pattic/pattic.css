@@ -165,9 +165,9 @@ button.link {
 .autocomp-item a > span:has(> .org-icon) { display: none; }
 .autocomp-item small { grid-column: 1; }
 
-/* The link to pattic.org's own sign-up takes the place of the form where a script or Cloudflare's check cannot run, and when pattic.org
-   takes no more sign-ups from here for a while. */
-[data-newsletter]:not(.check-broken, .busy) > a, [data-newsletter]:is(.check-broken, .busy) > form { display: none; }
+/* The link to pattic.org's own sign-up stands under the form while Cloudflare's check cannot run, and when pattic.org takes no more
+   sign-ups from here for a while. Without scripts it takes the form's place. */
+[data-newsletter]:not(.check-broken, .busy) > a { display: none; }
 @media (scripting: none) {
   [data-newsletter] > form { display: none; }
   [data-newsletter]:not(.check-broken, .busy) > a { display: inline-flex; }
@@ -185,12 +185,13 @@ button.link {
   &:not(.plain) > a { display: none; }
   &.plain > iframe { position: absolute; visibility: hidden; }  /* With its size, so that a form that comes late is laid out. */
 }
-/* The form in Wagtail. The same link takes its place where a script or Cloudflare's check cannot run, unless something is typed already (pattic.js). */
+/* The form in Wagtail. The same link stands under it while Cloudflare's check cannot run, and takes its place without scripts. */
 .question-form {
   max-width: 48rem;
   margin-block-end: var(--space-14);
 
-  &:not(.check-broken) > a, &.check-broken:not(.typed) > form { display: none; }
+  &:not(.check-broken) > a { display: none; }
+  &.check-broken > [data-message][hidden] + a { margin-block-start: var(--space-4); }
   .prose, [role=alert] { margin-block-end: var(--space-6); }
   [data-turnstile] { margin-block-end: var(--space-4); }
 }

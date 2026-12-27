@@ -10,7 +10,7 @@
     <p class="text-light">Ask the community. Peers and subject-matter experts answer on the forum.</p>
   </header>
   {% if form %}
-  <div class="question-form{% if form.is_bound %} typed{% endif %}" data-question="{{ turnstile_site_key }}">
+  <div class="question-form" data-question="{{ turnstile_site_key }}">
     <form action="{% url 'ask' %}" method="post">
       <div class="prose">{{ page.intro|richtext }}</div>
       {% for error in form.non_field_errors %}<p role="alert" data-variant="error">{{ error }}</p>{% endfor %}

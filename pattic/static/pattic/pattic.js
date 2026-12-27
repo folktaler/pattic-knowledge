@@ -81,11 +81,12 @@ if (ask) {
 }
 
 // Cloudflare's check of whoever uses the form in root, which has the class "check-broken" while its script or its check cannot run.
-// That class is all it changes: the forms below have the messages.
+// That class is all it changes. It adds the link to pattic.org under the form, which itself never goes away.
 const turnstileCheck = (root, sitekey) => {
   const box = root.querySelector('[data-turnstile]');
   let widget, token = '', asking = false, give = () => {};
   const broken = (on) => root.classList.toggle('check-broken', on);
+  const isBroken = () => root.classList.contains('check-broken');
   const fail = () => { broken(true); give(''); };
   const start = () => {
     if (start.done) return;
@@ -114,22 +115,22 @@ const turnstileCheck = (root, sitekey) => {
     document.head.append(script);
   };
   // Waits 20 seconds for a token, for Cloudflare's script and check can be slow to arrive, or for as long as Cloudflare is
-  // asking the reader something. Without an answer by then it is null: no check has failed.
-  const ready = () => token || new Promise((resolve) => {
+  // asking the reader something. Without an answer by then it is null: no check has failed. A broken check is not waited for.
+  const ready = () => token || (isBroken() ? '' : new Promise((resolve) => {
     const timer = setInterval(() => {
       if (asking) return;
       if (widget === undefined) broken(true);
       give(null);
     }, 20000);
     give = (value) => { clearInterval(timer); resolve(value); };
-  });
+  }));
   // A token works once.
   const used = () => {
     token = '';
     if (widget !== undefined) turnstile.reset(widget);
   };
   const remove = () => { turnstile.remove(widget); broken(false); };
-  return {start, ready, used, remove, token: () => token, broken: () => root.classList.contains('check-broken')};
+  return {start, ready, used, remove, broken: isBroken};
 };
 
 // The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
@@ -189,9 +190,6 @@ if (question) {
   const message = question.querySelector('[data-message]');
   const check = turnstileCheck(question, question.dataset.question);
   const free = () => { button.ariaDisabled = null; button.textContent = label; };
-  // With the class "typed" the form stays in sight whatever happens to the check. The server gives it to a form that it sends back.
-  const typed = () => question.classList.add('typed');
-  form.addEventListener('input', typed);
   check.start();
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -199,7 +197,7 @@ if (question) {
     message.hidden = true;
     button.ariaDisabled = 'true';
     button.textContent = 'Sending…';
-    const token = check.token() || (check.broken() ? '' : await check.ready());
+    const token = await check.ready();
     if (token) {
       form.elements['cf-turnstile-response'].value = token;
       form.submit();
@@ -212,10 +210,8 @@ if (question) {
     message.focus();
     if (token === '') check.used();
   });
+  // Back from the next page, eg: when there was no connection.
   addEventListener('pageshow', (event) => {
-    // What the browser filled in again after a reload.
-    if ([...form.elements].some((field) => 'defaultValue' in field && field.value !== field.defaultValue)) typed();
-    // Back from the next page, eg: when there was no connection.
     if (!event.persisted) return;
     free();
     check.used();
