@@ -165,12 +165,12 @@ button.link {
 .autocomp-item a > span:has(> .org-icon) { display: none; }
 .autocomp-item small { grid-column: 1; }
 
-/* The link to pattic.org's own sign-up stands under the form when Cloudflare's script cannot be loaded, and when pattic.org takes no
-   more sign-ups from here for a while. Without scripts it takes the form's place. */
-[data-newsletter]:not(.fallback) > a { display: none; }
+/* The link to pattic.org's own sign-up stands under the form while Cloudflare's check cannot run, and when pattic.org takes no more
+   sign-ups from here for a while. Without scripts it takes the form's place. */
+[data-newsletter]:not(.broken, .busy) > a, [data-newsletter] > form[hidden] ~ a { display: none; }
 @media (scripting: none) {
   [data-newsletter] > form { display: none; }
-  [data-newsletter]:not(.fallback) > a { display: inline-flex; }
+  [data-newsletter]:not(.broken, .busy) > a { display: inline-flex; }
 }
 
 /* PATTIC's Tally form has dark text and no background of its own here, so it stands on paper in dark too. The link to the form on
@@ -185,19 +185,19 @@ button.link {
   &:not(.plain) > a { display: none; }
   &.plain > iframe { position: absolute; visibility: hidden; }  /* With its size, so that a form that comes late is laid out. */
 }
-/* The form in Wagtail. The same link stands under it when Cloudflare's script cannot be loaded, and takes its place without scripts. */
+/* The form in Wagtail. The same link stands under it while Cloudflare's check cannot run, and takes its place without scripts. */
 .question-form {
   max-width: 48rem;
   margin-block-end: var(--space-14);
 
-  &:not(.fallback) > a { display: none; }
-  &.fallback > [role=status][hidden] + a { margin-block-start: var(--space-4); }
+  &:not(.broken) > a { display: none; }
+  &.broken > [role=status][hidden] + a { margin-block-start: var(--space-4); }
   .prose, [role=alert] { margin-block-end: var(--space-6); }
   .cf-turnstile { margin-block-end: var(--space-4); }
 }
 @media (scripting: none) {
   .question-form > form, .ask-form > iframe { display: none; }
-  .question-form:not(.fallback) > a { display: inline-flex; }
+  .question-form:not(.broken) > a { display: inline-flex; }
   .ask-form:not(.plain) > a { display: inline-flex; }
 }
 

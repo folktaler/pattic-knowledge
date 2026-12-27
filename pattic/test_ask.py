@@ -176,13 +176,12 @@ class QuestionInBrowserTests(AskTestCase):
         page.fill('textarea', 'Is a trust liable?')
         page.fill('[type=email]', 'asha@example.org')
 
-    def assertForm(self, page, words=None, link=False):
-        """Every field and the button can be used, with these words and the link to pattic.org under them, or without."""
-        for selector in ['textarea', '[type=email]', '.question-form button']:
-            page.focus(selector)
-            self.assertTrue(page.locator(selector).is_visible() and page.locator(selector).evaluate('(each) => each === document.activeElement'), selector)
-        shown = page.locator('.question-form > [role=status]')
-        self.assertEqual((shown.inner_text() if shown.is_visible() else None, page.locator('.question-form > a').is_visible()), (words, link))
+    def assertForm(self, page, link=False, button=True):
+        """Every field can be used, the button too or not, with the link to pattic.org under them or without."""
+        for field in ['textarea', '[type=email]']:
+            self.assertTrue(page.locator(field).is_editable())
+        self.assertTrue(page.locator('.question-form button').is_visible())
+        self.assertEqual((page.locator('.question-form button').is_enabled(), page.locator('.question-form > a').is_visible()), (button, link))
 
     def test_a_question_goes_once_with_the_token(self):
         with self.page(widget()) as page:
@@ -193,23 +192,26 @@ class QuestionInBrowserTests(AskTestCase):
             page.get_by_text('The next page').wait_for()
         self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
 
-    def test_without_a_token_nothing_is_sent_and_the_widget_goes_on(self):
-        with self.page(widget(gives=False)) as page:
+    def test_the_button_is_disabled_while_there_is_no_token(self):
+        with self.page(widget(automatic=False)) as page:
             page.wait_for_function('window.turnstile')
             self.fill(page)
-            page.click('.question-form button')
-            self.assertForm(page, 'Security check failed. Try again.')
-            self.assertEqual((self.sent, page.evaluate('turnstile.resets'), page.input_value('textarea')), ([], 0, 'Is a trust liable?'))
-            page.evaluate("turnstile.give('late')")
-            page.click('.question-form button')
+            for happens, button, link in [('', False, False), ("turnstile.pass('first')", True, False), ('turnstile.expire()', False, False),
+                                          ('turnstile.fail()', False, True)]:
+                with self.subTest(happens=happens):
+                    page.evaluate(happens)
+                    self.assertForm(page, link, button)
+                    if not button:
+                        page.press('[type=email]', 'Enter')
+                        self.assertEqual(self.sent, [])
+            page.evaluate("turnstile.pass('second')")
+            self.assertForm(page)
+            page.press('[type=email]', 'Enter')
             page.get_by_text('The next page').wait_for()
-        self.assertTrue(self.sent[0].endswith('=late'))
+        self.assertTrue(self.sent[0].endswith('=second'))
 
     def test_the_link_stands_under_the_form_when_cloudflares_script_is_blocked(self):
         with self.page() as page:
             page.locator('.question-form > a[href="https://pattic.org/submit-a-question/"]').wait_for()
-            self.assertForm(page, link=True)
+            self.assertForm(page, link=True, button=False)
             self.fill(page)
-            page.click('.question-form button')
-            self.assertForm(page, 'Security check failed. Try again.', link=True)
-            self.assertEqual((self.sent, page.input_value('textarea')), ([], 'Is a trust liable?'))

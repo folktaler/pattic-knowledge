@@ -80,12 +80,13 @@ if (ask) {
   document.head.append(script);
 }
 
-// The newsletter box and the form in Wagtail on the Ask a question page. Cloudflare's widget stands in the form, as in its documentation and
-// in India Grants' correction dialog: it tries again and renews itself, and puts its token in a field of the form. A token works once.
+// The newsletter box and the form in Wagtail on the Ask a question page. Cloudflare's widget stands in the form, as its documentation has it: it
+// tries again and renews itself, puts its token in a field of the form and calls the functions that its data attributes name. The button
+// is disabled while there is no token, and a token works once.
 const checked = document.querySelector('[data-newsletter], [data-question]');
 if (checked) {
   const form = checked.querySelector('form'), button = form.querySelector('button'), label = button.textContent;
-  const message = checked.querySelector('[role=status]'), newsletter = checked.matches('[data-newsletter]');
+  const message = checked.querySelector('[role=status]'), box = form.querySelector('.cf-turnstile');
   const MESSAGES = {
     sent: 'Great! Check your inbox and click the link to confirm your subscription.',
     email: 'That address did not work — check it for a typo.',
@@ -93,51 +94,46 @@ if (checked) {
     failed: 'That did not go through. Trying again is safe.',
     busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
   };
-  // With the class "fallback" the link to pattic.org stands under the form.
-  const fallback = (on) => checked.classList.toggle('fallback', on);
-  const sending = (on) => { button.ariaDisabled = on ? 'true' : null; button.textContent = on ? 'Sending…' : label; };
-  const say = (result) => { message.textContent = MESSAGES[result] || MESSAGES.failed; message.hidden = false; message.focus(); };
+  let sending = false;
 
-  const load = () => {
-    const box = form.querySelector('.cf-turnstile');
-    box.dataset.theme = document.documentElement.dataset.theme || 'auto';
-    box.dataset.size = box.clientWidth < 300 ? 'compact' : 'flexible';
-    document.head.append(Object.assign(document.createElement('script'), {
-      src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true, onerror: () => fallback(true)}));
-  };
-  // Nothing on the home page comes from Cloudflare until a reader starts to use the box.
-  if (newsletter) form.addEventListener('focusin', load, {once: true}); else load();
+  // With the class "broken" or "busy" the link to pattic.org stands under the form.
+  const broken = (on) => checked.classList.toggle('broken', on);
+  window.checkPassed = () => { button.disabled = sending; broken(false); };
+  window.checkExpired = () => { button.disabled = true; };
+  window.checkFailed = () => { broken(true); return true; };  // True: it is dealt with.
+  box.dataset.theme = document.documentElement.dataset.theme || 'auto';
+  box.dataset.size = box.clientWidth < 300 ? 'compact' : 'flexible';
+  document.head.append(Object.assign(document.createElement('script'), {
+    src: 'https://challenges.cloudflare.com/turnstile/v0/api.js', async: true, onerror: window.checkFailed}));
+
+  // The next token enables the button.
+  const answered = () => { sending = false; button.textContent = label; turnstile.reset(); };
 
   // The server sends the confirmation email through pattic.org.
-  const subscribe = async (token) => {
+  const subscribe = async () => {
     let result = 'failed';
     try {
-      const body = new URLSearchParams({email: form.email.value, token});
+      const body = new URLSearchParams({email: form.email.value, token: form.elements['cf-turnstile-response'].value});
       const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
       result = (await response.json()).result;
     } catch { /* No connection, or an answer that is not ours. */ }
-    sending(false);
-    turnstile.reset();
+    answered();
     form.hidden = result === 'sent';
-    fallback(result === 'busy');
-    say(result);
-    if (result === 'email') form.email.focus();
+    checked.classList.toggle('busy', result === 'busy');
+    message.textContent = MESSAGES[result] || MESSAGES.failed;
+    message.hidden = false;
+    if (result === 'email') form.email.focus(); else message.focus();
   };
 
   // A question goes the way of any form, and the server answers with a page.
   form.addEventListener('submit', (event) => {
-    const token = form.elements['cf-turnstile-response']?.value, waiting = button.ariaDisabled;
-    if (newsletter || waiting || !token) event.preventDefault();
-    if (waiting) return;
+    sending = button.disabled = true;
+    button.textContent = 'Sending…';
     message.hidden = true;
-    if (!token) return say('check');
-    sending(true);
-    if (newsletter) subscribe(token);
+    if (!checked.matches('[data-newsletter]')) return;
+    event.preventDefault();
+    subscribe();
   });
   // Back from the next page.
-  addEventListener('pageshow', (event) => {
-    if (!event.persisted || !button.ariaDisabled) return;
-    sending(false);
-    turnstile.reset();
-  });
+  addEventListener('pageshow', (event) => { if (event.persisted && sending) answered(); });
 }

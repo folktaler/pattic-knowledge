@@ -76,10 +76,10 @@
             <label for="newsletter-email">Your email address</label>
             <fieldset class="group">
               <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" aria-describedby="newsletter-consent newsletter-message">
-              <button type="submit">Subscribe</button>
+              <button type="submit" disabled>Subscribe</button>
             </fieldset>
             <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
-            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only"></div>
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
           </form>
           <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
           <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>
