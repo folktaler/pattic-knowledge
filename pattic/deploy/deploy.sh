@@ -48,7 +48,7 @@ build() {
 }
 
 verify() {
-    local styles code path
+    local styles code
     get / home
     if has_password; then
         code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "https://$SITE/")
@@ -61,12 +61,6 @@ verify() {
     get /sitemap.xml sitemap
     grep -q "<loc>https://$PUBLIC/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$PUBLIC"
     echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
-    if [ "$INDEXING" ]; then
-        get /robots.txt robots
-        grep -qx "Sitemap: https://$PUBLIC/knowledge-sitemap.xml" "$WORK/robots" || stop "robots.txt does not name the sitemap"
-        for path in / "$styles" /knowledge-sitemap.xml /robots.txt; do get_for_worker "$path"; done
-        echo "200 for the same with /robots.txt when asked for $PUBLIC, as the Worker does, with X-Robots-Tag on none"
-    fi
 }
 # fetch PATH FILE [HEADER]: it must answer 200. A new certificate can take a minute, so a failure is tried again.
 fetch() {
@@ -74,17 +68,22 @@ fetch() {
     code=$(site -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors ${3:+-H "$3"} "https://$SITE$1")
     [ "$code" = 200 ] || stop "$1 answered $code, not 200"
 }
-# As the Worker asks: no answer may keep search engines out of the official host.
-get_for_worker() {
-    fetch "$1" worker "X-Pattic-Host: $PUBLIC"
-    # The file holds the headers of every try. Only those of the last one count.
-    [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $1 for $PUBLIC"
-}
-# get PATH FILE: it must answer 200 with one X-Robots-Tag.
+# get PATH FILE: with one X-Robots-Tag.
 get() {
     fetch "$1" "$2"
+    # The file holds the headers of every try. Only those of the last one count.
     [ "$(tr -d '\r' <"$WORK/headers" | awk '/^HTTP\// {n = 0} tolower($0) == "x-robots-tag: noindex, nofollow" {n++} END {print n}')" = 1 ] ||
         stop "No X-Robots-Tag on $1"
+}
+# At the test address the header stays. What the Worker asks for goes without it.
+verify_let_in() {
+    local path
+    get / home
+    for path in / /knowledge-sitemap.xml /robots.txt; do
+        fetch "$path" worker "X-Pattic-Host: $PUBLIC"
+        [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $path for $PUBLIC"
+    done
+    grep -qx "Sitemap: https://$PUBLIC/knowledge-sitemap.xml" "$WORK/worker" || stop "robots.txt does not name the sitemap"
 }
 
 # Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
@@ -105,6 +104,11 @@ if [ "$DRY" ]; then echo "  dig +short $SITE, which must answer $BOX_IP, and $SO
 else
     [ "$(dig +short @1.1.1.1 "$SITE" A)" = "$BOX_IP" ] || stop "$SITE does not point at $BOX_IP yet: apply the DNS record first"
     [ "$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "$SOURCE")" = 200 ] || stop "$SOURCE is not public: the site must link to its source code"
+fi
+if has_password; then
+    asked=$(box "grep -E '^[[:space:]]*(export )?PATTIC_INDEXING *= *[\"'\'']?on' $DIR/.env 2>/dev/null || true")
+    [ "$DRY" ] || [ -z "$asked" ] || stop "PATTIC_INDEXING is on, and the Caddy file asks for a password. Take one of the two away. Nothing was changed."
+    [ -z "$DRY" ] || echo "$asked"
 fi
 
 step "2. Fetch the pattic branch from GitHub and export it"
@@ -160,25 +164,11 @@ docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
-# The site itself says what .env makes of it: its official host, or -, and whether search engines are let in.
-LAUNCH="cd $DIR
-docker compose exec -T pattic-knowledge python manage.py shell -v0 -c 'from django.conf import settings
-print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'"
-PUBLIC=$SITE INDEXING=
-if [ "$DRY" ]; then box "$LAUNCH"
-else
-    said=$(box "$LAUNCH")
-    [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
-    [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
-    [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
-    echo "Official host: $PUBLIC. Open to search engines: ${BASH_REMATCH[2]}"
-fi
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
 # one is taken away, unless Caddy accepts it.
 box "cd $CADDY
 rm -f $DIR/earlier.caddy
 [ ! -e pattic-knowledge.caddy ] || cp pattic-knowledge.caddy $DIR/earlier.caddy
-${INDEXING:+sed -i 's/header X-Robots-Tag/header @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy}
 cp $DIR/pattic-knowledge.caddy pattic-knowledge.caddy
 if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; }; then
@@ -188,32 +178,17 @@ if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
 fi"
 
 step "12. Verify https://$SITE"
+PUBLIC=$SITE INDEXING=
 if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else
-    # For one case only: this run let search engines in, and the file before it did not. Never over a file that asks for a password.
-    UNDO="cd $CADDY
-says() {
-    if grep -q '^[[:space:]]*header X-Robots-Tag ' pattic-knowledge.caddy; then echo \"\$1 The site sends noindex on every answer.\"
-    elif grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag ' pattic-knowledge.caddy; then
-        echo \"\$1 The site sends noindex on every answer, except to the Worker for pattic.org.\"
-    else echo \"\$1 The site does not send noindex.\"; fi
-}
-if [ ! -e $DIR/earlier.caddy ] || ! grep -q '^[[:space:]]*header X-Robots-Tag ' $DIR/earlier.caddy ||
-        grep -qE '^[[:space:]]*(header X-Robots-Tag |basic_auth)' pattic-knowledge.caddy; then
-    says 'Caddy keeps the file of this run.'
-    exit 0
-fi
-cp pattic-knowledge.caddy $DIR/current.caddy
-cp $DIR/earlier.caddy pattic-knowledge.caddy
-if docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
-        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; then
-    says 'Caddy has the file from before this run again.'
-else
-    cp $DIR/current.caddy pattic-knowledge.caddy
-    says 'Caddy refused the file from before this run and keeps the file of this run.'
-fi"
+    # The site itself says what .env makes of it: its official host, or -, and whether search engines are let in there.
+    said=$(box "cd $DIR
+docker compose exec -T pattic-knowledge python manage.py shell -v0 -c 'from django.conf import settings
+print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'")
+    [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
+    [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
+    [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
     verify
-    UNDO=
 fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
@@ -224,6 +199,26 @@ else
     echo 'First deploy: no earlier image to keep'
 fi
 docker tag $IMAGE:$SHA pattic-knowledge:live"
+
+# The file that has just passed every check is $DIR/pattic-knowledge.caddy. It goes back unless all of this works.
+RELOAD="docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile"
+LET_IN="sed 's/^\([[:space:]]*header\) X-Robots-Tag/\1 @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy >$DIR/launch.caddy
+cp $DIR/launch.caddy $CADDY/pattic-knowledge.caddy
+$RELOAD"
+if [ "$DRY" ]; then
+    step "14. Only once PATTIC_INDEXING is on: let search engines in at the official host"
+    box "$LET_IN"
+elif [ "$INDEXING" ]; then
+    step "14. Let search engines in at $PUBLIC"
+    # In brackets, so that a failed check ends only the checks.
+    if box "$LET_IN" && (verify_let_in); then echo "No noindex on what the Worker asks for $PUBLIC. Every other answer has it."
+    else
+        box "cp $DIR/pattic-knowledge.caddy $CADDY/pattic-knowledge.caddy
+$RELOAD" || stop "Caddy did NOT take the checked file back. See \"Roll back\" in pattic/deploy/README.md."
+        stop "Search engines are not let in. Caddy has the file from step 11 again, which sends noindex on every answer."
+    fi
+fi
 
 step "Done"
 echo "Commit $SHA. The way back is in pattic/deploy/README.md, with rollback-$STAMP."

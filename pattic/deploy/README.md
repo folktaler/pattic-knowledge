@@ -34,7 +34,7 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## Verify
 
-`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. Once `PATTIC_INDEXING` is on, also `/robots.txt`, and no such header on what the Worker asks for. By hand, also open a record and use "Download PDF".
+`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. Once `PATTIC_INDEXING` is on, then also `/robots.txt`, and no such header on what the Worker asks for. By hand, also open a record and use "Download PDF".
 
 ## Launch at pattic.org
 
@@ -43,16 +43,18 @@ pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addr
 | Setting | Value | What it does |
 | --- | --- | --- |
 | `PATTIC_PUBLIC_HOST` | `pattic.org` | Canonical links, `og:url`, the sitemap, the feed, structured data, the API and PDFs give `https://pattic.org` addresses, whichever address was asked for. Forms sent from pattic.org are accepted. "Subscribe" opens Ghost's sign-up on `/topic/newsletters/`, because the home page is no longer Ghost's. `/knowledge-sitemap.xml` answers. |
-| `PATTIC_INDEXING` | `on` | `deploy.sh` changes the Caddy file: a request that carries `X-Pattic-Host: pattic.org`, which only the Worker sends, is answered without the `X-Robots-Tag` header. Without it, pattic.folktaler.com keeps `noindex, nofollow`. `/robots.txt` answers. It has no effect without `PATTIC_PUBLIC_HOST`. |
+| `PATTIC_INDEXING` | `on` | The last step of `deploy.sh`, after all its checks, changes the Caddy file: a request that carries `X-Pattic-Host: pattic.org`, which only the Worker sends, is answered without the `X-Robots-Tag` header. Without it, pattic.folktaler.com keeps `noindex, nofollow`. `/robots.txt` answers. It has no effect without `PATTIC_PUBLIC_HOST`, and `deploy.sh` refuses it while the Caddy file asks for a password. |
 | `PATTIC_PLAUSIBLE_DOMAIN` | `pattic.org, pattic.universe` | Visits are counted, under the two names that Ghost's pages use. `pattic.org` alone leaves the second one out. |
 
 In this order:
 
 1. If the newsletter box is on, add `pattic.org` to the hosts of its Turnstile widget.
 2. Add the three settings to `.env` on the box.
-3. Run `deploy.sh`. It says "Official host: pattic.org. Open to search engines: True", and checks the sitemap, `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none.
+3. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails, the header is back on every answer.
 4. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
 5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
+
+Every later deploy also puts the header on every answer first, and takes it off for the Worker in step 14. In between, and after a deploy that stops before that, pattic.org is served with `noindex`. Run `deploy.sh` again until it says "Done".
 
 The way back, in this order:
 
@@ -128,25 +130,23 @@ docker tag pattic-knowledge:rollback-<date-time> pattic-knowledge:live
 cd /opt/pattic-knowledge && docker compose up -d --no-build --wait
 ```
 
-A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back. If the deploy that turned `PATTIC_INDEXING` on stopped at its checks, it has put the earlier Caddy file back itself. After any other one Caddy keeps the new file. The last lines of the output say which file Caddy has and whether the site sends noindex.
+A deploy that stops before step 13 leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back.
 
-The Caddy file from before the last deploy is `/opt/pattic-knowledge/earlier.caddy`. Put it back too when you go back past a change of that file or of `PATTIC_INDEXING`. If that deploy put the password back, this takes it off again.
+To put back the Caddy file from before the last deploy too:
 
 ```sh
-cd /opt/scribe/caddy.d
-cp pattic-knowledge.caddy /opt/pattic-knowledge/current.caddy
-cp /opt/pattic-knowledge/earlier.caddy pattic-knowledge.caddy
-if docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
-        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; then
-    echo 'Caddy has the earlier file.'
-else
-    cp /opt/pattic-knowledge/current.caddy pattic-knowledge.caddy
-    echo 'Caddy refused the earlier file. The current one is back.'
-fi
-grep 'header.* X-Robots-Tag' pattic-knowledge.caddy
+cd /opt/scribe/caddy.d && [ -s /opt/pattic-knowledge/earlier.caddy ] &&
+    cp pattic-knowledge.caddy /opt/pattic-knowledge/current.caddy &&
+    if cp /opt/pattic-knowledge/earlier.caddy pattic-knowledge.caddy &&
+            docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
+            docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; then
+        echo 'Caddy has the earlier file.'
+    else
+        cp /opt/pattic-knowledge/current.caddy pattic-knowledge.caddy && echo 'FAILED. The current file is back.' && false
+    fi || echo 'FAILED. Caddy does not have the earlier file.'
 ```
 
-The last command shows `header X-Robots-Tag "noindex, nofollow"` when the site sends noindex on every answer, and `header @elsewhere …` when the Worker's requests go without it. After a launch, take the Worker's route away before you go back to an image from before it.
+After a launch, take the Worker's route away before you go back to an image from before it.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 
