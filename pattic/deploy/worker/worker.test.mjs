@@ -1,0 +1,153 @@
+// node --test pattic/deploy/worker/worker.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, test } from 'node:test';
+
+import { BELOW, FILES, PAGES, isOurs } from './routes.mjs';
+import worker from './worker.mjs';
+
+const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+const ours = (path, method = 'GET') => isOurs(method, new URL(`https://pattic.org${path}`));
+const TABLE = [...read('../README.md').split('### What the Worker sends here')[1].matchAll(/^\| `(\/.*?)` \| (.*?) \|$/gm)].map(([, path, match]) => ({ path, match }));
+
+test('the lists are the table in the README, row by row', () => {
+	const paths = (match) => TABLE.filter((row) => row.match === match).map((row) => row.path);
+	assert.deepEqual(paths('and below'), BELOW.map((word) => `/${word}/`));
+	assert.deepEqual(paths('exact, with and without the last `/`'), PAGES.map((word) => `/${word}/`));
+	assert.deepEqual(paths('exact'), FILES);
+	assert.deepEqual(paths('exact, unless the query has `action` or `stripe`'), ['/']);
+	assert.deepEqual(paths('exact, and only `POST`: Ghost has a page there'), ['/newsletter/']);
+	assert.equal(TABLE.length, BELOW.length + PAGES.length + FILES.length + 2, 'a row with a match this test does not know');
+});
+
+test('every word in the README is in urls.py or added to its list there', () => {
+	const code = read('../../urls.py');
+	const kinds = [...read('../../choices.py').match(/KIND_PATHS = \{(.*?)\}/s)[1].matchAll(/: '(.*?)'/g)].map(([, word]) => word);
+	const words = new Set([...code.matchAll(/ path\('(.*?)'/g)].map(([, path]) => path.split('/')[0]));
+	const added = code.match(/^OURS = .* - \{(.*?)\} \| \{(.*?)\}$/m);
+	const names = (text) => [...text.matchAll(/'(.*?)'/g)].map(([, name]) => name);
+	for (const word of [...kinds, ...names(added[2])]) words.add(word);
+	for (const word of names(added[1])) words.delete(word);
+	assert.deepEqual([...words].sort(), ['', ...BELOW, ...PAGES, ...FILES.map((file) => file.slice(1))].sort());
+});
+
+for (const { path, match } of TABLE) {
+	test(`${path} (${match})`, () => {
+		const method = path === '/newsletter/' ? 'POST' : 'GET';
+		assert.equal(ours(path, method), true);
+		assert.equal(ours(`${path}?utm_source=x&q=action`, method), true);
+		if (path === '/' || path === '/newsletter/' || !path.endsWith('/')) return;
+		const bare = path.slice(0, -1);
+		assert.equal(ours(bare), true);
+		assert.equal(ours(`${bare}?x=1`), true);
+		const below = match === 'and below';
+		for (const more of ['a', 'a/', 'a.pdf', 'a/b/']) assert.equal(ours(path + more), below, path + more);
+		for (const like of [`${bare}s-post/`, `${bare}-something`, `${bare}.html`, `/topic${path}`, `/${path}`]) assert.equal(ours(like), false, like);
+	});
+}
+
+test('look-alikes and the rest stay with Ghost', () => {
+	for (const path of ['/feedback/', '/feed/', '/feed', '/lawyers/', '/lawyers-post', '/courses-something/', '/answers-to-questions/', '/contact-us/',
+		'/asking/', '/statics/', '/stats/', '/apis/', '/newsletter', '/newsletter/x/', '/newsletters/', '/topic/newsletters/', '/topic/compliance-calendar/',
+		'/december-2026-compliance-calendar-for-non-profits/', '/sitemap.xml', '/sitemap-posts.xml', '/rss/', '/ghost/', '/ghost/api/admin/site/',
+		'/members/', '/members/api/member/', '/assets/built/index.css', '/content/images/a.png', '/public/cards.min.js', '/admin/', '/page/2/', '/p/x/',
+		'/robots.txt/', '/knowledge-sitemap.xml/', '/knowledge-sitemap', '/Law/', '/%6Caw/', '//', '/law/../ghost/']) {
+		assert.equal(ours(path), false, path);
+		assert.equal(ours(path, 'POST'), false, `POST ${path}`);
+	}
+});
+
+test('the home page is Ghost\'s only with action or stripe in the query', () => {
+	for (const query of ['?action=unsubscribe&uuid=x', '?uuid=x&key=y&action=unsubscribe', '?action=signin&success=true', '?stripe=success', '?action', '?stripe=']) {
+		assert.equal(ours(`/${query}`), false, query);
+		assert.equal(ours(`/browse/${query}`), true, query);
+	}
+	for (const query of ['', '?', '?utm_source=x', '?ref=action', '?actions=1', '?transaction=1', '?q=stripe']) assert.equal(ours(`/${query}`), true, query);
+});
+
+test('/newsletter/ is ours only for POST', () => {
+	for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT']) assert.equal(ours('/newsletter/', method), false, method);
+	assert.equal(ours('/newsletter/', 'POST'), true);
+});
+
+// The Worker itself, with fetch replaced.
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+function answering(answer) {
+	const calls = [];
+	globalThis.fetch = async (request, init) => {
+		calls.push({ request, init });
+		return answer();
+	};
+	return calls;
+}
+
+test('a request for Ghost goes on as the same object, and its answer comes back as the same object', async () => {
+	const request = new Request('https://pattic.org/lawyers/?a=1');
+	const answer = new Response('Ghost');
+	const calls = answering(() => answer);
+	assert.equal(await worker.fetch(request), answer);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].request, request);
+	assert.equal(calls[0].init, undefined);
+});
+
+test('our request keeps method, path, query, headers, cookies and body, and carries the header', async () => {
+	const answer = new Response('ours');
+	const calls = answering(() => answer);
+	const request = new Request('https://pattic.org/newsletter/?a=1&b=%20c+d', {
+		method: 'POST', body: 'email=x%40example.org', headers: { Cookie: 'csrftoken=1; other=2', Origin: 'https://pattic.org', 'Content-Type': 'application/x-www-form-urlencoded', 'X-Pattic-Host': 'elsewhere.example' },
+	});
+	assert.equal(await worker.fetch(request), answer);
+	const [{ request: sent, init }] = calls;
+	assert.equal(sent.url, 'https://pattic.folktaler.com/newsletter/?a=1&b=%20c+d');
+	assert.equal(sent.method, 'POST');
+	assert.equal(sent.headers.get('X-Pattic-Host'), 'pattic.org');
+	assert.equal(sent.headers.get('Cookie'), 'csrftoken=1; other=2');
+	assert.equal(sent.headers.get('Origin'), 'https://pattic.org');
+	assert.equal(sent.headers.get('Content-Type'), 'application/x-www-form-urlencoded');
+	assert.equal(await sent.text(), 'email=x%40example.org');
+	assert.deepEqual(init, { redirect: 'manual' });
+});
+
+test('a redirect is passed on, and names pattic.org', async () => {
+	for (const [from, to] of [['/answers/', '/answers/'], ['https://pattic.folktaler.com/law/?a=1', 'https://pattic.org/law/?a=1'],
+		['https://forum.pattic.org/t/1', 'https://forum.pattic.org/t/1'], ['https://pattic.folktaler.com.example/', 'https://pattic.folktaler.com.example/']]) {
+		const headers = new Headers({ Location: from });
+		headers.append('Set-Cookie', 'a=1; Path=/');
+		headers.append('Set-Cookie', 'b=2; Path=/');
+		answering(() => new Response(null, { status: 301, headers }));
+		const got = await worker.fetch(new Request('https://pattic.org/answers'));
+		assert.equal(got.status, 301);
+		assert.equal(got.headers.get('Location'), to);
+		assert.deepEqual(got.headers.getSetCookie(), ['a=1; Path=/', 'b=2; Path=/']);
+	}
+});
+
+test('the site gives its cookies no domain, so none has to be rewritten', () => {
+	for (const name of ['../../settings.py', '../../../grants/settings.py']) assert.doesNotMatch(read(name), /COOKIE_DOMAIN/);
+});
+
+test('an error of our site is passed on, and no answer at all is a 502', async (t) => {
+	for (const path of ['/', '/compliance-calendar/', '/law/']) {
+		const failed = new Response('down', { status: 503 });
+		const calls = answering(() => failed);
+		assert.equal(await worker.fetch(new Request(`https://pattic.org${path}`)), failed);
+		assert.equal(calls.length, 1);
+	}
+	t.mock.method(console, 'error', () => {});
+	answering(() => { throw new TypeError('no connection'); });
+	assert.equal((await worker.fetch(new Request('https://pattic.org/'))).status, 502);
+	assert.equal(console.error.mock.callCount(), 1);
+});
+
+test('a preview shows our pages with noindex, and never asks Ghost', async () => {
+	const calls = answering(() => new Response('ours'));
+	const page = await worker.fetch(new Request('http://localhost:8787/law/'));
+	assert.equal(page.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+	assert.equal(calls[0].request.url, 'https://pattic.folktaler.com/law/');
+	const ghosts = await worker.fetch(new Request('https://pattic-router-preview.example.workers.dev/lawyers/'));
+	assert.equal(await ghosts.text(), 'Ghost answers this address.\n');
+	assert.equal(calls.length, 1);
+});
