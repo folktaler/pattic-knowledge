@@ -154,7 +154,7 @@ class HiddenRecordTests(SiteTestCase):
     def test_unplaced_records_are_not_counted(self):
         self.assertEqual(self.client.get('/api/contributors/helpful-trust/').json()['records'], 2)
         self.assertEqual(self.client.get('/api/law-areas/fcra/').json()['records'], 2)
-        self.assertEqual(sum(kind['count'] for kind in self.client.get('/').context['kinds']), 5)  # The four shown everywhere, and self.placed.
+        self.assertEqual([count['number'] for count in self.client.get('/').context['counts']], [2, 1, 1])  # self.placed is the second Q&A.
 
     def test_editorial_fields_stay_private(self):
         KnowledgeItem.objects.filter(pk=self.qa.pk).update(review_note='Private note', source_values={'title': 'Private note'})
@@ -272,9 +272,10 @@ class BrowseTests(SiteTestCase):
             self.item('qa', 'Old rule', slug, status='superseded', law_area=self.fcra, credited=[self.person], source=source, source_id=slug)
         home = self.client.get('/').context
         filters = next(facet for facet in self.client.get('/browse/').context['facets'] if facet.key == 'kind').options
-        self.assertEqual([(kind['label'], kind['count']) for kind in home['kinds'] if kind['count']], [(kind['label'], kind['count']) for kind in filters])
-        for kind in home['kinds']:
-            self.assertEqual(kind['count'], len(self.results(kind['url'])), kind)
+        filters = {kind['value']: kind['count'] for kind in filters}
+        self.assertEqual([count['number'] for count in home['counts']], [filters[kind] for kind in ('qa', 'announcement', 'course')])
+        for count in home['counts']:
+            self.assertEqual(count['number'], len(self.results(count['url'])), count)
         laws = self.client.get('/law/').context['laws']
         people = [row for _, rows in self.client.get('/contributors/').context['groups'] for row in rows]
         for row in [*home['laws'], *laws, *people]:
@@ -428,9 +429,8 @@ class OtherPageTests(SiteTestCase):
         self.assertNotIn('Answers and deadlines.', page.body.get_text())
         self.assertEqual(page.find('meta', attrs={'name': 'description'})['content'], 'Answers and deadlines.')
         counts = [' '.join(count.get_text().split()) for count in page.select('.hero-stats > span:not([aria-hidden])')]
-        # No concept is published, so the row leaves them out, as the filter does.
-        self.assertEqual(counts, ['30,000 active members', '1 Q&A', '1 announcements', '1 deadlines', '1 courses', f'read in {len(LANGUAGES)} languages'])
-        self.assertEqual([link['href'] for link in page.select('.hero-stats a')], ['/answers/', '/updates/', '/deadlines/', '/courses/'])
+        self.assertEqual(counts, ['30,000 active members', '1 Q&As', '1 Announcements', '1 Courses and handbooks', f'read in {len(LANGUAGES)} languages'])
+        self.assertEqual([link['href'] for link in page.select('.hero-stats a')], ['/answers/', '/updates/', '/courses/'])
         self.assertEqual(page.select_one('.hero-stats strong').get_text(), '30,000')
         self.assertIn('Join 30,000 active members. No spam, unsubscribe anytime.', page.get_text())
 

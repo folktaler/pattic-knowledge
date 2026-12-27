@@ -29,9 +29,9 @@
       <p class="hero-stats hstack gap-2 text-light">
         <span><strong>30,000</strong> active members</span>
         <span aria-hidden="true">·</span>
-        {% for kind in kinds %}{% if kind.count %}<span><a href="{{ kind.url }}"><strong>{{ kind.count|intcomma }}</strong></a> {{ kind.noun }}</span>
+        {% for count in counts %}<span><a href="{{ count.url }}"><strong>{{ count.number|intcomma }}</strong></a> {{ count.label }}</span>
         <span aria-hidden="true">·</span>
-        {% endif %}{% endfor %}<span>read in <button type="button" class="link" popovertarget="languages"><strong>{{ languages }}</strong></button> languages</span>
+        {% endfor %}<span>read in <button type="button" class="link" popovertarget="languages"><strong>{{ languages }}</strong></button> languages</span>
       </p>
     </div>
   </div>

@@ -48,6 +48,8 @@ KINDS = {
     c.Kind.COURSE: ('Courses', 'Training sessions and videos'),
     c.Kind.CONCEPT: ('Concepts', 'The law in plain words'),
 }
+# The owner's words for the counts under the home page's search.
+HERO_COUNTS = {c.Kind.QA: 'Q&As', c.Kind.ANNOUNCEMENT: 'Announcements', c.Kind.COURSE: 'Courses and handbooks'}
 INTROS = {c.Kind.QA: 'Compliance questions from non-profits, answered by experts on the PATTIC forum and in the library.'}
 STATUS_LABELS = {c.Status.CURRENT: 'Current', c.Status.AWAITING_ANSWER: 'Awaiting an answer',
                  c.Status.SUPERSEDED: 'Superseded by a newer law'}
@@ -168,9 +170,9 @@ def home(request):
         'due': public.by_due_date(current.filter(kind=c.Kind.DEADLINE, next_due__isnull=False))[:5],
         'answers': public.newest(current.filter(kind=c.Kind.QA, answered_at__isnull=False))[:4],
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
+        'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts[k]} for k, label in HERO_COUNTS.items()],
         'languages': len(LANGUAGES),
-        'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'noun': plural if k == c.Kind.QA else plural.lower(), 'text': text, 'count': counts[k]}
-                  for k, (plural, text) in KINDS.items()],
+        'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'jobs': JobListing.open_now()[:6],
         'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(), 'portal': newsletter.portal(),
