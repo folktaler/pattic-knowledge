@@ -28,8 +28,12 @@ case "$name $*" in
     ssh*'compose stop'*)
         script=${*: -1}
         # The path stays as it is in what the script says.
-        bash -c "${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}"
-        exit ;;
+        script=${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}
+        case "$INTERRUPT" in
+            '') bash -c "$script"; exit ;;
+            closed) bash -c "$script" | sed '/^Backup/q'; exit 255 ;;  # The connection, before the new data is ready.
+            *) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;;
+        esac ;;
     docker*caddy*)
         if grep -q '^[[:space:]]*header @elsewhere X-' "$TEST_BOX/live/pattic-knowledge.caddy"; then echo 'Caddy file: open'; else echo 'Caddy file: closed'; fi >>"$CALLS"
         case "$REFUSED $*" in "validate "*validate*|"reload "*reload*) ! grep -qE '@elsewhere X-|^earlier' "$TEST_BOX/live/pattic-knowledge.caddy" ;; esac
@@ -165,6 +169,18 @@ class ScriptTests(SimpleTestCase):
         self.assertEqual(code, 7)
         self.in_order(calls, self.SWAP, self.START, self.STOP, 'alter database pattic rename to pattic_new -c alter database pattic_old rename to pattic', self.START)
         self.assertIn('The site is up again.', output)
+
+    def test_a_load_that_loses_the_box_leaves_the_data_and_says_how_to_look(self):
+        for interrupt in ['closed', 'INT', 'HUP']:
+            with self.subTest(interrupt=interrupt):
+                code, output, calls = self.load(INTERRUPT=interrupt)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn(self.SWAP, calls)
+                self.assertIn('ssh root@178.105.172.243 docker ps -a --filter name=pattic-knowledge\n', output)
+                self.assertIn("ssh root@178.105.172.243 'cd /opt/pattic-knowledge && docker compose up -d --no-build --wait'\n", output)
+                if interrupt == 'closed':
+                    self.in_order(calls, self.STOP, 'setup_pattic', self.START)
+        self.assertNotIn('may still be going on', self.load(BREAKS='setup_pattic')[1])  # The box has said how it ended.
 
     def test_what_readers_sent_is_replaced_only_when_told_so(self):
         for held, said in [('1498 314 2 4 0', '4 suggestions and 0 form'), ('0 0 0 0 7', '0 suggestions and 7 form'), ('0 0 0 10 0', '10 suggestions')]:

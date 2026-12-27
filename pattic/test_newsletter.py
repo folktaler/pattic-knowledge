@@ -48,7 +48,7 @@ class SignUpTests(SiteTestCase):
         with self.assertLogs('pattic.newsletter', 'WARNING'):
             self.assertEqual(self.sign_up(), 'check')
         self.assertEqual(len(self.calls), 1)
-        self.assertEqual((self.sign_up(token=''), self.sign_up(email='asha'), len(self.calls)), ('check', 'email', 1))
+        self.assertEqual((self.sign_up(token=''), self.sign_up(token='x' * 2049), self.sign_up(email='asha'), len(self.calls)), ('check', 'check', 'email', 1))
 
     @KEYS
     def test_what_ghost_says_is_passed_on_without_the_address_in_the_log(self):
