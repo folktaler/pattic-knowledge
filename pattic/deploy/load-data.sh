@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Loads a database dump from the mini into the test site. Run it on the mini, once, after the first deploy.sh.
+# The site is down while it loads, and the output says for how long.
 #   load-data.sh --dry-run   print every step, change nothing and contact nothing
-#   load-data.sh             refuses when the site already holds records, job listings or accounts
+#   load-data.sh             refuses when the site already holds records, job listings, accounts or messages from readers
 #   load-data.sh --force     replaces everything the site holds, after a backup, but still refuses when readers have sent suggestions or questions
 #   load-data.sh --force --drop-reader-messages     replaces those too
 # PATTIC_DUMP names another dump file.
@@ -43,46 +44,56 @@ else
     fi
 fi
 
-step "2. Back up what the site holds now"
-box "umask 077
-cd $DIR
-docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-load-$STAMP.dump
-echo $DIR/backups/before-load-$STAMP.dump"
-
-step "3. Copy the dump into the database container"
+step "2. Copy the dump into the database container"
 run scp -q "$DUMP" "$BOX:$DIR/load.dump"
 box "cd $DIR
 docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
 rm load.dump
 docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump"
 
-step "4. Load it into a second database and prepare that, while the site keeps running"
+step "3. Stop the site, back it up, load the dump into a second database and put that in its place"
+# The site is down from before the backup until the swap, so the backup has everything that readers sent. If anything fails, the site
+# starts again on its own database. All of it is one script on the box, which does that even when the connection to the mini is lost.
 # Cached pages and PDFs name the machine they were made on.
 box "cd $DIR
-docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -v ON_ERROR_STOP=1 -c 'set client_min_messages = warning' \\
+trap '' PIPE
+SWAPPED=
+psql() { docker compose exec -T pattic-knowledge-db psql -q -U pattic -v ON_ERROR_STOP=1 \"\$@\"; }
+swap() { psql -d postgres -1 -c \"alter database pattic rename to \$1\" -c \"alter database \$2 rename to pattic\"; }
+start() { docker compose up -d --no-build --wait --wait-timeout 180; }
+back() {
+    code=\$?
+    trap - EXIT
+    set +e
+    echo 'It failed. The site goes back to the data it had.'
+    if [ \"\$SWAPPED\" ]; then
+        docker compose stop pattic-knowledge
+        swap pattic_new pattic_old || echo 'The earlier data could not be put back. It is in the database pattic_old and in the backup.'
+    fi
+    if start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"; else echo 'THE SITE IS STILL DOWN: it did not start.'; fi
+    exit \$code
+}
+echo 'The site is down from now until the load is done.'
+SECONDS=0
+trap back EXIT
+docker compose stop pattic-knowledge
+# With -C an earlier backup is not written over: the name has the minute only.
+(umask 077; set -C; docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-load-$STAMP.dump)
+echo 'Backup: $DIR/backups/before-load-$STAMP.dump'
+psql -d postgres -c 'set client_min_messages = warning' \\
     -c 'drop database if exists pattic_new' -c 'drop database if exists pattic_old' -c 'create database pattic_new'
-docker compose exec -T pattic-knowledge-db psql -q -o /dev/null -U pattic -d pattic_new -v ON_ERROR_STOP=1 -1 -f /tmp/load.sql \\
+psql -o /dev/null -d pattic_new -1 -f /tmp/load.sql \\
     -c 'delete from public.django_cache' -c 'delete from public.pattic_pdf_cache' -c 'delete from public.django_session'
 docker compose exec -T pattic-knowledge-db rm /tmp/load.sql /tmp/load.dump
-docker compose run --rm -T -e POSTGRES_DB=pattic_new pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'"
-
-step "5. Put it in the place of the site's database, with the site stopped"
-# If the site does not start on the new data, its own database goes back and it starts on that.
-box "cd $DIR
-start() { docker compose up -d --no-build --wait --wait-timeout 180; }
-swap() {
-    docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -v ON_ERROR_STOP=1 -1 \\
-        -c \"alter database pattic rename to \$1\" -c \"alter database \$2 rename to pattic\"
-}
-trap start EXIT
-docker compose stop pattic-knowledge
+docker compose run --rm -T -e POSTGRES_DB=pattic_new pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'
 swap pattic_old pattic_new
-trap 'docker compose stop pattic-knowledge; swap pattic_new pattic_old; start' EXIT
+SWAPPED=1
 start
 trap - EXIT
-docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -c 'drop database pattic_old'"
+echo \"The site is up again, on the new data. It was down for \$SECONDS seconds.\"
+psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'"
 
-step "6. Verify"
+step "4. Verify"
 if [ "$DRY" ]; then
     box "$HOLDS"
     echo "  https://$SITE/api/knowledge/ must list published records"
