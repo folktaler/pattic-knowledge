@@ -3,7 +3,8 @@
 #   deploy-worker.sh status        show which Worker holds the route pattic.org/*; changes nothing
 #   deploy-worker.sh preview       deploy pattic-router-preview, on workers.dev only
 #   deploy-worker.sh preview-off   remove it
-#   deploy-worker.sh on            upload pattic-router and give it the route: pattic.org changes at once
+#   deploy-worker.sh upload        upload pattic-router and leave the route: visitors get the new version only if pattic-router holds the route already
+#   deploy-worker.sh on            upload pattic-router, wait 2 minutes and give it the route: pattic.org changes
 #   deploy-worker.sh off           give the route back to pattic-org-forum, which held it before
 # It never makes or removes a route, and never removes pattic-org-forum or pattic-router.
 set -euo pipefail
@@ -30,11 +31,13 @@ wrangler() {
 # The token goes in on stdin, where the list of processes does not show it.
 api() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -fsS --max-time 30 -H @- "$@"; }
 
+# The same, but prints every answer, with its status on the last line.
+ask() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$@"; }
+
 # Stops when Cloudflare divides the visits to the Worker $1 between versions, or when it cannot tell. A Worker that is not there yet is fine.
 no_rollout() {
     local answer body versions
-    answer=$(printf 'Authorization: Bearer %s' "$TOKEN" |
-        curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
+    answer=$(ask "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
     body=${answer%$'\n'*}
     case ${answer##*$'\n'} in
         200) versions=$(jq -er '.result.deployments | arrays | if length == 0 then 0 else max_by(.created_on).versions | arrays | length end' <<<"$body") || versions=unknown ;;
@@ -48,25 +51,47 @@ no_rollout() {
     esac
 }
 
-# Uploads the Worker $1, and stops unless Cloudflare then runs the version that this run made: wrangler can also end well without an upload.
-# It has no terminal here, so it cannot ask. With --strict it then stops where the upload would override settings made elsewhere. Its other
-# questions it answers with yes, also the one about replacing a rollout, so no_rollout comes first.
-upload() {
-    local version deployments try
-    no_rollout "$1"
-    wrangler deploy --strict "$2" </dev/null
-    version=$(jq -er --arg name "$1" 'select(.type == "deploy" and .worker_name == $name) | .version_id | strings | select(. != "")' "$EMPTY/output") ||
-        stop "wrangler uploaded no version of $1. Nothing else was done."
+# Whether Cloudflare runs version $2 of the Worker $1 for all visits. It asks up to 5 times.
+runs() {
+    local deployments try
     for try in 1 2 3 4 5; do
         deployments=$(api "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || deployments= # A failed try.
-        if jq -e --arg version "$version" '.result.deployments | max_by(.created_on).versions | map([.version_id, .percentage]) == [[$version, 100]]' \
+        if jq -e --arg version "$2" '.result.deployments | max_by(.created_on).versions | map([.version_id, .percentage]) == [[$version, 100]]' \
             <<<"$deployments" >/dev/null; then
-            echo "Cloudflare runs version $version of $1."
+            echo "Cloudflare runs version $2 of $1."
             return
         fi
         [ "$try" = 5 ] || sleep 2
     done
-    stop "The upload of $1 succeeded, version $version, but Cloudflare did not confirm that it runs. The route was not moved. If $1 already had the route, the new version may be live."
+    return 1
+}
+
+# Uploads the Worker $1, sets VERSION, and stops unless Cloudflare then runs the version that this run made: wrangler can also end well without an upload.
+# It has no terminal here, so it cannot ask. With --strict it then stops where the upload would override settings made elsewhere. Its other
+# questions it answers with yes, also the one about replacing a rollout, so no_rollout comes first.
+upload() {
+    no_rollout "$1"
+    wrangler deploy --strict "$2" </dev/null
+    VERSION=$(jq -er --arg name "$1" 'select(.type == "deploy" and .worker_name == $name) | .version_id | strings | select(. != "")' "$EMPTY/output") ||
+        stop "wrangler uploaded no version of $1. Nothing else was done."
+    runs "$1" "$VERSION" ||
+        stop "The upload of $1 succeeded, version $VERSION, but Cloudflare did not confirm that it runs. The route was not moved. If $1 already had the route, the new version may be live."
+}
+
+# Removes the preview, and stops unless Cloudflare then says that it does not exist. Not with "wrangler delete": that also looks for KV storage,
+# which the token may not read, and fails after the Worker is gone. The name is written out, so that nothing else can be deleted here.
+remove_preview() {
+    local worker=$API/accounts/$ACCOUNT/workers/workers/pattic-router-preview deleted answer try
+    deleted=$(ask -X DELETE "$worker") || deleted=
+    for try in 1 2 3 4 5; do
+        answer=$(ask "$worker") || answer= # A failed try.
+        if [ "${answer##*$'\n'}" = 404 ] && jq -e 'any(.errors[]; .code == 10007)' <<<"${answer%$'\n'*}" >/dev/null 2>&1; then
+            echo "pattic-router-preview is gone."
+            return
+        fi
+        [ "$try" = 5 ] || sleep 2
+    done
+    stop "Cloudflare did not confirm that pattic-router-preview is gone. Its answer to the delete: ${deleted:-none}"
 }
 
 # Sets ROUTE, as Cloudflare has it now.
@@ -85,6 +110,17 @@ known_holder() {
     esac
 }
 
+# Cloudflare needs up to 2 minutes to bring a new Worker to all its data centres. Others can change things meanwhile, so it checks again.
+wait_for_the_move() {
+    echo "Waiting 120 seconds before the route moves, so that Cloudflare can bring the new version to all its data centres."
+    sleep 120
+    runs "$OURS" "$VERSION" ||
+        stop "Cloudflare did not confirm that it still runs version $VERSION of $OURS, the one uploaded in this run. The route was not moved."
+    read_route
+    [ "$(holder)" = "$EARLIER" ] ||
+        stop "The route is now held by $(holder), no longer by $EARLIER. The route was not moved. Version $VERSION of $OURS stays uploaded."
+}
+
 # The same route with another Worker. Its other settings go along, so that they stay as they are.
 give_route_to() {
     local id body
@@ -99,8 +135,8 @@ give_route_to() {
 }
 
 case ${1:-} in
-    status | preview | preview-off | on | off) ;;
-    *) stop "usage: deploy-worker.sh status | preview | preview-off | on | off" ;;
+    status | preview | preview-off | upload | on | off) ;;
+    *) stop "usage: deploy-worker.sh status | preview | preview-off | upload | on | off" ;;
 esac
 TOKEN=$(key token)
 ACCOUNT=$(key account_id)
@@ -115,13 +151,17 @@ case $1 in
     preview)
         node --test worker.test.mjs
         upload "$OURS-preview" --env=preview ;;
-    preview-off) wrangler delete --env preview ;;
+    preview-off) remove_preview ;;
+    upload)
+        node --test worker.test.mjs
+        upload "$OURS" --env= ;;
     on)
         read_route
         show Before
         known_holder
         node --test worker.test.mjs
         upload "$OURS" --env=
+        [ "$(holder)" = "$OURS" ] || wait_for_the_move
         give_route_to "$OURS" ;;
     off)
         read_route

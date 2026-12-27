@@ -9,7 +9,7 @@ Today another Worker holds that route: `pattic-org-forum`, uploaded on 21 April 
 - `back-soon.mjs`: the page for when this site is down.
 - `worker.test.mjs`: `node --test pattic/deploy/worker/worker.test.mjs`. It fails when the list and the table in `../README.md` differ.
 - `legacy/pattic-org-forum.js`: a copy of the source of `pattic-org-forum`. The tests compare our redirects with it.
-- `deploy-worker.sh`: status, the preview, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
+- `deploy-worker.sh`: status, the preview, upload, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
 - `wrangler.jsonc`: the settings. Nothing in it is secret.
 
 `www.pattic.org` is not on the route. Cloudflare redirects it to the same address at `https://pattic.org`, and still does.
@@ -38,11 +38,13 @@ Run the commands below in this folder. This one shows which Worker holds the rou
 ./deploy-worker.sh preview
 ```
 
-This makes a second Worker, `pattic-router-preview`, on a `workers.dev` address. It has no route, so pattic.org does not change. Our addresses show our pages, always with `noindex`. For any other address it says "Ghost answers this address." and does not ask Ghost. Remove it when you are done:
+This makes a second Worker, `pattic-router-preview`, on a `workers.dev` address. It has no route, so pattic.org does not change. Our addresses show our pages, always with `noindex`. For any other address it says "Ghost answers this address." and does not ask Ghost. In the first 2 minutes it can answer 404 with "error code: 1042": Cloudflare is still putting the new address in place. Try again. Remove the preview when you are done:
 
 ```sh
 ./deploy-worker.sh preview-off
 ```
+
+This asks Cloudflare afterwards whether the preview is gone, and fails if it is not.
 
 To see Ghost's pages come through as well, run the Worker on this computer. It reads the live sites and changes nothing at Cloudflare. Open https://localhost:8787:
 
@@ -58,7 +60,23 @@ First do steps 1 to 3 under "Launch at pattic.org" in `../README.md`. Never star
 ./deploy-worker.sh on
 ```
 
-This runs the tests of the Worker, uploads it, and gives it the route that `pattic-org-forum` holds. pattic.org changes at once. It shows who holds the route before and after. It stops when a third Worker holds it, when Cloudflare divides the visits between two versions of ours, or when the settings of ours were changed in the dashboard. The route moves only after Cloudflare says that it runs the version uploaded in this run. Once the Worker is on, the same command uploads a new version.
+This shows who holds the route, then:
+
+1. runs the tests of the Worker
+2. uploads it, and checks that Cloudflare runs the uploaded version for all visits
+3. waits 2 minutes, so that Cloudflare can bring it to all its data centres; pattic.org stays as it is meanwhile
+4. checks again that Cloudflare still runs that version for all visits, and that `pattic-org-forum` still holds the route
+5. gives our Worker the route: pattic.org changes at once
+
+It uploads nothing when a third Worker holds the route, when Cloudflare divides the visits between two versions of ours, or when the settings of ours were changed in the dashboard. When a check fails, the route does not move. Once the Worker is on, the same command uploads a new version, which is live at once: steps 3 to 5 fall away.
+
+To upload the Worker before the switch:
+
+```sh
+./deploy-worker.sh upload
+```
+
+This does steps 1 and 2 only. It does not look at the route or move it, so pattic.org does not change before the switch. Once the Worker is on, the new version is live at once. `on` always uploads again and waits, also after this.
 
 On the Workers Free plan an account has 100,000 requests a day. Every request for pattic.org counts, Ghost's pages and pictures too. They already do, because `pattic-org-forum` has the same route. After that visitors get Cloudflare's error 1027, unless the route is set to "Fail open": then everything goes to Ghost until midnight UTC, the old forum addresses too. `status` shows the setting. It is changed in the Cloudflare dashboard, and `on` and `off` keep it as it is.
 
