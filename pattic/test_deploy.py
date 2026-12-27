@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -28,9 +29,16 @@ case "$name $*" in
     ssh*load.lock*|ssh*.part*|ssh*--pid=*)
         # INTERRUPT: the connection is closed, or a signal comes, while the load is followed. Or the dump is cut off on its way.
         case "$INTERRUPT $*" in 'cut '*'cat >load.dump.'*) exec < <(head -c 2) ;; 'closed '*--pid=*) exit 255 ;; [A-Z]*--pid=*) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;; esac
+        # FULL: the box's disk is full while the dump is copied. OTHER: another load runs from start to end in that time.
+        if [[ "$*" = *'cat >load.dump.'* ]]; then
+            if [ "$FULL" ]; then cat() { head -c 2; return 1; }; export -f cat; fi
+            if [ "$OTHER" ]; then OTHER='' bash "$OTHER" </dev/null >"$TEST_BOX/other" 2>&1; fi
+        fi
+        [[ "$*" != *'mv load.dump.'* ]] || stat -c 'copied: mode %a' "$TEST_BOX"/kept/load.dump.*.part >>"$CALLS"
         [ ! "$GONE" ] || [[ "$*" != *'mv load.dump.'* ]] || rm "$TEST_BOX"/kept/load.dump.*
         script=${*: -1}
         # The path stays as it is in what the script says.
+        script=${script//find \\/opt\\/pattic-knowledge/find $TEST_BOX/kept}
         bash -c "${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}"
         code=$?
         case "$INTERRUPT $*" in 'cut '*'cat >load.dump.'*) exit 255 ;; esac
@@ -47,7 +55,8 @@ if [ "$WAITS" ] && [[ "$name $*" = docker*"$WAITS"* ]]; then for _ in {1..600}; 
 case "$name $*" in
     docker*" pg_dump "*) echo 'what the site holds' ;;
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
-    docker*"select count"*) echo "$RECORDS" ;;
+    docker*'rename to pattic_old'*) touch "$TEST_BOX/loaded" ;;
+    docker*"select count"*) if [ -e "$TEST_BOX/loaded" ]; then echo "${LOADED:-$RECORDS}"; else echo "$RECORDS"; fi ;;
     ssh*PATTIC_INDEXING*) echo "$SAYS" ;;
     dig*) echo "$ADDRESS" ;;
     git*rev-parse*) echo abc1234 ;;
@@ -104,7 +113,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '', 'GONE': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '', 'GONE': '', 'FULL': '', 'OTHER': '', 'LOADED': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -153,6 +162,7 @@ class ScriptTests(SimpleTestCase):
             _, output, calls = self.load(*options, RECORDS=records)
             self.in_order(calls, self.STOP, 'pg_dump', 'create database pattic_new', 'setup_pattic', self.SWAP, self.START, 'drop database pattic_old')
             self.assertEqual((calls.count(self.STOP), calls.count(self.START)), (1, 1))
+            self.assertIn('copied: mode 600\n', calls)
             self.assertIn('The site is down from now until the load is done.', output)
             self.assertRegex(output, r'The site is up again, on the new data\. It was down for \d+ seconds\.')
             backup, log = sorted((self.folder / 'box/kept/backups').iterdir())
@@ -206,17 +216,16 @@ class ScriptTests(SimpleTestCase):
                 self.in_order((self.folder / 'calls').read_text().split("echo 'LOAD: done'\n")[1], self.STOP, 'setup_pattic', self.SWAP, self.START)
 
     def test_a_dump_that_is_cut_off_changes_nothing_and_the_next_load_works(self):
-        code, output, calls = self.script('load-data.sh', INTERRUPT='cut')
-        self.assertEqual(code, 1)
-        self.assertIn('The dump did not arrive whole. Nothing was changed.\nSTOPPED (exit 1) at: 2. Copy the dump to the box\n', output)
-        self.assertNotRegex(output, 'has not said how|tail -n')
-        self.assertNotIn('docker compose cp', calls)
         kept = self.folder / 'box/kept'
-        left, = kept.glob('load.dump*')
-        self.assertRegex(left.name, r'^load\.dump\.[\d-]+\.part$')
-        self.assertEqual((left.read_text(), left.stat().st_mode & 0o777), ('du', 0o600))
-        self.assertEqual(list((kept / 'backups').iterdir()), [])
-        subprocess.run(['flock', '-n', kept / 'load.lock', 'true'], check=True)
+        for wrong in [{'INTERRUPT': 'cut'}, {'FULL': '1'}]:
+            with self.subTest(wrong=wrong):
+                code, output, calls = self.script('load-data.sh', **wrong)
+                self.assertEqual(code, 1)
+                self.assertIn('The dump did not arrive whole. Nothing was changed.\nSTOPPED (exit 1) at: 2. Copy the dump to the box\n', output)
+                self.assertNotRegex(output, 'has not said how|tail -n')
+                self.assertNotIn('docker compose cp', calls)
+                self.assertEqual([*kept.glob('load.dump*'), *(kept / 'backups').iterdir()], [])
+                subprocess.run(['flock', '-n', kept / 'load.lock', 'true'], check=True)
         code, output, _ = self.script('load-data.sh', live=None, BAD_PATH='/api/knowledge/', PAGE='{"total": 1}')
         self.assertEqual(code, 0, output)
         self.assertIn('LOAD: done\n', output)
@@ -227,7 +236,24 @@ class ScriptTests(SimpleTestCase):
         self.assertNotIn('flock', output.split('== 2.')[1].split('== 3.')[0])
         calls = self.script('load-data.sh')[2]
         self.assertEqual(len(re.findall('(?m)^ssh ', calls)), len(re.findall('(?m)^ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 ', calls)))
-        self.assertEqual(len(re.findall('(?m)^ssh ', calls)), 5)
+        self.assertEqual(len(re.findall('(?m)^ssh ', calls)), 6)
+
+    def test_only_an_old_dump_that_was_left_is_removed(self):
+        kept = self.box() / 'kept'
+        old, new = kept / 'load.dump.20261201-0900-1.part', kept / 'load.dump.20261227-0900-2.part'
+        for path, minutes in [(old, 61), (new, 50)]:
+            path.write_text('du')
+            os.utime(path, (time.time() - minutes * 60,) * 2)
+        self.assertIn('LOAD: done\n', self.script('load-data.sh', live=None)[1])
+        self.assertEqual(list(kept.glob('load.dump*')), [new])
+
+    def test_a_load_stops_when_another_one_ran_after_its_check(self):
+        code, output, calls = self.script('load-data.sh', OTHER=str(DEPLOY / 'load-data.sh'), LOADED='1498 22 0 0 0')
+        self.assertIn('LOAD: done\n', (self.folder / 'box/other').read_text())
+        self.assertEqual(code, 1)
+        self.assertIn("The site's data changed since the check. Nothing was changed.\nIt failed. The site keeps the data it had.\nIt was not stopped.\nLOAD: failed\n", output)
+        self.assertNotRegex(calls.split("echo 'LOAD: done'\n")[-1], f'{self.STOP}|{self.START}')
+        self.assertEqual(list((self.folder / 'box/kept').glob('load.dump*')), [])
 
     def test_a_load_whose_dump_is_gone_ends_with_failed(self):
         # A load that started in between has removed it.

@@ -30,15 +30,17 @@ exec 9<>load.lock
 flock -n 9 || { echo \"A load is already running. To follow it: ssh $BOX tail -n +1 -f \$(cat load.lock)\" >&2; exit 1; }"
 # A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
 ssh() { command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$@"; }
-HOLDS="$LOCK
-docker image inspect pattic-knowledge:live >/dev/null
-docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
+COUNT="docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
     (select count(*) from pattic_joblisting), (select count(*) from auth_user), (select count(*) from catalog_suggestion),
     case when to_regclass(\$\$wagtailforms_formsubmission\$\$) is null then 0 else
         (xpath(\$\$/row/n/text()\$\$, query_to_xml(\$\$select count(*) as n from wagtailforms_formsubmission\$\$, false, true, \$\$\$\$)))[1]::text::int end'"
+HOLDS="$LOCK
+docker image inspect pattic-knowledge:live >/dev/null
+$COUNT"
 
 step "1. The dump is there, and the site holds no records, job listings, accounts or messages from readers"
 [ -s "$DUMP" ] || stop "No dump at $DUMP"
+held=
 if [ "$DRY" ]; then box "$HOLDS"
 else
     held=$(box "$HOLDS")
@@ -68,12 +70,16 @@ ended() { [ "$1" -gt 127 ] || UNCHECKED=; exit "$1"; }
 START="cd $DIR && docker compose up -d --no-build --wait"
 
 step "2. Copy the dump to the box"
-# Under a name of this run's own and without the lock. A copy that is cut off leaves only that file, and the next load removes it.
+# Under a name of this run's own and without the lock. A copy that does not arrive whole is removed. One that was left all the same, as
+# when the box restarted, goes after an hour: a newer one can be on its way.
 trap 'exit 130' INT  # Also when ssh ends without an error.
+box "find $DIR -maxdepth 1 -name 'load.dump.*.part' -mmin +60 -delete"
 UPLOAD="cd $DIR
 umask 077
+trap 'rm -f $PART' EXIT
 cat >$PART
-[ \$(stat -c %s $PART) = $(($(wc -c <"$DUMP"))) ]"
+[ \$(stat -c %s $PART) = $(($(wc -c <"$DUMP"))) ]
+trap - EXIT"
 if [ "$DRY" ]; then box "$UPLOAD"
 else box_input "$UPLOAD" <"$DUMP" || stop "The dump did not arrive whole. Nothing was changed."; fi
 
@@ -99,14 +105,16 @@ back() {
     if [ ! \"\$DOWN\" ]; then echo 'It was not stopped.'
     elif start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"
     else echo 'THE SITE IS STILL DOWN: it did not start. To try again, on the box: $START'; fi
-    rm -f load.dump
+    rm -f load.dump $PART
     echo 'LOAD: failed'
     exit 1
 }
 trap back EXIT
 echo $DIR/$LOG >load.lock
+# Another load, a reader or an editor can have been here while the dump was copied.
+now=\$($COUNT)
+[ \"\$now\" = '$held' ] || { echo \"The site's data changed since the check. Nothing was changed.\"; exit 1; }
 mv $PART load.dump
-rm -f load.dump.*.part
 docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
 rm load.dump
 docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump
