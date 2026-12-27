@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!manage.py
+!grants/
+!catalog/
+!web/
+!pattic/
+pattic/deploy/
+!docker/
+**/__pycache__/
+**/*.pyc

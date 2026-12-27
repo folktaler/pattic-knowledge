@@ -18,6 +18,11 @@ PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
 # made by createcachetable, which docker/start.sh and docker/init.sh run.
 CACHES = {**CACHES, 'pdf': {**CACHES['default'], 'LOCATION': 'pattic_pdf_cache', 'OPTIONS': {'MAX_ENTRIES': 5000}}}  # noqa: F405
 
+# Django writes errors to the console only when DEBUG is on. This puts a live site's errors in its container log.
+if not DEBUG:  # noqa: F405
+    LOGGING = {'version': 1, 'disable_existing_loggers': False, 'handlers': {'console': {'class': 'logging.StreamHandler'}},
+               'root': {'handlers': ['console'], 'level': 'WARNING'}}
+
 # Read-only source APIs (pattic.sources).
 DISCOURSE_SITE = os.getenv('DISCOURSE_SITE', '')
 DISCOURSE_API_KEY = os.getenv('DISCOURSE_API_KEY', '')
