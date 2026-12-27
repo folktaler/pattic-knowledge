@@ -83,7 +83,9 @@ if (newsletter) {
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.onerror = plain;
     script.onload = () => {
-      newsletter.classList.remove('plain');  // It came after the wait was over.
+      // It may come after the wait was over.
+      newsletter.classList.remove('plain');
+      message.hidden = true;
       widget = turnstile.render(box, {
         sitekey: newsletter.dataset.newsletter,
         appearance: 'interaction-only',  // Most readers never see it.

@@ -163,4 +163,5 @@ class CardTests(SiteTestCase):
             waiting[0].fulfill(body=self.PASSES, content_type='text/javascript')
             page.locator('#newsletter-email').wait_for()
             self.assertEqual(page.input_value('#newsletter-email'), 'asha@example.org')
+            self.assertFalse(page.locator('#newsletter-message').is_visible())
             self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
