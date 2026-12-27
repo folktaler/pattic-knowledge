@@ -281,17 +281,20 @@ class WriteSearchFieldsTests(TestCase):
         self.assertEqual(report[shown.get_absolute_url()]['searches'], 'gratuity rules')
         self.assertIn('rank', report[shown.get_absolute_url()]['result'])
 
-    def test_a_dropped_record_shares_the_page_only_while_visitors_see_it(self):
-        for status, found in [('current', ['', '']), ('needs_review', ['left empty, the original ranks at the top: bonus eligibility', 'bonus eligibility'])]:
-            with self.subTest(status=status):
+    def test_a_dropped_record_counts_and_is_written_only_while_visitors_see_it(self):
+        won = ['left empty, the original ranks at the top: bonus eligibility', 'bonus eligibility']
+        for status, published, found in [('current', True, ['', '']), ('needs_review', True, won), ('current', False, won)]:
+            with self.subTest(status=status, published=published):
                 KnowledgeItem.objects.all().delete()
                 page = f'{LIBRARY}/page/faq'
                 shown = self.record('Is overtime paid double?', source='library', source_url=page)
                 left = self.record('Who gets a bonus?', source='library', source_url=page, status=status)
-                left.latest_revision.publish()
+                if published:
+                    left.latest_revision.publish()
                 KnowledgeItem.objects.filter(pk=left.pk).update(source_values={'missing': True})
                 _, report = self.run_command('--only', 'records', '--dry-run', searches=[(page, 'bonus eligibility', 90, 1, 0.1, 1.0)])
                 self.assertEqual([report[shown.get_absolute_url()][name] for name in ('result', 'searches')], found)
+                self.assertEqual(left.get_absolute_url() in report, found != won)
 
     def test_the_admin_has_the_pages(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))

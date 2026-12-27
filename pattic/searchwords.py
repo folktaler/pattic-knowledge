@@ -53,6 +53,7 @@ COURSE = f'''{ONE}
 - No day, month or time of the course, and nothing that says or suggests that it is still to come or that people can still sign up. If the text says that it has ended, use the past tense for the event.
 {STYLE}'''
 # When a course is or was held. The page says that itself, and marks a course that has ended. evidence.dates finds the full dates.
+# "Jan Arogya" or "Jan-Mar quarter" is refused too. That is the safe side: the fields stay empty and the page shows its own title.
 NAMES = r'(?!Jan[ -](?:Vishwas|Aushadhi|Dhan|Lokpal)\b|Sun Pharma)'  # They begin like a month or a day.
 WHEN = re.compile(rf'\b{NAMES}(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|'
                   r'Dec(?:ember)?|Mon(?:days?)?|Tue(?:s|sdays?)?|Wed(?:nesdays?)?|Thu(?:rs?|rsdays?)?|Fri(?:days?)?|Sat(?:urdays?)?|Sun(?:days?)?)\b|'

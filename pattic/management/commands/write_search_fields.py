@@ -64,10 +64,10 @@ class Command(BaseCommand):
     def work(self, include):
         shown, waiting, sources, visible = [], {}, Counter(), set(public.items().values_list('pk', flat=True))
         for item in KnowledgeItem.objects.exclude(latest_revision=None).select_related('latest_revision').order_by('pk'):
+            if item.source_values.get('missing') and item.pk not in visible:  # The source dropped it, and no visitor sees it.
+                continue
             draft = item.get_latest_revision_as_object()
-            # Also of a record that is held back: its page has searches for it. One that the source dropped counts while visitors see it.
-            if item.pk in visible or not item.source_values.get('missing'):
-                sources[searchwords.address(draft.source_url)] += 1
+            sources[searchwords.address(draft.source_url)] += 1  # Also of a record that is held back: its page has searches for it.
             if draft.kind and (item.live or not held(item, draft, item.source_id in include)):
                 shown.append(draft)
                 waiting[item.pk] = EDITOR if with_editor(item) or item.latest_revision.user_id else ''
