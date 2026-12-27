@@ -41,7 +41,7 @@ def call(url, data=None):
 
 def check(token):
     """Cloudflare's answer about a reader: '' when all is well, or 'check' or 'failed'. The Ask a question form uses it too."""
-    if not token:
+    if not token or len(token) > 2048:  # Cloudflare's tokens are no longer than that.
         return 'check'
     try:
         answer = json.loads(call(TURNSTILE, {'secret': settings.PATTIC_TURNSTILE_SECRET_KEY, 'response': token}))
