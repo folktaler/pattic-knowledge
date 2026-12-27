@@ -48,10 +48,6 @@ class Ghost(ApiAdapter):
             yield from data['posts']
             page = data['meta']['pagination']['next']
 
-    def is_public_item(self, source_id):
-        post, = self.get(f'/ghost/api/admin/posts/{source_id.removeprefix("post-")}/?fields={FIELDS}')['posts']
-        return post['status'] == 'published' and post['visibility'] == 'public'
-
     def calls(self):
         for post in self.listing():
             source_id = f'post-{post["id"]}'

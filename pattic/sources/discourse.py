@@ -94,13 +94,6 @@ class Discourse(ApiAdapter):
                 f'{", accepted answer" if post is answer else ""} ---\n{self.markdown(post["cooked"], url)}'
                 for post in posts))
 
-    def is_public_item(self, source_id):
-        topic = self.get(f'/t/{source_id}.json')
-        # A category that is not in the list is an error, not an answer.
-        category = {category['id']: category for category in self.get('/site.json')['categories']}[topic['category_id']]
-        return (category.get('read_restricted') is False and topic['visible'] and not topic.get('deleted_at')
-                and bool(self.posts(topic)))
-
     @staticmethod
     def author(post):
         return post.get('name') or post['username']

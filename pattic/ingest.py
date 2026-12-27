@@ -410,35 +410,10 @@ class Ingest:
         """Records from an earlier reading that the page no longer yields wait for an editor's decision."""
         for record in KnowledgeItem.objects.filter(
                 Q(source_id=item.source_id) | Q(source_id__startswith=f'{item.source_id}#'), source=item.source).exclude(source_id__in=kept):
-            self.flag(record, 'no longer on the page')
-
-    def flag_gone(self, source, read):
-        """Records that automated filling wrote and whose page, book, topic or newsletter was deleted or hidden.
-
-        That a complete run did not find it proves little: a list can come back short, or move while it is read. So the
-        source is asked about each one, and unless every answer is clear nothing is flagged."""
-        if not read:
-            return
-        missing = {}
-        for record in KnowledgeItem.objects.filter(source=source).exclude(source_id='').exclude(source_values={}).defer('full_text'):
-            source_id = record.source_id.split('#')[0]  # A question or deadline goes with its page.
-            if source_id not in read and not record.source_values.get('missing'):
-                missing.setdefault(source_id, []).append(record)
-        gone = [source_id for source_id, records in missing.items() if self.adapter.is_gone(source_id, records[0].source_url)]
-        for source_id in gone:
-            for record in missing[source_id]:
-                # If it comes back it is read again, also when nothing in it changed.
-                SourceRecord.objects.filter(source=source, source_id__in=[source_id, record.source_id]).update(fingerprint='')
-                self.flag(record, 'no longer public in the source')
-                self.notes.append((record.source_id, record.title, 'no longer public in the source'))
-
-    def flag(self, record, reason):
-        if record.source_values.get('missing'):  # Once: an editor may have decided to keep it.
-            return False
-        KnowledgeItem.objects.filter(pk=record.pk).update(
-            source_review_required=True, source_values={**record.source_values, 'missing': True})
-        self.counts[reason] += 1
-        return True
+            if not record.source_values.get('missing'):  # Once: an editor may have decided to keep it.
+                KnowledgeItem.objects.filter(pk=record.pk).update(
+                    source_review_required=True, source_values={**record.source_values, 'missing': True})
+                self.counts['no longer on the page'] += 1
 
     def holds(self, source, source_id, reading):
         """Whether the record keeps its last reading, because the source and the rules are what they were then."""

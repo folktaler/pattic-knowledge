@@ -47,18 +47,8 @@ class BookStack(ApiAdapter):
         return f'{levels[0][0]}-view-all' in self.public_role['permissions']
 
     def is_public_page(self, page):
-        chapter = [('chapter', page['chapter_id'])] if page.get('chapter_id') else []  # Absent from a loose page in a book's contents.
+        chapter = [('chapter', page['chapter_id'])] if page['chapter_id'] else []
         return self.is_public(('page', page['id']), *chapter, ('book', page['book_id']))
-
-    def is_public_item(self, source_id):
-        kind, pk = source_id.split('-')
-        item = self.get(f'/api/{kind}s/{pk}')
-        if kind == 'page':
-            return not item['draft'] and not item['template'] and self.is_public_page(item)
-        # A book is a course for as long as visitors can read a page in it.
-        pages = [page for row in item['contents'] for page in (row['pages'] if row['type'] == 'chapter' else [row])]
-        return self.is_public(('book', item['id'])) and any(
-            not page['draft'] and not page['template'] and self.is_public_page(page) for page in pages)
 
     def includes_hidden(self, raw, public, seen):
         """Whether any page included here, directly or through another include, is not public."""
