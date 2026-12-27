@@ -55,6 +55,15 @@ step "3. Stop the site, back it up, load the dump into a second database and put
 # The site is down from before the backup until the swap, so the backup has everything that readers sent. If anything fails, the site
 # starts again on its own database. All of it is one script on the box, which does that even when the connection to the mini is lost.
 # Cached pages and PDFs name the machine they were made on.
+# finish calls this when the script on the box did not say how it ended.
+START="cd $DIR && docker compose up -d --no-build --wait"
+put_back() {
+    echo "The connection to the box ended, and the load may still be going on there. To see whether the site is up:
+    ssh $BOX docker ps -a --filter name=pattic-knowledge
+If it is still down after 10 minutes, or the box or Docker restarted during the load, start it:
+    ssh $BOX '$START'"
+}
+[ "$DRY" ] || UNCHECKED=1
 box "cd $DIR
 trap '' PIPE
 SWAPPED=
@@ -70,7 +79,7 @@ back() {
         docker compose stop pattic-knowledge
         swap pattic_new pattic_old || echo 'The earlier data could not be put back. It is in the database pattic_old and in the backup.'
     fi
-    if start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"; else echo 'THE SITE IS STILL DOWN: it did not start.'; fi
+    if start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"; else echo 'THE SITE IS STILL DOWN: it did not start. To try again, on the box: $START'; fi
     exit \$code
 }
 echo 'The site is down from now until the load is done.'
@@ -86,12 +95,19 @@ psql -o /dev/null -d pattic_new -1 -f /tmp/load.sql \\
     -c 'delete from public.django_cache' -c 'delete from public.pattic_pdf_cache' -c 'delete from public.django_session'
 docker compose exec -T pattic-knowledge-db rm /tmp/load.sql /tmp/load.dump
 docker compose run --rm -T -e POSTGRES_DB=pattic_new pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'
+# Fails when nobody is connected any more, and the site then keeps its own data.
+echo 'The new data is ready, and takes the place of the old now.'
 swap pattic_old pattic_new
 SWAPPED=1
 start
 trap - EXIT
 echo \"The site is up again, on the new data. It was down for \$SECONDS seconds.\"
-psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'"
+psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'" || {
+    code=$?
+    [ "$code" -gt 127 ] || UNCHECKED=  # Its own exit code. ssh has 255.
+    exit "$code"
+}
+UNCHECKED=
 
 step "4. Verify"
 if [ "$DRY" ]; then
