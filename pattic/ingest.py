@@ -165,6 +165,12 @@ class Ingest:
         record = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
         return not self.force and record is not None and record.fingerprint == fingerprint(item)
 
+    def deleted(self, item):
+        """Whether somebody deleted the record of this item. It is not created again, also when the source changes."""
+        if gone := SourceRecord.objects.filter(source=item.source, source_id=item.source_id, deleted=True).update(fingerprint=fingerprint(item)):
+            self.counts['deleted by an editor'] += 1
+        return bool(gone)
+
     def process(self, item):
         """Returns whether the item was new or changed."""
         if self.unchanged(item):
@@ -197,6 +203,8 @@ class Ingest:
 
     def single(self, item):
         """One source item, one record."""
+        if self.deleted(item):
+            return
         spent, kind, reason = [], item.kind, item.review
         if item.options:
             answer = self.ask(settings.PATTIC_CLASSIFY_MODEL, extract.CLASSIFY, extract.classify_schema(item.options),
@@ -205,6 +213,8 @@ class Ingest:
         self.draft(item, kind, spent, reason=reason)
 
     def draft(self, item, kind, spent, reason=''):
+        if self.deleted(item):
+            return
         areas = list(LawArea.objects.all())
         text = source_text(item)
         checker = Checker(text)
@@ -356,6 +366,10 @@ class Ingest:
                 if not due_dates or source_id in kept:
                     checker.reject('filing', name, 'listed twice' if source_id in kept else 'no date left')
                     continue
+                if SourceRecord.objects.filter(source=item.source, source_id=source_id, deleted=True).exists():
+                    self.counts['deleted by an editor'] += 1
+                    kept.add(source_id)
+                    continue
                 title = checker.prose('title', filing['title'])[:500]
                 values = {
                     'kind': Kind.DEADLINE, 'title': title or name,
@@ -463,6 +477,8 @@ class Ingest:
     # Jobs
 
     def job(self, item):
+        if self.deleted(item):
+            return
         spent, reason = [], ''
         existing = JobListing.objects.filter(source_id=item.source_id).first()
         feed = {**item.data, 'title': item.title, 'source_url': item.source_url, 'published_at': item.published_at,

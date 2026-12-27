@@ -16,8 +16,8 @@ IMAGE=ghcr.io/folktaler/pattic-knowledge
 TYPST=$HOME/_work/typst_pattic.json
 CADDY=/opt/scribe/caddy.d
 # Free memory thinkpad needs before a build (deploy-house rule): 12000 until a build's peak is recorded there, 4000 if
-# that peak is under 4 GB.
-NEED_MB=12000
+# that peak is under 4 GB. PATTIC_BUILD_MB sets another figure for one run.
+NEED_MB=${PATTIC_BUILD_MB:-12000}
 
 thinkpad_free() { ssh -n -o BatchMode=yes "$THINKPAD" free -m | awk '/^Mem:/ {print $7}'; }
 

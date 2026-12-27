@@ -8,7 +8,7 @@ from django.db import InterfaceError, OperationalError
 from catalog import llm
 from pattic.choices import Kind
 from pattic.ingest import Ingest, closed, source_text
-from pattic.models import JobListing
+from pattic.models import JobListing, SourceRecord
 from pattic.questions import QUESTION, cut
 from pattic.sources import SOURCES
 from pattic.sources.jobs import JOB
@@ -39,12 +39,24 @@ class Command(BaseCommand):
         parser.add_argument('--not-asker', nargs='+', default=[], metavar='DETAIL', help='With --ids: names or numbers that were wrongly taken to '
                                                                  'identify the anonymous asker of these topics. Reads the topics again, and '
                                                                  'later runs remember it.')
+        parser.add_argument('--bring-back', nargs='+', default=[], metavar='ID', help='Read these source IDs again although somebody deleted their '
+                                                                  'records, eg: 118, page-82 or page-82#heading. Reads nothing else.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. No LLM calls or database writes.')
 
-    def handle(self, source, limit, ids, force, not_asker, dry_run, **options):
+    def handle(self, source, limit, ids, force, not_asker, bring_back, dry_run, **options):
         if not_asker and not ids:
             raise CommandError('--not-asker needs --ids: a name can be the asker\'s in another topic.')
         adapter = SOURCES[source](None)
+        if bring_back:
+            if ids or dry_run:
+                raise CommandError('--bring-back does not go with --ids or --dry-run.')
+            records = SourceRecord.objects.filter(source=source)
+            deleted = records.filter(source_id__in=bring_back, deleted=True)
+            if unknown := set(bring_back) - set(deleted.values_list('source_id', flat=True)):
+                raise CommandError(f'No deleted record of: {", ".join(sorted(unknown))}')
+            deleted.update(deleted=False, fingerprint='')
+            ids = {source_id.split('#')[0] for source_id in bring_back}  # A question or deadline comes with its page.
+            records.filter(source_id__in=ids).update(fingerprint='')
         adapter.only = set(ids)
         ingest = Ingest(adapter, force=force or bool(not_asker), not_asker=not_asker)
         done, failed, in_a_row, expected = 0, [], 0, Counter()

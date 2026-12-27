@@ -90,6 +90,13 @@ class ScriptTests(SimpleTestCase):
             self.assertNotIn(never, calls, answers)
             self.assertNotIn('root@', calls, answers)
 
+    def test_the_memory_a_build_needs_can_be_set_for_one_run(self):
+        for free, setting, built in [('10300', {'PATTIC_BUILD_MB': '10300'}, True), ('10299', {'PATTIC_BUILD_MB': '10300'}, False),
+                                     ('10300', {}, False), ('12000', {}, True)]:
+            with self.subTest(free=free, setting=setting):
+                # The build itself fails, so that nothing after it runs.
+                self.assertEqual(' build ' in self.script('deploy.sh', FREE=free, BUILD_EXIT='1', **setting)[2], built)
+
 
 class HostTests(TestCase):
     def test_settings_from_the_compose_file(self):

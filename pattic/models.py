@@ -3,6 +3,8 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
@@ -324,9 +326,25 @@ class SourceRecord(models.Model):
     notes = models.JSONField(default=list)
     usage = models.JSONField(default=dict)
     processed_at = models.DateTimeField(auto_now=True)
+    # Its record was deleted, so no run creates it again until ingest_source --bring-back. Set by remember_deleted, and only there.
+    deleted = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['source', 'source_id'], name='one_record_per_source_id')]
 
     def __str__(self):
         return f'{self.source} {self.source_id}'
+
+
+@receiver(post_delete, sender=KnowledgeItem)
+@receiver(post_delete, sender=JobListing)
+def remember_deleted(sender, instance, **kwargs):
+    """Automated filling never deletes a record, so whoever does means it to stay away. A deadline has no source record of its
+    own, only its calendar has, so it gets one here."""
+    source = instance.source if sender is KnowledgeItem else 'jobs'
+    same = {'source': source, 'source_id': instance.source_id}
+    if not all(same.values()) or sender.objects.filter(**same if sender is KnowledgeItem else {'source_id': instance.source_id}).exists():
+        return
+    SourceRecord.objects.update_or_create(**same, defaults={'deleted': True}, create_defaults={
+        'deleted': True, 'title': instance.title, 'source_url': instance.source_url, 'outcome': c.Outcome.DRAFTED,
+        'source_updated_at': instance.source_updated_at or timezone.now()})

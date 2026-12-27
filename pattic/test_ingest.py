@@ -360,6 +360,7 @@ class IngestTests(TestCase):
                     {'short_answer': ''}, {'sections': [{'section': 'Section 99', 'quote': 'x'}]}):
             with self.subTest(bad=bad):
                 KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
                 self.reread(**{**self.GOOD, **bad})
                 saved = self.reread(**better)
                 self.assertEqual(self.reading(saved), ('How to apply?', 'Apply again.', 'How?', 'Apply.', [], ['Mina'], NOW + timedelta(days=2), ''))
@@ -394,6 +395,7 @@ class IngestTests(TestCase):
         for kept, asked in [('qa', NOW), ('announcement', None)]:
             with self.subTest(kept=kept):
                 KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
                 for kind in (kept, 'announcement' if kept == 'qa' else 'qa'):
                     LLMRequest.objects.all().delete()
                     self.answers[extract.CLASSIFY] = {'kind': kind, 'reason': ''}
@@ -679,11 +681,66 @@ class IngestTests(TestCase):
                                         ('library', [*named, {**named[0], 'quote': 'by Ravi'}][1:], [])]:
             with self.subTest(source=source, found=found):
                 KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
                 self.answers[extract.EXTRACT] = draft(contributors=found)
                 # Its own text for each case: a stored answer is reused for the same one.
                 self.run_items(self.topic(source=source, kind='announcement', options=(), posts={}, text=f'{source} {credited} {[each["name"] for each in found]}, Source: Library, Risks, By Team PATTIC, From the pattic team, says Ravi. Apply under section 16.'))
                 self.assertEqual([str(credit) for credit in self.latest().credits.all()], credited)
         self.assertEqual(Contributor.objects.get(name='PATTIC'), pattic)
+
+    def assert_deleted_for_good(self, model, item, change, source_id=None):
+        """Deleted, a record stays away from every kind of run, and only --bring-back returns it."""
+        source_id = source_id or item.source_id
+        found = model.objects.filter(source_id=source_id)
+        self.run_items(item)
+        others = set(model.objects.exclude(source_id=source_id).values_list('pk', flat=True))
+        found.get().delete()
+        for force in (False, True):
+            self.run_items(item, force=force)
+            self.assertFalse(found.exists())
+        with patch('pattic.ingest.VERSION', 'next'):
+            self.run_items(item)
+        self.assertFalse(found.exists())
+        self.run_items(change)
+        self.assertFalse(found.exists())
+        self.assertIn('No deleted record of: 99', self.command(change, options=['--bring-back', source_id, '99'], source=item.source)[1])
+        self.command(change, options=['--bring-back', source_id], source=item.source)
+        self.assertTrue(found.exists())
+        self.assertLessEqual(others, set(model.objects.values_list('pk', flat=True)))
+
+    def test_a_deleted_draft_never_returns_by_itself(self):
+        self.assert_deleted_for_good(KnowledgeItem, self.topic(), self.topic(text='Apply under section 16 anew.', updated_at=NOW + timedelta(days=1)))
+
+    def test_a_deleted_job_never_returns_by_itself(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.assert_deleted_for_good(JobListing, self.job(), self.job(text='Keep the books of accounts well', updated_at=NOW + timedelta(days=1)))
+
+    def test_a_deleted_question_never_returns_with_its_page(self):
+        self.answers[extract.SPLIT] = {'questions': [2, 4], 'contributors': []}
+        self.answers[extract.EXTRACT] = draft(question='What?', short_answer='One.')
+        page = self.faq()
+        self.run_items(page)
+        self.assert_deleted_for_good(KnowledgeItem, page, self.faq(html=QuestionTests.HTML.replace('One', 'One more'), updated_at=NOW + timedelta(days=1)),
+                                     KnowledgeItem.objects.earliest('pk').source_id)
+
+    def test_a_deleted_deadline_never_returns_with_its_calendar(self):
+        filing = lambda name, quote: {'name': name, 'title': name, 'summary': '', 'law_area': '', 'sections': [], 'applies_to': '', 'applies_to_quote': '',
+                                      'portal': '', 'due_dates': [{'date': '2026-06-15', 'label': '', 'quote': quote}]}
+        self.answers[extract.DEADLINES] = {'contributors': [], 'filings': [filing('EPF', '15th June: EPF'), filing('ESI', '15th June: ESI')]}
+        calendar = lambda more='', **values: self.faq(kind='deadline', title='Compliance Calendar', text=f'June 2026\n\n15th June: EPF\n\n15th June: ESI{more}', **values)
+        page = calendar()
+        self.assert_deleted_for_good(KnowledgeItem, page, calendar('\n\nPay online.', updated_at=NOW + timedelta(days=1)), f'{page.source_id}#epf')
+
+    def test_only_a_record_that_somebody_deleted_stays_away(self):
+        self.answers[extract.RELEVANCE] = {'area': '', 'quote': ''}
+        self.run_items(self.job())  # Never listed, so a later version of the advert can be.
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.run_items(self.job(text='Keep the books of accounts', title='Accounts officer', updated_at=NOW + timedelta(days=1)))
+        self.assertTrue(JobListing.objects.exists())
+        self.run_items(self.topic())
+        copy = KnowledgeItem.objects.create(kind='qa', title='Copy', slug='copy', source='forum', source_id='7')
+        copy.delete()
+        self.assertFalse(SourceRecord.objects.filter(deleted=True).exists())
 
     def test_a_calendar_that_becomes_one_announcement_leaves_its_deadlines_to_an_editor(self):
         KnowledgeItem.objects.create(source='newsletter', source_id='post-1#epf', kind='deadline', title='EPF', slug='epf', source_values={'kind': 'deadline'})
@@ -1061,7 +1118,7 @@ class IngestTests(TestCase):
 
     def command(self, *items, options=(), source='forum'):
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(type(self.adapter), 'calls', side_effect=lambda: iter(items)), patch.dict(SOURCES, {'forum': SOURCES['jobs']}):
+        with patch.object(type(self.adapter), 'calls', side_effect=lambda: iter(items)), patch.dict(SOURCES, {'forum': SOURCES['jobs'], 'library': SOURCES['jobs']}):
             try:
                 call_command('ingest_source', source, *options, stdout=out, stderr=err)
             except CommandError as error:
