@@ -24,9 +24,12 @@ DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
 # An image from before the question form has no table for what it sends, and a plain count would then fail.
 # LOCK takes the lock, or refuses. The shell that took it and what it starts hold it until they end. The file names the log.
 LOG=backups/load-$STAMP.log
+PART=load.dump.$STAMP-$$.part
 LOCK="cd $DIR
 exec 9<>load.lock
 flock -n 9 || { echo \"A load is already running. To follow it: ssh $BOX tail -n +1 -f \$(cat load.lock)\" >&2; exit 1; }"
+# A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
+ssh() { command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$@"; }
 HOLDS="$LOCK
 docker image inspect pattic-knowledge:live >/dev/null
 docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
@@ -63,16 +66,22 @@ If the box or Docker restarted during the load, the site stays down. Start it on
 # ssh itself ends with 255. A lower code is the box's own answer.
 ended() { [ "$1" -gt 127 ] || UNCHECKED=; exit "$1"; }
 START="cd $DIR && docker compose up -d --no-build --wait"
-SIZE=$(($(wc -c <"$DUMP")))
 
-step "2. Copy the dump to the box and start the load there"
+step "2. Copy the dump to the box"
+# Under a name of this run's own and without the lock. A copy that is cut off leaves only that file, and the next load removes it.
+trap 'exit 130' INT  # Also when ssh ends without an error.
+UPLOAD="cd $DIR
+umask 077
+cat >$PART
+[ \$(stat -c %s $PART) = $(($(wc -c <"$DUMP"))) ]"
+if [ "$DRY" ]; then box "$UPLOAD"
+else box_input "$UPLOAD" <"$DUMP" || stop "The dump did not arrive whole. Nothing was changed."; fi
+
+step "3. Start the load on the box and follow it. Ctrl-C ends the following only"
 # The site is down from before the backup until the swap, so the backup has everything that readers sent. If anything fails, the site
 # starts again on its own database. Cached pages and PDFs name the machine they were made on.
 LOAD="$LOCK
-(umask 077; : >$LOG)
-echo $DIR/$LOG >load.lock
-cat >load.dump
-[ \$(stat -c %s load.dump) = $SIZE ] || { echo 'The dump did not arrive whole. Nothing was changed.' | tee -a $LOG >&2; rm load.dump; exit 1; }
+umask 077
 setsid bash -c \"\$(cat <<'LOAD'
 set -euo pipefail
 DOWN= SWAPPED=
@@ -95,6 +104,9 @@ back() {
     exit 1
 }
 trap back EXIT
+echo $DIR/$LOG >load.lock
+mv $PART load.dump
+rm -f load.dump.*.part
 docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
 rm load.dump
 docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump
@@ -102,7 +114,7 @@ echo 'The site is down from now until the load is done.'
 SECONDS=0 DOWN=1
 docker compose stop pattic-knowledge
 # With -C an earlier backup is not written over: the name has the minute only.
-(umask 077; set -C; docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-load-$STAMP.dump)
+(set -C; docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-load-$STAMP.dump)
 echo 'Backup: $DIR/backups/before-load-$STAMP.dump'
 psql -d postgres -c 'set client_min_messages = warning' \\
     -c 'drop database if exists pattic_new' -c 'drop database if exists pattic_old' -c 'create database pattic_new'
@@ -118,19 +130,15 @@ echo \"The site is up again, on the new data. It was down for \$SECONDS seconds.
 psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'
 echo 'LOAD: done'
 LOAD
-)\" >>$LOG 2>&1 </dev/null &
+)\" >$LOG 2>&1 </dev/null &
 echo \$!"
 pid=
 if [ "$DRY" ]; then box "$LOAD"
 else
     UNCHECKED=1
-    trap 'exit 130' INT  # Also when ssh ends without an error.
-    pid=$(box_input "$LOAD" <"$DUMP") || ended $?
+    pid=$(box "$LOAD") || ended $?
 fi
-
-step "3. Follow the load. Ctrl-C ends the following only"
-# A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
-run ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$BOX" "cd $DIR
+run ssh -o BatchMode=yes "$BOX" "cd $DIR
 tail -n +1 -f --pid=$pid $LOG
 case \$(tail -n 1 $LOG) in 'LOAD: done') ;; 'LOAD: failed') exit 1 ;; *) exit 200 ;; esac" </dev/null || ended $?
 trap - INT

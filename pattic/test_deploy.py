@@ -17,7 +17,7 @@ HOST = 'pattic.folktaler.com'
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
-case "$name $*" in ssh*load.lock*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
+case "$name $*" in ssh*load.lock*|ssh*.part*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
 # What the box is asked to do with files is done, in a folder of the test.
 case "$name $*" in
     ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*)
@@ -25,13 +25,16 @@ case "$name $*" in
         script=${script//\\/opt\\/scribe\\/caddy.d/$TEST_BOX/live}
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
         exit ;;
-    ssh*load.lock*|ssh*--pid=*)
-        # INTERRUPT: the connection is closed, or a signal comes, while the load is followed.
-        case "$INTERRUPT $*" in 'closed '*--pid=*) exit 255 ;; [A-Z]*--pid=*) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;; esac
+    ssh*load.lock*|ssh*.part*|ssh*--pid=*)
+        # INTERRUPT: the connection is closed, or a signal comes, while the load is followed. Or the dump is cut off on its way.
+        case "$INTERRUPT $*" in 'cut '*'cat >load.dump.'*) exec < <(head -c 2) ;; 'closed '*--pid=*) exit 255 ;; [A-Z]*--pid=*) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;; esac
+        [ ! "$GONE" ] || [[ "$*" != *'mv load.dump.'* ]] || rm "$TEST_BOX"/kept/load.dump.*
         script=${*: -1}
         # The path stays as it is in what the script says.
         bash -c "${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}"
-        exit ;;
+        code=$?
+        case "$INTERRUPT $*" in 'cut '*'cat >load.dump.'*) exit 255 ;; esac
+        exit $code ;;
     docker*caddy*)
         if grep -q '^[[:space:]]*header @elsewhere X-' "$TEST_BOX/live/pattic-knowledge.caddy"; then echo 'Caddy file: open'; else echo 'Caddy file: closed'; fi >>"$CALLS"
         case "$REFUSED $*" in "validate "*validate*|"reload "*reload*) ! grep -qE '@elsewhere X-|^earlier' "$TEST_BOX/live/pattic-knowledge.caddy" ;; esac
@@ -101,7 +104,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '', 'GONE': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -156,7 +159,7 @@ class ScriptTests(SimpleTestCase):
             self.assertEqual((backup.read_text(), backup.stat().st_mode & 0o777, log.stat().st_mode & 0o777), ('what the site holds\n', 0o600, 0o600))
             self.assertIn(log.read_text(), output)
             self.assertTrue(log.read_text().endswith('\nLOAD: done\n'))
-            self.assertFalse((self.folder / 'box/kept/load.dump').exists())
+            self.assertEqual(list((self.folder / 'box/kept').glob('load.dump*')), [])
 
     def test_a_load_that_fails_starts_the_site_on_its_own_data(self):
         for breaks in [self.STOP, 'pg_dump', 'create database pattic_new', '-1 -f /tmp/load.sql', 'setup_pattic', self.SWAP]:
@@ -202,12 +205,43 @@ class ScriptTests(SimpleTestCase):
                 self.assertIn('The site is up again', said)
                 self.in_order((self.folder / 'calls').read_text().split("echo 'LOAD: done'\n")[1], self.STOP, 'setup_pattic', self.SWAP, self.START)
 
+    def test_a_dump_that_is_cut_off_changes_nothing_and_the_next_load_works(self):
+        code, output, calls = self.script('load-data.sh', INTERRUPT='cut')
+        self.assertEqual(code, 1)
+        self.assertIn('The dump did not arrive whole. Nothing was changed.\nSTOPPED (exit 1) at: 2. Copy the dump to the box\n', output)
+        self.assertNotRegex(output, 'has not said how|tail -n')
+        self.assertNotIn('docker compose cp', calls)
+        kept = self.folder / 'box/kept'
+        left, = kept.glob('load.dump*')
+        self.assertRegex(left.name, r'^load\.dump\.[\d-]+\.part$')
+        self.assertEqual((left.read_text(), left.stat().st_mode & 0o777), ('du', 0o600))
+        self.assertEqual(list((kept / 'backups').iterdir()), [])
+        subprocess.run(['flock', '-n', kept / 'load.lock', 'true'], check=True)
+        code, output, _ = self.script('load-data.sh', live=None, BAD_PATH='/api/knowledge/', PAGE='{"total": 1}')
+        self.assertEqual(code, 0, output)
+        self.assertIn('LOAD: done\n', output)
+        self.assertEqual(list(kept.glob('load.dump*')), [])
+
+    def test_no_lock_is_held_while_the_dump_is_on_its_way(self):
+        _, output, _ = self.script('load-data.sh', '--dry-run')
+        self.assertNotIn('flock', output.split('== 2.')[1].split('== 3.')[0])
+        calls = self.script('load-data.sh')[2]
+        self.assertEqual(len(re.findall('(?m)^ssh ', calls)), len(re.findall('(?m)^ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 ', calls)))
+        self.assertEqual(len(re.findall('(?m)^ssh ', calls)), 5)
+
+    def test_a_load_whose_dump_is_gone_ends_with_failed(self):
+        # A load that started in between has removed it.
+        code, output, calls = self.load(GONE='1')
+        self.assertEqual(code, 1)
+        self.assertIn('It was not stopped.\nLOAD: failed\n', output)
+        self.assertNotIn('docker compose cp', calls)
+
     def test_a_second_load_is_refused_while_one_runs(self):
         self.load(INTERRUPT='closed', WAITS='setup_pattic')
         code, output, calls = self.script('load-data.sh', '--force', live=None)
         self.assertEqual(code, 1)
         self.assertRegex(output, r'A load is already running\. To follow it: ssh root@178\.105\.172\.243 tail -n \+1 -f /opt/pattic-knowledge/backups/load-[\d-]+\.log\n')
-        self.assertNotIn('cat >load.dump', calls)
+        self.assertNotIn('.part', calls)
         self.assertTrue(self.wait_for_the_load().endswith('LOAD: done\n'))
 
     def test_a_load_that_is_cut_off_is_not_taken_for_done(self):
