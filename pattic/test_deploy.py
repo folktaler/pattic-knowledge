@@ -20,9 +20,8 @@ printf '%s %s\\n' "$name" "$*" >>"$CALLS"
 case "$name $*" in ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
 # What the box is asked to do with files is done, in a folder of the test.
 case "$name $*" in
-    ssh*launch.caddy*|ssh*start.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*)
+    ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*)
         script=${*: -1}
-        case "$LOST $script" in "1 "*'cp /opt/pattic-knowledge/start.caddy /opt'*) exit 255 ;; esac  # No connection for putting it back.
         script=${script//\\/opt\\/scribe\\/caddy.d/$TEST_BOX/live}
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
         exit ;;
@@ -90,7 +89,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'LOST': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -220,16 +219,6 @@ class ScriptTests(SimpleTestCase):
             code, _, calls = self.script('deploy.sh', live=live, **{**self.LAUNCHED, 'ROBOTS': ''})
             self.assertEqual((code, self.live(), (self.folder / 'box/kept/earlier.caddy').read_text()), (1, before, before))
             self.assertIn('launch.caddy pattic-knowledge.caddy', calls)
-            self.assertFalse((self.folder / 'box/kept/start.caddy').exists())
-        # The file could not be put back. The next run still has the good one, not the one that failed.
-        start = self.folder / 'box/kept/start.caddy'
-        output = self.script('deploy.sh', live=before, **{**self.LAUNCHED, 'ROBOTS': '', 'LOST': '1'})[1]
-        self.assertIn('Caddy did NOT take the earlier file back', output)
-        self.assertEqual((self.live(), start.read_text()), (self.LET_IN, before))
-        self.script('deploy.sh', live=None, **{**self.LAUNCHED, 'ROBOTS': ''})
-        self.assertEqual((self.live(), start.exists()), (before, False))
-        # Once a run has passed, nothing is left to put back.
-        self.assertEqual((self.script('deploy.sh', live=before, **self.LAUNCHED)[0], start.exists()), (0, False))
         # Refused by Caddy: the earlier file is back.
         self.assertEqual((self.script('deploy.sh', live=before, REFUSED='validate', **self.LAUNCHED)[0], self.live()), (1, before))
         # The setting is off again: the closed file.

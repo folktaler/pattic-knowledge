@@ -101,17 +101,15 @@ unchecked() {
 passed() {
     [ -z "$INTERRUPTED" ] || stop "Interrupted"
     UNCHECKED=
-    box "rm -f $DIR/start.caddy"
     trap - HUP INT PIPE TERM
 }
 # However the run ends, also with Ctrl-C or a lost session. So nothing here needs a terminal until the file is back.
 put_back() {
     trap '' HUP INT PIPE TERM
     if ! box "cp $UNCHECKED $CADDY/pattic-knowledge.caddy
-$RELOAD
-rm -f $DIR/start.caddy" >"$WORK/back" 2>&1; then
+$RELOAD" >"$WORK/back" 2>&1; then
         cat "$WORK/back" >&2
-        echo "Caddy did NOT take the earlier file back. On the box, copy $UNCHECKED to $CADDY/pattic-knowledge.caddy, then validate and reload Caddy." >&2
+        echo "Caddy did NOT take the earlier file back. On the box, copy $UNCHECKED to $CADDY/pattic-knowledge.caddy, validate and reload Caddy, and check the site. Do NOT run deploy.sh again before that. See \"Launch\" in the README." >&2
     elif [ "$LAUNCHED" ]; then
         echo "Caddy has the file from the start of this run again. Search engines are still let in at $PUBLIC." >&2
     else
@@ -207,11 +205,11 @@ print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'")
     [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
     [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
     [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
-    # A launched site stays open to search engines during a deploy, and keeps the file it has now unless step 12 passes. A start.caddy that
-    # is there already is from a run that could not put it back, so Caddy may have a bad file now. A first launch waits for step 14.
+    # A launched site stays open to search engines during a deploy, and keeps the file it has now unless step 12 passes. A first launch
+    # waits for step 14.
     if [ "$INDEXING" ]; then
         LAUNCHED=$(box "if grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag' $CADDY/pattic-knowledge.caddy 2>/dev/null; then
-    [ -e $DIR/start.caddy ] || cp $CADDY/pattic-knowledge.caddy $DIR/start.caddy
+    cp $CADDY/pattic-knowledge.caddy $DIR/start.caddy
     echo 1
 fi")
     fi

@@ -56,6 +56,12 @@ In this order:
 
 Later deploys leave search engines let in from start to end. Step 11 then installs the new Caddy file with the change already made, step 12 also checks what the Worker asks for, and step 14 has nothing to do. If step 12 fails or the run is interrupted before it has passed, the script puts back the Caddy file from the start of the run. Its last lines say whether that worked. If step 12 fails on a commit that changes the Caddy file and the image together, roll it back as a whole: also go back to the earlier image, with the steps in "Roll back".
 
+One case needs you first. If a deploy on a launched site fails and the script says that Caddy did NOT take the earlier file back, do not run `deploy.sh` again yet: it would take the file that failed for the good one.
+
+1. Copy the file that the message names back by hand. Use the Caddy commands in "Roll back", with that file in place of `earlier.caddy`.
+2. Check the site.
+3. Run `deploy.sh`.
+
 The way back, in this order:
 
 1. Take the Worker's route away. pattic.org is Ghost's again at once, its own `/robots.txt` included.
