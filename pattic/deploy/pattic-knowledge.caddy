@@ -1,5 +1,6 @@
 # pattic.folktaler.com: the PATTIC test site, open to anyone who has the address and closed to search engines.
 # OWNED BY /opt/pattic-knowledge on this box; source in folktaler/pattic-knowledge, pattic/deploy/.
+# deploy.sh leaves the "header" line out once PATTIC_INDEXING is on. See "Launch at pattic.org" in pattic/deploy/README.md.
 # It had a password until 27 December 2026. pattic/deploy/README.md says how to put it back.
 pattic.folktaler.com {
 	# On every answer. The site's own value (Django puts one on sitemap.xml) is dropped, so there is always exactly one.

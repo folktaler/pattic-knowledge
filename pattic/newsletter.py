@@ -23,6 +23,11 @@ def site_key():
     return settings.PATTIC_TURNSTILE_SITE_KEY if settings.PATTIC_TURNSTILE_SECRET_KEY else ''
 
 
+def sign_up_page():
+    """Where Ghost's own sign-up opens. Once this site's home page is pattic.org's, that has to be one of the pages that stay Ghost's."""
+    return f'https://pattic.org/{"topic/newsletters/" if settings.PATTIC_PUBLIC_HOST else ""}#/portal/signup'
+
+
 def call(url, data=None):
     request = urllib.request.Request(url, json.dumps(data).encode() if data else None, {
         'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; newsletter-sign-up/1.0)'})

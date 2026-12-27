@@ -59,15 +59,26 @@ verify() {
     styles=$(grep -o '/static/[^"]*\.css' "$WORK/home" | sort | sed -n 1p)
     get "$styles" styles
     get /sitemap.xml sitemap
-    grep -q "<loc>https://$SITE/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$SITE"
-    echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
+    grep -q "<loc>https://$PUBLIC/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$PUBLIC"
+    if [ "$INDEXING" ]; then
+        get /robots.txt robots
+        grep -qx "Sitemap: https://$PUBLIC/knowledge-sitemap.xml" "$WORK/robots" || stop "robots.txt does not name the sitemap"
+        echo "200 for the home page with the link to its source code, its styles, the sitemap and robots.txt, with X-Robots-Tag on none"
+    else
+        echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
+    fi
 }
-# get PATH FILE: it must answer 200 with one X-Robots-Tag. A new certificate can take a minute, so a failure is tried again.
+# get PATH FILE: it must answer 200 with one X-Robots-Tag, or with none once search engines are let in. A new certificate can take
+# a minute, so a failure is tried again.
 get() {
     local code
     code=$(site -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE$1")
     [ "$code" = 200 ] || stop "$1 answered $code, not 200"
     # The file holds the headers of every try. Only those of the last one count.
+    if [ "$INDEXING" ]; then
+        [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $1"
+        return 0
+    fi
     [ "$(tr -d '\r' <"$WORK/headers" | awk '/^HTTP\// {n = 0} tolower($0) == "x-robots-tag: noindex, nofollow" {n++} END {print n}')" = 1 ] ||
         stop "No X-Robots-Tag on $1"
 }
@@ -145,11 +156,25 @@ docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
+# The site itself says what .env makes of it: its official host, or -, and whether search engines are let in.
+LAUNCH="cd $DIR
+docker compose exec -T pattic-knowledge python manage.py shell -v0 -c 'from django.conf import settings
+print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'"
+PUBLIC=$SITE INDEXING=
+if [ "$DRY" ]; then box "$LAUNCH"
+else
+    said=$(box "$LAUNCH")
+    [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
+    [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
+    [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
+    echo "Official host: $PUBLIC. Open to search engines: ${BASH_REMATCH[2]}"
+fi
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
 # one is taken away, unless Caddy accepts it.
 box "cd $CADDY
 rm -f $DIR/earlier.caddy
 [ ! -e pattic-knowledge.caddy ] || cp pattic-knowledge.caddy $DIR/earlier.caddy
+${INDEXING:+sed -i '/^[[:space:]]*header X-Robots-Tag /d' $DIR/pattic-knowledge.caddy}
 cp $DIR/pattic-knowledge.caddy pattic-knowledge.caddy
 if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; }; then

@@ -34,7 +34,67 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## Verify
 
-`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. By hand, also open a record and use "Download PDF".
+`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each, or on none once `PATTIC_INDEXING` is on. By hand, also open a record and use "Download PDF".
+
+## Launch at pattic.org
+
+pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addresses below to this site and leaves every other one with Ghost. Three settings in `/opt/pattic-knowledge/.env` do the rest. Without them the site is the test site.
+
+| Setting | Value | What it does |
+| --- | --- | --- |
+| `PATTIC_PUBLIC_HOST` | `pattic.org` | Canonical links, `og:url`, the sitemap, the feed, structured data, the API and PDFs give `https://pattic.org` addresses, whichever address was asked for. Forms sent from pattic.org are accepted. "Subscribe" opens Ghost's sign-up on `/topic/newsletters/`, because the home page is no longer Ghost's. `/knowledge-sitemap.xml` answers. |
+| `PATTIC_INDEXING` | `on` | `deploy.sh` leaves the `X-Robots-Tag` header out of the Caddy file, and `/robots.txt` answers. It has no effect without `PATTIC_PUBLIC_HOST`. |
+| `PATTIC_PLAUSIBLE_DOMAIN` | `pattic.org, pattic.universe` | Visits are counted, under the two names that Ghost's pages use. `pattic.org` alone leaves the second one out. |
+
+In this order:
+
+1. If the newsletter box is on, add `pattic.org` to the hosts of its Turnstile widget.
+2. Add the three settings to `.env` on the box.
+3. Run `deploy.sh`. It says "Official host: pattic.org. Open to search engines: True", and checks the sitemap, `/robots.txt` and that no page has the header.
+4. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
+5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
+
+The way back, in this order:
+
+1. Take the Worker's route away. pattic.org is Ghost's again at once, its own `/robots.txt` included.
+2. Remove the three settings from `.env`.
+3. Run `deploy.sh`. The header is back, and the addresses name the host that was asked for. The site's name in Wagtail's settings stays pattic.org, which changes no page.
+
+### What the Worker sends here
+
+One route, `pattic.org/*`, and the Worker compares the path. A route cannot do it alone: `pattic.org/` does not match an address with a query, such as `/?utm_source=x`, and `pattic.org/law*` would also take a Ghost post called `/lawyers/`. "And below" means the address with and without its last `/`, and everything after that `/`.
+
+| Path | Match |
+| --- | --- |
+| `/` | exact, unless the query has `action` or `stripe` |
+| `/answers/` | and below |
+| `/updates/` | and below |
+| `/deadlines/` | and below |
+| `/courses/` | and below |
+| `/concepts/` | and below |
+| `/law/` | and below |
+| `/contributors/` | and below |
+| `/browse/` | and below |
+| `/api/` | and below |
+| `/mcp/` | and below |
+| `/static/` | and below |
+| `/compliance-calendar/` | exact, with and without the last `/` |
+| `/ask/` | exact, with and without the last `/` |
+| `/contact/` | exact, with and without the last `/` |
+| `/proudly-not-for-profit/` | exact, with and without the last `/` |
+| `/saved/` | exact, with and without the last `/` |
+| `/api-mcp/` | exact, with and without the last `/` |
+| `/feed/` | exact, with and without the last `/` |
+| `/newsletter/` | exact, and only `POST`: Ghost has a page there |
+| `/knowledge-sitemap.xml` | exact |
+| `/robots.txt` | exact |
+
+- **The home page with `?action=`** is Ghost's. Its unsubscribe links lead to `/?action=unsubscribe`, and its sign-in and sign-up links come back to the home page the same way. Ghost's script has to be there to finish them.
+- **The Worker** fetches `https://pattic.folktaler.com` with the same path, query, method, headers and body, and passes redirects on instead of following them (`redirect: 'manual'`).
+- **PDFs** are below `/answers/` and the other record paths.
+- **`/media/` and `/documents/`** serve uploaded files. The site has none now. Add both, "and below", with the first upload.
+- **The admin** stays at `https://pattic.folktaler.com/admin/`. Cloudflare already redirects `pattic.org/admin/` to the forum, before any Worker runs.
+- **Ghost** can no longer show a page or post whose address is one of these words.
 
 ## Put the password back
 
@@ -78,5 +138,5 @@ This restores the code only. Before every deploy and load the database is saved 
 - **Do not delete `.env`.** The database keeps the first password it was given, and a new `.env` holds another one. A key saved in the admin also becomes unreadable without its `SECRETS_KEY`.
 - **Service names.** The site shares the network `directus_default` with other projects. A service called `web` or `postgres` would answer for theirs.
 - **Backups.** The nightly off-site backup of the box does not include this site.
-- **No robots.txt.** `/robots.txt` answers 404. The `X-Robots-Tag` header is what keeps search engines from listing the site. Canonical addresses and the sitemap use the host that was asked for, so on this host they name this host.
+- **No robots.txt on the test site.** `/robots.txt` answers 404 until `PATTIC_INDEXING` is on. The `X-Robots-Tag` header is what keeps search engines from listing the site. Canonical addresses and the sitemap use the host that was asked for, so on this host they name this host.
 - **`/data.zip` answers 503.** The India Grants cron job that makes the file does not run here.

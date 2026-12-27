@@ -5,6 +5,16 @@ from grants.settings import *  # noqa: F403
 
 INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps']  # noqa: F405
 ROOT_URLCONF = 'pattic.urls'
+MIDDLEWARE = ['pattic.middleware.PublicHost', *MIDDLEWARE]  # noqa: F405
+
+# The official host of the site once it is launched, eg: pattic.org. While it is empty, addresses name the host that was asked for.
+PATTIC_PUBLIC_HOST = os.getenv('PATTIC_PUBLIC_HOST', '')
+if PATTIC_PUBLIC_HOST:
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, PATTIC_PUBLIC_HOST]  # noqa: F405
+    CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, f'https://{PATTIC_PUBLIC_HOST}']  # noqa: F405
+# "on" opens the site to search engines: /robots.txt answers, and deploy.sh leaves the noindex header out of the Caddy file. It has no
+# effect without the official host, or search engines would list the test address.
+PATTIC_INDEXING = bool(PATTIC_PUBLIC_HOST) and os.getenv('PATTIC_INDEXING', '') == 'on'
 
 # Where the source of this deployment can be downloaded. The AGPL asks for it once a changed version is public. The
 # footer of every page and the "API & MCP" page link to it, and show nothing while it is empty.

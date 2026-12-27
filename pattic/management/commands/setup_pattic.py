@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from django.conf import settings as django_settings
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand
@@ -91,6 +92,10 @@ class Command(BaseCommand):
             settings.navigation = [('link', {'label': label, 'url': f'/{path}/'})
                                    for label, path in zip(NAVIGATION, KIND_PATHS.values())]
         settings.save()
-        root = Site.objects.get(is_default_site=True).root_page
+        site = Site.objects.get(is_default_site=True)
+        if host := django_settings.PATTIC_PUBLIC_HOST:
+            site.hostname, site.port = host, 443
+            site.save()
+        root = site.root_page
         if not root.get_children().filter(slug='api-mcp').exists():
             root.add_child(instance=InformationPage(title='API & MCP', slug='api-mcp', body=API_PAGE.read_text()))

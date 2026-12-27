@@ -40,8 +40,8 @@ services:
       WAGTAILADMIN_BASE_URL: https://pattic.folktaler.com
       # Linked from every page. deploy.sh does not open the site without it.
       PATTIC_SOURCE_URL: https://github.com/folktaler/pattic-knowledge
-      # Empty: the test site counts no visits. The owner decided on 27 December 2026 to count none until launch.
-      PATTIC_PLAUSIBLE_DOMAIN: ''
+      # Empty unless .env sets it: the test site counts no visits. The owner decided on 27 December 2026 to count none until launch.
+      PATTIC_PLAUSIBLE_DOMAIN: ${PATTIC_PLAUSIBLE_DOMAIN:-}
     volumes:
       - media:/app/media
     networks:

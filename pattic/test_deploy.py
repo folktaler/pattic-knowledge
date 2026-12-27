@@ -21,6 +21,7 @@ case "$name $*" in ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" 
 case "$name $*" in
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
     ssh*"select count"*) echo "$RECORDS" ;;
+    ssh*PATTIC_INDEXING*) echo "$SAYS" ;;
     dig*) echo "$ADDRESS" ;;
     git*rev-parse*) echo abc1234 ;;
     git*archive*) tar -c -T /dev/null ;;
@@ -62,7 +63,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', **answers}
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -123,11 +124,33 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
 
+    def test_the_noindex_header_goes_only_once_the_site_says_so(self):
+        live, takes_out = 'docker tag .*pattic-knowledge:live', re.compile(r"(?m)^sed -i ('.*?X-Robots-Tag.*?') ")
+        page = 'PATTIC <link href="/static/a.css"> <a href="https://github.com/folktaler/pattic-knowledge">\n<loc>https://pattic.org/</loc>\n'
+        on = {'SAYS': 'pattic.org True', 'BAD_PATH': '', 'ROBOTS': '', 'PAGE': f'{page}Sitemap: https://pattic.org/knowledge-sitemap.xml'}
+        code, output, calls = self.script('deploy.sh', **on)
+        self.assertEqual(code, 0, output)
+        self.assertRegex(calls, live)
+        self.assertIn('/robots.txt', calls)
+        done = subprocess.run(['sed', takes_out.search(calls)[1].strip("'"), DEPLOY / 'pattic-knowledge.caddy'], capture_output=True, text=True, check=True)
+        self.assertEqual([line.strip() for line in done.stdout.splitlines() if 'X-Robots-Tag' in line], ['header_down -X-Robots-Tag'])
+        for wrong in [{'ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, {'PAGE': page}, {'SAYS': 'pattic.example True'}, {'SAYS': ''}, {'SAYS': 'pattic.org'}]:
+            with self.subTest(wrong=wrong):
+                code, _, calls = self.script('deploy.sh', **{**on, **wrong})
+                self.assertEqual(code, 1)
+                self.assertNotRegex(calls, live)
+        # The official host alone: the header stays, and so does its check.
+        for robots, code in [('x-robots-tag: noindex, nofollow', 0), ('', 1)]:
+            done, output, calls = self.script('deploy.sh', **{**on, 'SAYS': 'pattic.org False', 'ROBOTS': robots})
+            self.assertEqual((done, takes_out.search(calls)), (code, None), output)
+        self.assertNotRegex(self.script('deploy.sh')[2], takes_out)
+
     def test_the_site_opens_only_with_a_public_link_to_its_source_code(self):
         output = self.script('deploy.sh', '--dry-run')[1]
         self.assertLess(output.index('no link to the source code'), output.index('compose up -d --no-build'))
         self.assertIn('PATTIC_SOURCE_URL: https://github.com/folktaler/pattic-knowledge\n', (DEPLOY / 'compose.yaml').read_text())
-        self.assertIn("PATTIC_PLAUSIBLE_DOMAIN: ''\n", (DEPLOY / 'compose.yaml').read_text())  # The test site counts no visits.
+        # The test site counts no visits: .env does not set it there.
+        self.assertIn('PATTIC_PLAUSIBLE_DOMAIN: ${PATTIC_PLAUSIBLE_DOMAIN:-}\n', (DEPLOY / 'compose.yaml').read_text())
 
     def test_the_checks_sign_in_once_the_caddy_file_asks_for_a_password(self):
         folder = self.folder / 'deploy'
@@ -164,16 +187,27 @@ class HostTests(TestCase):
         self.assertNotRegex(caddy, 'basic_auth|import')
         self.assertRegex(caddy, r'(?m)^\theader X-Robots-Tag "noindex, nofollow"$')
 
+    def settings(self, names, env):
+        code = f'import json; from pattic import settings; print(json.dumps([getattr(settings, name) for name in {names}]))'
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True, cwd=DEPLOY.parents[1], env={
+            'PATH': os.environ['PATH'], 'DJANGO_SECRET_KEY': 'x', 'SECRETS_KEY': 'x', 'POSTGRES_PASSWORD': 'x', **env})
+        return json.loads(done.stdout)
+
+    def test_search_engines_are_let_in_only_at_the_official_host(self):
+        for host, indexing, expected in [('', '', False), ('', 'on', False), ('pattic.org', '', False), ('pattic.org', 'off', False), ('pattic.org', 'on', True)]:
+            with self.subTest(host=host, indexing=indexing):
+                hosts, origins, let_in = self.settings(['ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS', 'PATTIC_INDEXING'], {
+                    'PATTIC_PUBLIC_HOST': host, 'PATTIC_INDEXING': indexing, 'DJANGO_ALLOWED_HOSTS': HOST, 'CSRF_TRUSTED_ORIGINS': f'https://{HOST}'})
+                self.assertEqual((hosts, origins), ([HOST, *filter(None, [host])], [f'https://{name}' for name in (HOST, host) if name]))
+                self.assertIs(let_in, expected)
+
     def test_settings_from_the_compose_file(self):
         compose = (DEPLOY / 'compose.yaml').read_text()
         self.assertNotRegex(compose, r'(?m)^\s+ports:|ANTHROPIC')
         site = compose.split('\n  pattic-knowledge:\n')[1]
         env = {key: value.strip("'") for key, value in re.findall(r'(?m)^      ([A-Z_]+): (.+)$', site)}
         names = ['DEBUG', 'ALLOWED_HOSTS', 'SESSION_COOKIE_SECURE', 'CSRF_COOKIE_SECURE', 'SECURE_PROXY_SSL_HEADER', 'CSRF_TRUSTED_ORIGINS']
-        code = f'import json; from pattic import settings; print(json.dumps([getattr(settings, name) for name in {names}]))'
-        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True, cwd=DEPLOY.parents[1], env={
-            'PATH': os.environ['PATH'], 'DJANGO_SECRET_KEY': 'x', 'SECRETS_KEY': 'x', 'POSTGRES_PASSWORD': 'x', **env})
-        self.assertEqual(json.loads(done.stdout), [
+        self.assertEqual(self.settings(names, env), [
             False, [HOST, 'localhost'], True, True, ['HTTP_X_FORWARDED_PROTO', 'https'], [f'https://{HOST}']])
 
     @override_settings(ALLOWED_HOSTS=[HOST], SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'))

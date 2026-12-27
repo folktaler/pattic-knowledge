@@ -5,7 +5,7 @@ from django.urls import include, path
 from . import api, mcp, views
 from .choices import KIND_PATHS
 from .feeds import LatestFeed
-from .sitemaps import SITEMAPS
+from .sitemaps import SITEMAPS, knowledge_sitemap, robots
 
 urlpatterns = [
     path('', views.home, name='home'),
@@ -29,6 +29,8 @@ urlpatterns = [
     path('newsletter/', views.newsletter_sign_up, name='newsletter'),
     path('feed/', LatestFeed(), name='feed'),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='sitemap'),
+    path('knowledge-sitemap.xml', knowledge_sitemap, name='knowledge-sitemap'),
+    path('robots.txt', robots, name='robots'),
     path('api/', api.index, name='api-index'),
     path('api/knowledge/', api.knowledge, name='api-knowledge'),
     path('api/knowledge/<slug:slug>/', api.record, name='api-record'),

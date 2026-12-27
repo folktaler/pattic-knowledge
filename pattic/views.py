@@ -173,7 +173,7 @@ def home(request):
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'jobs': JobListing.open_now()[:6],
-        'turnstile_site_key': newsletter.site_key(),
+        'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(),
         'ld': seo.website(request),
     })
 

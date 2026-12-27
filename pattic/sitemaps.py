@@ -1,5 +1,8 @@
-"""sitemap.xml for the knowledge pages."""
+"""The sitemap of the knowledge pages, and robots.txt."""
+from django.conf import settings
 from django.contrib.sitemaps import Sitemap
+from django.contrib.sitemaps.views import sitemap
+from django.http import Http404, HttpResponse
 from django.urls import reverse
 
 from . import choices as c
@@ -32,3 +35,30 @@ class RecordSitemap(Sitemap):
 
 SITEMAPS = {'pages': PageSitemap, 'records': RecordSitemap(public.items), 'laws': RecordSitemap(public.law_areas),
             'contributors': RecordSitemap(public.contributors)}
+
+# At the official host this file takes the place of Ghost's own, so it repeats Ghost's rules and its sitemap.
+ROBOTS = '''User-agent: *
+Allow: /
+Disallow: /ghost/
+Disallow: /email/
+Disallow: /members/api/comments/counts/
+Disallow: /r/
+Disallow: /webmentions/receive/
+Disallow: /.ghost/analytics/api/
+
+Sitemap: https://{host}/sitemap.xml
+Sitemap: https://{host}/knowledge-sitemap.xml
+'''
+
+
+def robots(request):
+    if not settings.PATTIC_INDEXING:
+        raise Http404
+    return HttpResponse(ROBOTS.format(host=settings.PATTIC_PUBLIC_HOST), content_type='text/plain; charset=utf-8')
+
+
+def knowledge_sitemap(request):
+    """sitemap.xml under a name of its own: at the official host, /sitemap.xml is Ghost's."""
+    if not settings.PATTIC_PUBLIC_HOST:
+        raise Http404
+    return sitemap(request, SITEMAPS)
