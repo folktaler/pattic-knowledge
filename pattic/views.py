@@ -170,12 +170,9 @@ def home(request):
         'counts': sources, 'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
+        'jobs': JobListing.open_now()[:6],
         'ld': seo.website(request),
     })
-
-
-def jobs(request):
-    return render(request, 'pattic/jobs.html', {'jobs': JobListing.open_now()})
 
 
 SOURCE_BUTTONS = {c.Source.FORUM: 'Read the full post on the forum', c.Source.LIBRARY: 'Read it in the PATTIC Library',

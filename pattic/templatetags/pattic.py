@@ -37,8 +37,3 @@ def source_code_url():
 def days_to(day):
     """Days from today to a date, negative once it has passed. web's days_until takes a datetime."""
     return (day - timezone.localdate()).days if day else None
-
-
-@register.filter
-def kind_class(kind):
-    return 'kind kind-' + {'qa': 'qa', 'announcement': 'an', 'deadline': 'dl', 'course': 'co', 'concept': 'cn'}.get(kind, '')

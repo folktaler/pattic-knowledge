@@ -21,7 +21,6 @@ urlpatterns = [
     path('law/<slug:slug>/', views.law, name='law'),
     path('contributors/', views.contributors, name='contributors'),
     path('contributors/<slug:slug>/', views.contributor, name='contributor'),
-    path('jobs/', views.jobs, name='jobs'),
     path('saved/', views.saved, name='saved'),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='sitemap'),
     path('api/', api.index, name='api-index'),

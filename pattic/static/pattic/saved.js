@@ -2,7 +2,7 @@
 // on every list row, the kind and law of each item, and a page that lists them. Nothing leaves the browser.
 const buttons = document.querySelectorAll('[data-save]');
 const page = document.querySelector('[data-saved-page]');
-const KINDS = {qa: ['Q&A', 'qa'], announcement: ['Announcement', 'an'], deadline: ['Deadline', 'dl'], course: ['Course', 'co'], concept: ['Concept', 'cn']};
+const KINDS = {qa: 'Q&A', announcement: 'Announcement', deadline: 'Deadline', course: 'Course', concept: 'Concept'};
 const absolute = (path) => new URL(path, location.origin).href;
 
 const open = () => new Promise((resolve, reject) => {
@@ -30,13 +30,11 @@ async function init() {
     const link = el.querySelector('h3 a');
     link.href = item.url;
     link.textContent = item.title;
-    const [label, name] = KINDS[item.kind] || ['', ''];
-    const parts = {'[data-kind]': label, '[data-law]': item.law,
+    const parts = {'[data-kind]': KINDS[item.kind], '[data-law]': item.law,
       '[data-saved-at]': item.savedAt && `Saved ${new Date(item.savedAt).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})}`};
     for (const [selector, text] of Object.entries(parts)) {
       if (text) el.querySelector(selector).textContent = text; else el.querySelector(selector).remove();
     }
-    if (label) el.querySelector('[data-kind]').className = `kind kind-${name}`;
     const remove = el.querySelector('[data-remove]');
     remove.setAttribute('aria-label', `Remove ${item.title}`);
     remove.addEventListener('click', () => update('delete', item.url));

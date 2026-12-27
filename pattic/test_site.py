@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from datetime import timedelta
@@ -365,20 +367,15 @@ class OtherPageTests(SiteTestCase):
         response = self.client.get('/contributors/helpful-trust/')
         self.assertContains(response, 'Members: <a href="/contributors/asha-rao/">Asha Rao</a></p>')
 
-    def test_open_jobs_have_a_page_that_the_footer_links_to(self):
+    def test_home_links_open_jobs_to_aikyam_jobs(self):
         now = timezone.now()
         for number, fields in enumerate([{}, {'closes_at': now - timedelta(days=1)}, {'left_feed_at': now}, {'live': False}]):
             JobListing.objects.create(source_id=str(number), title=f'Accountant {number}', area='accounts',
                                       source_url=f'https://aikyamjobs.org/jobs/{number}', **fields)
-        response = self.client.get('/jobs/')
+        response = self.client.get('/')
         self.assertContains(response, 'href="https://aikyamjobs.org/jobs/0"')
         for number in '123':
             self.assertNotContains(response, f'Accountant {number}')
-        home = self.client.get('/').content.decode()
-        self.assertNotIn('Accountant', home)
-        self.assertIn('<a href="/jobs/">Finance jobs</a>', home.partition('<footer class="site-footer">')[2])
-        JobListing.objects.all().delete()
-        self.assertContains(self.client.get('/jobs/'), 'No open jobs at the moment.')
 
     @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-home'}})
     def test_home_is_kept_for_ten_minutes_for_visitors_only(self):
@@ -450,6 +447,61 @@ class PhoneTests(SiteTestCase):
         self.assertGreaterEqual(min(menu['top'], menu['left']), 0)
         self.assertLessEqual(menu['bottom'], screen['height'])
         self.assertLessEqual(menu['right'], screen['width'])
+
+
+class LookTests(SiteTestCase):
+    # The logo kit's own files: they are used as supplied, never edited.
+    KIT = {
+        'logo/pattic-logo-moss.svg': '1d79c2a42fa0b40262fd7a84d57d334fe95e21793b00c48dfbccf1a9f285609f',
+        'logo/pattic-logo-cream.svg': 'afe0c6e35e44072190cc43f42ef8a2fb49f54d5461ac9a1a737609ae4488d134',
+        'icon/favicon.ico': 'aed1cbb5935fc6b06af9d64c5613839f6c3eb3e707c37bee0700d565d451e66d',
+        'icon/favicon.svg': 'd2a62c0ebd2a31cf43803957bbbfb62bce81d94adc39a2fec0ded16bff32a045',
+        'icon/favicon-32.png': '9fa089d8c7909b31276a8e913ee42935c38527359d04df534c18f3c538c206e9',
+        'icon/apple-touch-icon.png': 'bb0303b5cef9d2ca197c0890a5e86e59ba6f2ff8780b120a270d32475ee6aecf',
+        'icon/icon-192.png': '5dfb9fa1d76044bda03b200f3cbcfaff9fa438538885dda248e9f14e38985b33',
+        'icon/icon-512.png': 'a6561eb1b13a40062b5d21cf6fff27bfea98dffc0e6bb8601abf6efaa48b9621',
+    }
+
+    def test_logo_and_icon_files_are_the_kits_own(self):
+        for name, digest in self.KIT.items():
+            with self.subTest(name=name), open(finders.find(f'pattic/{name}'), 'rb') as file:
+                self.assertEqual(hashlib.sha256(file.read()).hexdigest(), digest)
+
+    def test_every_page_has_the_logo_and_the_icon(self):
+        for path in ['/', '/browse/', '/answers/answer/']:
+            with self.subTest(path=path):
+                page = self.client.get(path)
+                self.assertContains(page, 'alt="PATTIC"', 4)  # Header and footer, each for a light and a dark page.
+                self.assertContains(page, 'rel="icon"', 2)
+                self.assertContains(page, 'rel="apple-touch-icon"', 1)
+
+    def test_colours_can_be_read_in_both_themes(self):
+        with open(finders.find('pattic/pattic.css')) as file:
+            tokens = dict(re.findall(r'^  --([\w-]+): (.+?);', file.read(), re.M))
+
+        def colour(name, theme):
+            value = tokens[name]
+            if other := re.fullmatch(r'var\(--([\w-]+)\)', value):
+                return colour(other[1], theme)
+            value = re.fullmatch(r'light-dark\(#(\w{6}), #(\w{6})\)', value)[theme]
+            return [int(value[i:i + 2], 16) for i in (0, 2, 4)]
+
+        def light(name, theme):
+            parts = [c / 255 / 12.92 if c / 255 <= .04045 else ((c / 255 + .055) / 1.055) ** 2.4 for c in colour(name, theme)]
+            return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2]
+
+        text = [(ink, paper, 4.5) for paper in ('background', 'card', 'muted', 'secondary', 'accent')
+                for ink in ('foreground', 'primary', 'muted-foreground', 'success', 'warning', 'danger')]
+        pairs = [*text, ('primary-foreground', 'primary', 4.5), ('danger-foreground', 'danger', 4.5),
+                 ('secondary-foreground', 'secondary', 4.5), ('input', 'background', 3), ('input', 'card', 3)]
+        for theme in (1, 2):
+            for ink, paper, least in pairs:
+                with self.subTest(theme=theme, ink=ink, paper=paper):
+                    low, high = sorted([light(ink, theme), light(paper, theme)])
+                    self.assertGreaterEqual((high + .05) / (low + .05), least)
+            for name in tokens:  # Grey: only the logo has a colour.
+                with self.subTest(theme=theme, name=name):
+                    self.assertLessEqual(max(colour(name, theme)) - min(colour(name, theme)), 12)
 
 
 class SetupTests(TestCase):

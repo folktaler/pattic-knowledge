@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="{% static 'pattic/icon/favicon.ico' %}" sizes="32x32">
+  <link rel="icon" href="{% static 'pattic/icon/favicon.svg' %}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{% static 'pattic/icon/apple-touch-icon.png' %}">
   <title>{% block title %}{{ settings.catalog.PipelineSettings.site_name }}{% endblock %}</title>
   {% block meta %}{% endblock %}
   <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -23,7 +25,7 @@
 
   <header class="site-header">
     <div class="container hstack">
-      <a class="brand unstyled notranslate" translate="no" href="{% url 'home' %}">{{ site.site_name }}</a>
+      <a class="brand site-logo" href="{% url 'home' %}">{% include 'pattic/includes/logo.html' %}</a>
       <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
       <nav aria-label="Main">
         <ul class="unstyled hstack gap-6">
@@ -82,7 +84,7 @@
   <footer class="site-footer">
     <div class="container row">
       <div class="col-4">
-        <p class="footer-brand notranslate" translate="no">{{ site.site_name }}</p>
+        <p class="site-logo">{% include 'pattic/includes/logo.html' %}</p>
         <p class="text-light"><small>People’s Alliance for Trust And Transparency in CSOs.</small></p>
         <p class="text-light"><small>This content is for educational purposes. Laws change. Check the source and consult a qualified professional for your own case.</small></p>
       </div>
@@ -93,7 +95,6 @@
             {% for item in site.navigation %}<li><a href="{{ item.value.url }}">{{ item.value.label }}</a></li>{% endfor %}
             <li><a href="{% url 'laws' %}">Laws</a></li>
             <li><a href="{% url 'contributors' %}">Contributors</a></li>
-            <li><a href="{% url 'jobs' %}">Finance jobs</a></li>
           </ul>
         </div>
         <div class="col-4">
