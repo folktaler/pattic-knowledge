@@ -16,7 +16,6 @@
           <button type="submit">Search</button>
         </fieldset>
       </form>
-      <div class="col-6"><a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a></div>
     </search>
     <div class="row">
       <div class="col-6">
@@ -53,7 +52,7 @@
         <ol class="unstyled grant-list">{% for item in announcements %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
       </section>{% endif %}
       {% if due %}<section aria-labelledby="due-heading">
-        <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Full calendar →</a></header>
+        <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Compliance calendar →</a></header>
         <ol class="unstyled grant-list">{% for item in due %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
       </section>{% endif %}
     </div>
@@ -92,7 +91,7 @@
 
     {% if jobs %}<div class="col-8">
       <section aria-labelledby="jobs-heading">
-        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/" target="_blank" rel="noopener">All jobs on Aikyam Jobs →<span class="visually-hidden"> (opens in a new tab)</span></a></header>
+        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></header>
         <ol class="unstyled grant-list">{% for job in jobs %}{% include 'pattic/includes/job-row.html' %}{% endfor %}</ol>
       </section>
     </div>{% endif %}

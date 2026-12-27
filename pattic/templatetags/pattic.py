@@ -1,6 +1,9 @@
+import re
+
 from django import template
 from django.conf import settings
 from django.utils import timezone
+from django.utils.safestring import mark_safe
 
 register = template.Library()
 
@@ -12,6 +15,9 @@ LANGUAGES = [('hi', 'हिन्दी'), ('en', 'English'), ('as', 'অসম�
              ('ne', 'नेपाली'), ('sa', 'संस्कृतम्'), ('mni-Mtei', 'ꯃꯩꯇꯩꯂꯣꯟ')]
 FIRST = ['hi', 'bn', 'ta', 'te', 'ml', 'kn', 'mr', 'gu']  # Named on the card; the rest are in the header's list.
 IN_FOOTER = ['hi', 'ta', 'ml', 'bn']
+
+WEB_LINK = re.compile(r'<a(?P<before>\s[^>]*?)?\shref="(?P<url>https?://(?P<host>[^"/?#]+)[^"]*)"(?P<after>[^>]*)>(?P<text>.*?)</a>', re.I | re.S)
+REL = re.compile(r'\srel="([^"]*)"')
 
 
 @register.simple_tag
@@ -42,3 +48,17 @@ def days_to(day):
 @register.filter
 def kind_class(kind):
     return 'kind kind-' + {'qa': 'qa', 'announcement': 'an', 'deadline': 'dl', 'course': 'co', 'concept': 'cn'}.get(kind, '')
+
+
+@register.filter
+def new_tab(html, host):
+    """Every link of a finished page that leaves this site opens in a new tab and says so: those in the templates, in the menus
+    that editors fill, and in the text of records, which India Grants' markdown and Django's urlize turn into links."""
+    def leaving(link):
+        if link['host'].lower() == host.lower():
+            return link[0]
+        attributes = (link['before'] or '') + link['after']
+        rel = [word for found in REL.findall(attributes) for word in found.split() if word != 'noopener']
+        return (f'<a href="{link["url"]}"{REL.sub("", attributes)} target="_blank" rel="{" ".join([*rel, "noopener"])}">{link["text"]}'
+                '<span class="visually-hidden"> (opens in a new tab)</span></a>')
+    return mark_safe(WEB_LINK.sub(leaving, html))

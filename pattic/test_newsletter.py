@@ -8,11 +8,12 @@ from urllib.error import HTTPError, URLError
 from django.test import override_settings
 
 from . import newsletter
+from .templatetags.pattic import new_tab
 from .test_site import SiteTestCase, browser_page
 
 # Cloudflare's published test keys. Nothing here reaches Cloudflare or pattic.org.
 KEYS = override_settings(PATTIC_TURNSTILE_SITE_KEY='1x00000000000000000000AA', PATTIC_TURNSTILE_SECRET_KEY='1x0000000000000000000000000000000AA')
-LINK = '<a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>'
+LINK = new_tab('<a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>', '')
 INTEGRITY, SEND = f'{newsletter.GHOST}/integrity-token/', f'{newsletter.GHOST}/send-magic-link/'
 
 

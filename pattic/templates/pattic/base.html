@@ -21,6 +21,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+  {% filter new_tab:request.get_host %}
   <a class="skip-link button" href="#main">Skip to content</a>
 
   <header class="site-header">
@@ -120,6 +121,7 @@
     </div>
     {% include 'pattic/includes/source-code.html' %}
   </footer>
+  {% endfilter %}
   <script>
     // As on library.pattic.org.
     function googleTranslateElementInit() {

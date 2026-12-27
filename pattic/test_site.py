@@ -11,6 +11,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
@@ -24,7 +25,7 @@ from catalog.models import InformationPage, PipelineSettings
 from . import pdf, public
 from .choices import KIND_PATHS, Kind
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
-from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED
+from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED, new_tab
 
 
 @contextmanager
@@ -380,13 +381,34 @@ class OverTests(SiteTestCase):
 
 class OtherPageTests(SiteTestCase):
     def test_a_question_can_be_asked_from_the_header_and_where_a_search_ends(self):
-        button = '<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>'
-        for url, count in [('/', 1), ('/answers/', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
+        button = new_tab('<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>', '')
+        for url, count in [('/', 0), ('/answers/', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
             for place in ['class="button small ask"', 'role="menuitem" class="button"']:
                 self.assertContains(page, place, 1, msg_prefix=url)
+
+    def test_links_that_leave_the_site_open_in_a_new_tab_and_the_others_do_not(self):
+        self.item('qa', 'Where is the form?', 'form', law_area=self.fcra, credited=[self.org], source='forum', source_id='7',
+                  source_url='https://forum.pattic.org/t/form/7', answered_at=timezone.now(),
+                  body='See [the **form**](https://fcraonline.nic.in/a?b=1&c=2), www.incometax.gov.in, a@example.org or '
+                       '[our answer](http://testserver/answers/answer/).')
+        KnowledgeItem.objects.filter(slug='fc-4').update(portal='https://fcraonline.nic.in/home')
+        Contributor.objects.filter(slug='helpful-trust').update(url='https://helpful.example/')
+        seen = set()
+        for url in ['/', '/answers/form/', '/deadlines/fc-4/', '/contributors/helpful-trust/', '/contact/', '/proudly-not-for-profit/',
+                    '/browse/?q=zzzz', '/saved/']:
+            for link in BeautifulSoup(self.client.get(url).content, 'html.parser').find_all('a'):
+                href = link.get('href', '')
+                away = href.startswith('http') and urlsplit(href).netloc != 'testserver'
+                with self.subTest(url=url, href=href):
+                    self.assertEqual((link.get('target'), 'noopener' in link.get('rel', []), link.text.count('(opens in a new tab)')),
+                                     ('_blank', True, 1) if away else (None, 'noopener' in link.get('rel', []), 0))
+                seen.add(href)
+        self.assertLessEqual({'https://fcraonline.nic.in/a?b=1&c=2', 'https://www.incometax.gov.in', 'mailto:a@example.org',
+                              'http://testserver/answers/answer/', 'https://fcraonline.nic.in/home', 'https://helpful.example/',
+                              'https://forum.pattic.org/t/form/7', 'https://forum.pattic.org/'}, seen)
 
     def test_calendar_shows_each_due_date_on_its_day(self):
         day = self.today + timedelta(days=10)
@@ -411,7 +433,7 @@ class OtherPageTests(SiteTestCase):
         response = self.client.get('/')
         self.assertContains(response, '<a class="unstyled" href="https://aikyamjobs.org/jobs/0" target="_blank" rel="noopener">Accountant 0'
                                       '<span class="visually-hidden"> (opens in a new tab)</span></a>', html=True)
-        self.assertContains(response, 'href="https://aikyamjobs.org/" target="_blank" rel="noopener"')
+        self.assertContains(response, new_tab('<a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a>', ''), html=True)
         page = response.content.decode()
         order = [page.index(f'id="{name}-heading"') for name in ['qa', 'an', 'due', 'type', 'jobs']]
         self.assertEqual(order, sorted(order))
@@ -571,17 +593,18 @@ class SetupTests(TestCase):
         with override_settings(PATTIC_SOURCE_URL=''):
             self.assertNotContains(self.client.get('/api-mcp/'), 'Source code')
         with override_settings(PATTIC_SOURCE_URL='https://code.example/pattic'):
-            self.assertContains(self.client.get('/api-mcp/'), '<a href="https://code.example/pattic">Source code</a>')
-            # In the footer of every page, also of those that India Grants serves.
+            self.assertContains(self.client.get('/api-mcp/'), new_tab('<p class="mt-8"><a href="https://code.example/pattic">Source code</a></p>', ''), html=True)
+            # In the footer of every page, also of those that India Grants serves, whose links open as they do there.
             link = ('<p class="text-light"><small><a href="https://code.example/pattic">Source code</a> (AGPL-3.0). Built on '
                     '<a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</small></p>')
             for path in ['/', '/browse/', '/law/', '/saved/', '/api-mcp/', '/grants/', '/institutions/', '/calendar/', '/fields/']:
                 with self.subTest(path=path):
                     page = self.client.get(path).content.decode()
-                    self.assertInHTML(link, page, 1)
+                    theirs = path in ['/grants/', '/institutions/', '/calendar/', '/fields/']
+                    self.assertInHTML(link if theirs else new_tab(link, ''), page, 1)
                     # The last two lines, below the columns: this one, then the credit.
-                    self.assertRegex(page, r'(?s)</nav>\s*</div>\s*<div class="container mt-8">\s*<p[^>]*><small><a href="https://code.example/pattic">.*?</p>'
-                                           r'\s*<p[^>]*><small><a[^>]*>A Proudly Not for profit [^<]*</a></small></p>\s*</div>\s*</footer>')
+                    self.assertRegex(page, r'(?s)</nav>\s*</div>\s*<div class="container mt-8">\s*<p[^>]*><small><a href="https://code.example/pattic"[^>]*>.*?</p>'
+                                           r'\s*<p[^>]*><small><a[^>]*>A Proudly Not for profit [^<]*(<span[^<]*</span>)?</a></small></p>\s*</div>\s*</footer>')
 
     def test_the_india_grants_layout_is_theirs_with_one_line_more(self):
         theirs, ours = [(settings.BASE_DIR / app / 'templates/web/base.html').read_text() for app in ('web', 'pattic')]

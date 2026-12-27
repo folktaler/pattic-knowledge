@@ -9,6 +9,7 @@ from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase
 
 from . import documents
+from .templatetags.pattic import new_tab
 
 SECTION = '''<section id="not-for-profit"><h2>Proudly Not For Profit</h2><div class="sec-intro"><p>We are proud.</p></div>
 <p class="nfp__stmt">T4G is registered.</p><dl class="facts"><dt>CIN</dt><dd>U1</dd><dt>PAN</dt><dd>A1</dd></dl>
@@ -61,19 +62,19 @@ class PagesTests(TestCase):
         for text in [about['heading'], about['intro'], about['statement'], *(word for fact in about['facts'] for word in fact)]:
             self.assertContains(page, text)
         self.assertEqual([(name, len(rows)) for name, rows in about['documents']], [('Tax status', 3), ('Company registration', 7), ('CSR', 1)])
-        self.assertContains(page, '<a href="https://aikyamhq.com/#not-for-profit">All documents</a>')
+        self.assertContains(page, new_tab('<a href="https://aikyamhq.com/#not-for-profit">All documents</a>', ''), html=True)
         for title, url in [row for _, rows in about['documents'] for row in rows]:
             self.assertContains(page, title)
             self.assertContains(page, f'href="{url.replace("&", "&amp;")}"', 1)
 
     def test_contact_and_the_footer(self):
-        self.assertContains(self.client.get('/contact/'), '<a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a>')
+        self.assertContains(self.client.get('/contact/'), new_tab('<a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a>', ''), html=True)
         credit = ('<p class="text-light"><small><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani '
                   'Philanthropies</a></small></p>')
         for path in ['/', '/browse/', '/contact/', '/proudly-not-for-profit/', '/grants/']:
             with self.subTest(path=path):
                 page = self.client.get(path).content.decode()
-                self.assertInHTML(credit, page, 1)
+                self.assertInHTML(credit if path == '/grants/' else new_tab(credit, ''), page, 1)
                 self.assertGreater(page.index('A Proudly Not for profit'), page.rindex('mosaichq.org') if 'mosaichq.org' in page else 0)
         for path in ['/contact/', '/proudly-not-for-profit/']:
             self.assertContains(self.client.get('/'), f'<li><a href="{path}">')
