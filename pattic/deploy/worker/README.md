@@ -72,6 +72,6 @@ The next `deploy --env=""` puts the route back. To go back for good, continue wi
 
 ## When this site is down
 
-The site is down when it does not answer, or answers 502, 503 or 504. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, on every address of ours: a short page, "PATTIC will be back shortly", with status 503. The owner approved its words. Other methods get the failure as it is. The Worker logs each one.
+The site is down when it does not answer, or answers 502, 503 or 504. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, on every address of ours but two: a short page, "PATTIC will be back shortly", with status 503. The owner approved its words. For `/robots.txt` it sends Ghost's own, because an error there would stop search engines on all of pattic.org. `/knowledge-sitemap.xml` gets a plain 503. Other methods get the failure as it is. The Worker logs each one.
 
 A 404 or 500 is this site's own error page and is passed on. So is a 503 for an address that ends in `.pdf`: only the PDF service is down then. Ghost's failures are left alone.
