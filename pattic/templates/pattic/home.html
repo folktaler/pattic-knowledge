@@ -43,10 +43,6 @@
 <div class="container">
   <div class="row home-sections">
     <div class="col-8">
-      {% if due %}<section aria-labelledby="due-heading">
-        <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Full calendar →</a></header>
-        <ol class="unstyled grant-list">{% for item in due %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
-      </section>{% endif %}
       {% if answers %}<section aria-labelledby="qa-heading">
         <header class="hstack justify-between results-heading"><h2 id="qa-heading">Latest answers</h2><a href="{% url 'answers' %}">All Q&amp;A →</a></header>
         <ol class="unstyled grant-list">{% for item in answers %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
@@ -55,15 +51,9 @@
         <header class="hstack justify-between results-heading"><h2 id="an-heading">Announcements</h2><a href="{% url 'updates' %}">All announcements →</a></header>
         <ol class="unstyled grant-list">{% for item in announcements %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
       </section>{% endif %}
-      {% if jobs %}<section aria-labelledby="jobs-heading">
-        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></header>
-        <ul class="unstyled job-cards">
-          {% for job in jobs %}<li class="card">
-            <h3 class="title clamp"><a class="unstyled" href="{{ job.source_url }}" rel="noopener">{{ job.title }}</a></h3>
-            <p class="meta">{{ job.get_area_display }}{% if job.location %} · {{ job.location }}{% endif %}</p>
-            {% if job.closes_at %}<p class="meta">Closes <time datetime="{{ job.closes_at|date:'c' }}">{{ job.closes_at|date:"j M Y" }}</time></p>{% endif %}
-          </li>{% endfor %}
-        </ul>
+      {% if due %}<section aria-labelledby="due-heading">
+        <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Full calendar →</a></header>
+        <ol class="unstyled grant-list">{% for item in due %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
       </section>{% endif %}
     </div>
 
@@ -87,6 +77,13 @@
         <a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>
       </section>
     </aside>
+
+    {% if jobs %}<div class="col-8">
+      <section aria-labelledby="jobs-heading">
+        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/" target="_blank" rel="noopener">All jobs on Aikyam Jobs →<span class="visually-hidden"> (opens in a new tab)</span></a></header>
+        <ol class="unstyled grant-list">{% for job in jobs %}{% include 'pattic/includes/job-row.html' %}{% endfor %}</ol>
+      </section>
+    </div>{% endif %}
   </div>
 </div>
 {% endblock %}

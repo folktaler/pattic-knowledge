@@ -100,19 +100,9 @@ button.link {
 /* Rows carry whole sentences, such as who has to file, so a label may take more than one line. */
 .grant-list > li .meta > :not(:first-child, .badge) { white-space: normal; border-radius: var(--radius-large); }
 
-.job-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-5);
-
-  li { margin: 0; padding: var(--space-4); }
-  h3.title { font-size: var(--text-6); margin-bottom: var(--space-2); }
-  p { margin: 0; }
-}
-
 .home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
+.home-sections > aside + div { margin-top: calc(var(--space-14) - var(--grid-gap)); }
 .index-columns { column-gap: var(--space-16); }
 .index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
 .site-footer a + p { margin-top: var(--space-4); }

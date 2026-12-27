@@ -1,0 +1,16 @@
+<li>
+  <article class="row">
+    <div class="col-9">
+      <h3 class="title clamp"><a class="unstyled" href="{{ job.source_url }}" target="_blank" rel="noopener">{{ job.title }}<span class="visually-hidden"> (opens in a new tab)</span></a></h3>
+      <div class="meta hstack gap-2 mb-2">
+        <span class="kind">{{ job.get_area_display }}</span>
+        {% if job.location %}<span>{{ job.location }}</span>{% endif %}
+      </div>
+    </div>
+    {% if job.closes_at or job.published_at %}<div class="col-3">
+      <div class="vstack gap-1">
+        <span>{% if job.closes_at %}<span class="text-light">Closes</span> <time datetime="{{ job.closes_at|date:'c' }}">{{ job.closes_at|date:"j M Y" }}</time>{% else %}<span class="text-light">Published</span> <time datetime="{{ job.published_at|date:'c' }}">{{ job.published_at|date:"j M Y" }}</time>{% endif %}</span>
+      </div>
+    </div>{% endif %}
+  </article>
+</li>

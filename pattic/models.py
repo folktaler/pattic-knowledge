@@ -280,7 +280,7 @@ class Credit(Orderable):
 
 
 class JobListing(EditorialRecord, index.Indexed):
-    """A finance job on Aikyam Jobs, shown as a card that links there. The feed owns every field except the area."""
+    """A finance job on Aikyam Jobs, shown as a row that links there. The feed owns every field except the area."""
     source_id = models.CharField('source ID', max_length=100, unique=True)
     title = models.CharField(max_length=500)
     area = models.CharField(max_length=32, choices=c.JobArea.choices)

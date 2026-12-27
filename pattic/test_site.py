@@ -373,7 +373,12 @@ class OtherPageTests(SiteTestCase):
             JobListing.objects.create(source_id=str(number), title=f'Accountant {number}', area='accounts',
                                       source_url=f'https://aikyamjobs.org/jobs/{number}', **fields)
         response = self.client.get('/')
-        self.assertContains(response, 'href="https://aikyamjobs.org/jobs/0"')
+        self.assertContains(response, '<a class="unstyled" href="https://aikyamjobs.org/jobs/0" target="_blank" rel="noopener">Accountant 0'
+                                      '<span class="visually-hidden"> (opens in a new tab)</span></a>', html=True)
+        self.assertContains(response, 'href="https://aikyamjobs.org/" target="_blank" rel="noopener"')
+        page = response.content.decode()
+        order = [page.index(f'id="{name}-heading"') for name in ['qa', 'an', 'due', 'type', 'jobs']]
+        self.assertEqual(order, sorted(order))
         for number in '123':
             self.assertNotContains(response, f'Accountant {number}')
 
