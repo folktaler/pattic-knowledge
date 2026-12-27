@@ -13,9 +13,8 @@ export default {
 		const url = new URL(request.url);
 		// Only a preview has another host: the route is pattic.org/*.
 		const preview = url.hostname !== PUBLIC_HOST;
-		if (!isOurs(request.method, url)) {
-			return preview ? new Response('Ghost answers this address.\n', { headers: { 'X-Robots-Tag': 'noindex, nofollow' } }) : fetch(request);
-		}
+		const askGhost = () => preview ? new Response('Ghost answers this address.\n', { headers: { 'X-Robots-Tag': 'noindex, nofollow' } }) : fetch(request);
+		if (!isOurs(request.method, url)) return askGhost();
 
 		const asked = new Request(new URL(url.pathname + url.search, ORIGIN), request);
 		asked.headers.set('X-Pattic-Host', PUBLIC_HOST); // Without it the site answers with noindex.
@@ -30,7 +29,11 @@ export default {
 		}
 		if (problem) {
 			console.error(JSON.stringify({ message: 'The knowledge site is down', path: url.pathname, problem }));
-			if (['GET', 'HEAD'].includes(request.method)) answer = backSoon(request.method);
+			if (['GET', 'HEAD'].includes(request.method)) {
+				// An error here would stop search engines on all of pattic.org, and Ghost has a robots.txt of its own.
+				if (url.pathname === '/robots.txt') return askGhost();
+				answer = backSoon(request.method, url.pathname);
+			}
 		}
 
 		const location = answer.headers.get('Location');
