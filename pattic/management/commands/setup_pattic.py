@@ -9,7 +9,7 @@ from wagtail.models import Site, Workflow, WorkflowContentType
 from catalog.models import InformationPage, PipelineSettings
 from pattic.choices import KIND_PATHS
 from pattic.ingest import known_contributor
-from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea
+from pattic.models import Contributor, JobListing, KnowledgeItem, LawArea, SearchText
 
 # Slug: name, description. The description is printed on the law's page and tells the LLM step what belongs there.
 LAW_AREAS = {
@@ -59,6 +59,8 @@ class Command(BaseCommand):
                     content_type=content_type, codename__in=[f'{a}_{model._meta.model_name}' for a in actions
                                                              if (a, model) != ('add', JobListing)]))  # The feed adds jobs.
             WorkflowContentType.objects.update_or_create(content_type=content_type, defaults={'workflow': workflow})
+        # It has no drafts and shows at once, so only those who may publish change it.
+        Group.objects.get(name='Moderators').permissions.add(*Permission.objects.filter(content_type=ContentType.objects.get_for_model(SearchText)))
         for slug, (name, description) in LAW_AREAS.items():
             area, created = LawArea.objects.get_or_create(slug=slug, defaults={'name': name})
             describe = description and area.live and not area.description and not area.revisions.exclude(user=None).exists()

@@ -7,7 +7,7 @@ from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
 
 from .choices import NO_KIND, Kind
-from .models import Contributor, JobListing, KnowledgeItem, LawArea
+from .models import Contributor, JobListing, KnowledgeItem, LawArea, SearchText
 
 
 class KnowledgeItemFilterSet(WagtailFilterSet):
@@ -61,11 +61,17 @@ class JobListingViewSet(SnippetViewSet):
     list_filter = ['area', 'live']
 
 
+class SearchTextViewSet(SnippetViewSet):
+    model = SearchText
+    icon = 'search'
+    list_display = ['path', 'seo_title', 'search_description']
+
+
 class KnowledgeViewSetGroup(SnippetViewSetGroup):
     menu_label = 'Knowledge'
     menu_icon = 'doc-full'
     menu_order = 90
-    items = (KnowledgeItemViewSet, ContributorViewSet, JobListingViewSet, LawAreaViewSet)
+    items = (KnowledgeItemViewSet, ContributorViewSet, JobListingViewSet, LawAreaViewSet, SearchTextViewSet)
 
 
 register_snippet(KnowledgeViewSetGroup)

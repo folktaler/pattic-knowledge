@@ -6,7 +6,7 @@
   <link rel="icon" href="{% static 'pattic/icon/favicon.ico' %}" sizes="32x32">
   <link rel="icon" href="{% static 'pattic/icon/favicon.svg' %}" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{% static 'pattic/icon/apple-touch-icon.png' %}">
-  <title>{% block title %}{{ settings.catalog.PipelineSettings.site_name }}{% endblock %}</title>
+  {% search_text as search %}<title>{% if search.seo_title %}{{ search.seo_title }} · {{ site.site_name }}{% else %}{% block title %}{{ settings.catalog.PipelineSettings.site_name }}{% endblock %}{% endif %}</title>
   {% block meta %}{% endblock %}
   <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="preload" href="{% static 'web/fonts/geist/latin.woff2' %}" as="font" type="font/woff2" crossorigin>

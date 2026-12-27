@@ -2,6 +2,7 @@
 import re
 
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -19,6 +20,10 @@ from catalog.fields import ChoiceArrayField, LinesArrayField
 from catalog.models import EditorialRecord, validate_slug
 
 from . import choices as c
+
+# As on Wagtail's pages.
+SEARCH_TITLE_HELP = 'The name of the page displayed on search engine results as the clickable headline.'
+SEARCH_DESCRIPTION_HELP = 'The descriptive text displayed underneath a headline in search engine results.'
 
 # Fields that automated filling may set, and that an editor's change therefore protects.
 FIELDS_MANAGED = ('kind', 'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'status', 'credits', 'applies_to',
@@ -116,11 +121,9 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
                                      verbose_name='sections of law cited', help_text='One per line.')
     status = models.CharField(max_length=16, choices=c.Status.choices, default=c.Status.NEEDS_REVIEW)
     last_verified_at = models.DateTimeField(null=True, blank=True)
-    # Named and explained as on Wagtail's pages. Only editors fill them: automated filling does not know them.
-    seo_title = models.CharField('search title', max_length=255, blank=True, default='', db_default='', help_text=(
-        'The name of the page displayed on search engine results as the clickable headline. If empty: the title.'))
-    search_description = models.TextField(blank=True, default='', db_default='', help_text=(
-        'The descriptive text displayed underneath a headline in search engine results. If empty: the summary.'))
+    # Named as on Wagtail's pages. Editors and write_search_fields fill them. The ingest does not know them.
+    seo_title = models.CharField('search title', max_length=255, blank=True, default='', db_default='', help_text=f'{SEARCH_TITLE_HELP} If empty: the title.')
+    search_description = models.TextField(blank=True, default='', db_default='', help_text=f'{SEARCH_DESCRIPTION_HELP} If empty: the summary.')
 
     asked_at = models.DateTimeField(null=True, blank=True)
     answered_at = models.DateTimeField(null=True, blank=True)
@@ -327,6 +330,24 @@ class JobListing(EditorialRecord, index.Indexed):
         """Published jobs that are still in the feed and have not closed."""
         return cls.objects.filter(models.Q(closes_at=None) | models.Q(closes_at__gt=timezone.now()),
                                   live=True, left_feed_at=None)
+
+
+class SearchText(models.Model):
+    """The search title and description of a page that is not a record, eg: a law area or a list."""
+    path = models.CharField('page', max_length=255, unique=True, validators=[RegexValidator(r'^/(?:[a-z0-9-]+/)*$', 'Write it like this: /law/fcra/')],
+                            help_text='The address of the page on this site, eg: /law/fcra/. The home page is /.')
+    seo_title = models.CharField('search title', max_length=255, blank=True, help_text=SEARCH_TITLE_HELP)
+    search_description = models.TextField(blank=True, help_text=SEARCH_DESCRIPTION_HELP)
+
+    panels = [FieldPanel('path'), FieldPanel('seo_title'), FieldPanel('search_description')]
+
+    class Meta:
+        ordering = ['path']
+        verbose_name = 'search text of a page'
+        verbose_name_plural = 'search texts of pages'
+
+    def __str__(self):
+        return self.path
 
 
 class SourceRecord(models.Model):

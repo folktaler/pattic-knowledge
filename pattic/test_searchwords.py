@@ -1,0 +1,186 @@
+import csv
+import tempfile
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from bs4 import BeautifulSoup
+from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
+
+from catalog.llm import LLMError
+from catalog.models import PipelineSettings
+
+from . import searchwords
+from .models import KnowledgeItem, LawArea, SearchText, SourceRecord
+
+FORUM, LIBRARY = 'https://forum.pattic.org/t/renewal/7', 'https://library.pattic.org/books/labour'
+GOOD = {'title': 'How do I renew under section 16?', 'description': 'Apply in Form FC-3C, six months before it ends.'}
+
+
+class SearchesTests(SimpleTestCase):
+    def test_addresses_of_the_same_page_are_one(self):
+        for url in [FORUM, f'{FORUM}/3', f'{FORUM}?page=2', 'https://forum.pattic.org/t/7', 'http://www.forum.pattic.org/t/an-older-name/7/']:
+            self.assertEqual(searchwords.address(url), 'forum.pattic.org/t/7', url)
+        self.assertEqual(searchwords.address('https://library.pattic.org/books/a/page/b#bkmrk-q1'), 'library.pattic.org/books/a/page/b')
+
+    def test_a_search_is_won_at_the_top_and_only_if_it_was_seen_often_enough(self):
+        self.assertEqual(searchwords.won({'a': (10, 3.0), 'b': (9, 1.0), 'c': (500, 3.1)}), ['a'])
+
+
+@override_settings(ANTHROPIC_API_KEY='unused')
+class WriteSearchFieldsTests(TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.asked, self.answers = [], {}
+        self.enterContext(patch('catalog.llm._anthropic', side_effect=self.respond))
+        self.area = LawArea.objects.create(name='FCRA', slug='fcra')
+        self.renewal = self.record('How to renew?', body='Apply under section 16 in Form FC-3C, six months before the registration ends.')
+
+    def respond(self, secret, model, prompt, schema, text):
+        self.asked.append((prompt, text))
+        answer = next((answer for part, answer in self.answers.items() if part in text), GOOD)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, {'input_tokens': 5}
+
+    def record(self, title, kind='qa', source='forum', source_url=FORUM, status='needs_review', **values):
+        item = KnowledgeItem(kind=kind, title=title, source=source, source_id=title, source_url=source_url, status=status,
+                             **{'summary': 'A summary.', 'body': 'An answer.', 'law_area': self.area, 'live': False, **values})
+        item.full_clean()
+        item.save()
+        item.save_revision(automated=True)
+        return item
+
+    def run_command(self, *options, searches=(), keywords=()):
+        for name, columns, rows in [('searches', 'url query impressions clicks ctr position', searches), ('keywords', 'page phrase volume', keywords)]:
+            (self.folder / name).write_text('\n'.join('\t'.join(map(str, row)) for row in [columns.split(), *rows]) + '\n')
+        out = StringIO()
+        call_command('write_search_fields', '--searches', str(self.folder / 'searches'), '--keywords', str(self.folder / 'keywords'),
+                     '--report', str(self.folder / 'report'), *options, stdout=out, stderr=out)
+        with open(self.folder / 'report', newline='') as file:
+            return out.getvalue(), {row['page']: row for row in csv.DictReader(file, delimiter='\t')}
+
+    def fields(self, item):
+        draft = KnowledgeItem.objects.get(pk=item.pk).get_latest_revision_as_object()
+        return draft.seo_title, draft.search_description
+
+    def test_a_record_gets_them_in_its_draft_from_its_own_text_and_the_searches_for_its_original(self):
+        search = 'fcra renewal "form fc-3c"'
+        out, report = self.run_command('--only', 'records', searches=[(f'{FORUM}/2', search, 40, 1, 0.1, 12.0), (LIBRARY, 'wages', 9, 0, 0, 5.0)])
+        self.assertEqual(self.fields(self.renewal), tuple(GOOD.values()))
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.live, item.seo_title, item.latest_revision.user_id, self.latest().protected_fields), (False, '', None, []))
+        [(prompt, text)] = self.asked
+        self.assertTrue(prompt.startswith('Every name, number, date, section and claim you write must already be in the text of the page.\n\n'))
+        self.assertIn('Apply under section 16', text)
+        self.assertIn(search, text)
+        self.assertNotIn('wages', text)
+        self.assertIn('written: 1\n', out)
+        self.assertEqual([report['/answers/how-to-renew/'][name] for name in ('title before', 'title after', 'result', 'searches')],
+                         ['', GOOD['title'], 'written', search])
+        self.assertIn('0 to write', self.run_command('--only', 'records')[0])
+
+    def test_a_preview_saves_nothing_and_the_real_run_does_not_ask_again(self):
+        _, report = self.run_command('--only', 'records', '--preview')
+        row = report['/answers/how-to-renew/']
+        self.assertEqual((row['title after'], row['description after'], row['result']), (*GOOD.values(), 'not saved'))
+        self.assertEqual((self.fields(self.renewal), len(self.asked)), (('', ''), 1))
+        self.run_command('--only', 'records')
+        self.assertEqual((self.fields(self.renewal), len(self.asked)), (tuple(GOOD.values()), 1))
+
+    def latest(self):
+        return KnowledgeItem.objects.get(pk=self.renewal.pk).get_latest_revision_as_object()
+
+    def test_nothing_is_written_for_what_breaks_a_rule(self):
+        # A text of its own for each, or the stored answer to the one before would be used again.
+        for answer, reason in [({**GOOD, 'title': 'How do I renew under section 17?'}, '17'),
+                               ({**GOOD, 'description': 'Apply in Form FC-3C, says Mina Shah.'}, 'Mina'),
+                               ({**GOOD, 'title': f'How do I renew {"again " * 9}?'}, 'title has 70 characters'),
+                               ({**GOOD, 'description': ''}, 'description empty')]:
+            with self.subTest(reason=reason):
+                KnowledgeItem.objects.all().delete()
+                self.renewal = self.record('How to renew?', body=f'Apply under section 16 in Form FC-3C, six months before the registration ends. {len(reason)}')
+                self.answers = {'How to renew?': answer}
+                out, report = self.run_command('--only', 'records')
+                self.assertEqual(self.fields(self.renewal), ('', ''))
+                self.assertIn('refused: 1', out)
+                self.assertIn(reason, report['/answers/how-to-renew/']['result'])
+
+    def test_the_member_who_asked_is_not_named(self):
+        KnowledgeItem.objects.all().delete()  # Leaves a source record that says so.
+        self.renewal = self.record('How to renew?', body='Sunrise can apply in Form FC-3C under section 16.')
+        SourceRecord.objects.filter(source_id='How to renew?').update(evidence={'details': [{'detail': 'Sunrise', 'type': 'organisation'}]})
+        self.assertTrue(SourceRecord.objects.exists())
+        self.answers['Sunrise'] = {'title': 'How can Sunrise renew?', 'description': 'Apply in Form FC-3C.'}
+        out, report = self.run_command('--only', 'records')
+        self.assertEqual(self.fields(self.renewal), ('', ''))
+        self.assertIn('could identify the member', report['/answers/how-to-renew/']['result'])
+        self.assertNotIn('Sunrise', report['/answers/how-to-renew/']['result'])
+
+    def test_a_record_is_left_without_where_its_original_wins(self):
+        faq = f'{LIBRARY}/page/faq'
+        overtime, bonus = [self.record(title, source='library', source_url=f'{faq}#{n}') for n, title in enumerate(['Is overtime paid double?', 'Who gets a bonus?'])]
+        book = self.record('Labour law', kind='course', source='library', source_url=LIBRARY)
+        out, report = self.run_command('--dry-run', searches=[
+            (FORUM, 'fcra renewal', 10, 1, 0.1, 2.0), (faq, 'overtime paid double', 30, 1, 0.1, 1.5), (faq, 'labour faq', 90, 1, 0.1, 1.0),
+            (f'{LIBRARY}/page/wages', 'wage rules', 9, 1, 0.1, 1.0), (f'{LIBRARY}/page/wages', 'pattic', 900, 1, 0.1, 1.0)])
+        left = {page for page, row in report.items() if row['result'].startswith('left empty')}
+        self.assertEqual(left, {self.renewal.get_absolute_url(), overtime.get_absolute_url()})
+        self.assertIn('fcra renewal', report[self.renewal.get_absolute_url()]['result'])
+        self.assertIn('  records: 2\n', out)
+        _, report = self.run_command('--dry-run', searches=[(f'{LIBRARY}/page/wages', 'wage rules', 10, 1, 0.1, 1.0)])
+        self.assertTrue(report[book.get_absolute_url()]['result'].startswith('left empty'))
+        self.assertFalse(self.asked or any(filter(any, map(self.fields, [bonus, book]))))
+
+    def test_what_an_editor_wrote_or_is_working_on_stays(self):
+        draft = self.latest()
+        draft.search_description = 'By an editor.'
+        draft.save_revision(automated=True)
+        other = self.record('Who may apply?')
+        other.save_revision(user=get_user_model().objects.create_user('editor'))
+        held = self.record('A note?', body=self.renewal.body, review_note='Check this.')
+        _, report = self.run_command('--only', 'records')
+        self.assertEqual((self.fields(self.renewal), self.fields(other), self.asked), (('', 'By an editor.'), ('', ''), []))
+        self.assertNotIn(held.get_absolute_url(), report)
+        self.run_command('--only', 'records', '--include', 'A note?')
+        self.assertEqual(self.fields(held), tuple(GOOD.values()))
+
+    def test_failures_are_told_and_three_in_a_row_stop_the_run(self):
+        for n in range(4):
+            self.record(f'Question {n}?')
+        self.answers['Question'] = LLMError('HTTP 500')
+        with self.assertRaisesMessage(CommandError, 'Stopped after 3 failures in a row'):
+            self.run_command('--only', 'records')
+        self.assertEqual((len(self.asked), self.fields(self.renewal)), (4, tuple(GOOD.values())))
+
+    def test_law_areas_lists_and_deadlines_are_written_from_keywords(self):
+        PipelineSettings.objects.update_or_create(pk=PipelineSettings.load().pk, defaults={'site_name': 'PATTIC', 'hero_title': 'Compliance'})
+        deadline = self.record('FC-4 annual return', kind='deadline', source='library', source_url=f'{LIBRARY}/page/calendar', body='')
+        self.answers = {'FC-4 annual return\n\nA summary': {'title': 'FC-4 annual return', 'description': 'A summary of the return.'},
+                        'FCRA\n\nQ&A': {'title': 'FCRA for non-profits', 'description': 'Deadlines on FCRA for non-profits.'},
+                        '': {'title': 'Compliance', 'description': ''}}
+        _, report = self.run_command('--only', 'pages', keywords=[('/law/fcra/', 'fcra rules', 90), ('/law/fcra/', 'fcra registration', 5400),
+                                                                  (deadline.get_absolute_url(), 'fc 4 due date', 880)])
+        self.assertEqual(self.fields(deadline), ('FC-4 annual return', 'A summary of the return.'))
+        self.assertEqual(report['/law/fcra/']['searches'], 'fcra registration; fcra rules')
+        self.assertEqual(set(report) - {deadline.get_absolute_url()}, {'/', '/answers/', '/deadlines/', '/compliance-calendar/', '/law/', '/law/fcra/', '/contributors/'}
+                         | {self.renewal.get_absolute_url()} & set(report))
+        self.assertEqual(SearchText.objects.get().path, '/law/fcra/')
+
+        def head(url):
+            page = BeautifulSoup(self.client.get(url).content, 'html.parser')
+            return page.title.text, page.find('meta', attrs={'name': 'description'})['content'], page.find('meta', property='og:title')['content'], page.h1.text
+        self.assertEqual(head('/law/fcra/'), ('FCRA for non-profits · PATTIC', 'Deadlines on FCRA for non-profits.', 'FCRA for non-profits', 'FCRA'))
+        self.assertEqual(head('/law/fcra/?q=renewal')[2], 'FCRA')
+        self.assertEqual(head('/law/')[0], 'Laws · PATTIC')
+
+    def test_the_admin_has_the_pages(self):
+        self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
+        add = reverse('wagtailsnippets_pattic_searchtext:add')
+        self.client.post(add, {'path': 'law/fcra', 'seo_title': 'x'})
+        self.assertFalse(SearchText.objects.exists())
+        self.client.post(add, {'path': '/law/fcra/', 'seo_title': 'FCRA & you'})
+        self.assertContains(self.client.get(reverse('wagtailsnippets_pattic_searchtext:list')), '/law/fcra/')
