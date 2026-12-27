@@ -5,6 +5,7 @@
 {% block head %}{{ ld|ld_json }}{{ breadcrumbs|ld_json }}{% endblock %}
 
 {% block content %}
+{% turnstile_site_key as site_key %}
 {% with area=item.public_law_area %}
 <header class="stage">
   <div class="container">
@@ -24,6 +25,7 @@
           {% include 'pattic/includes/save-button.html' with label=True %}
           {% include 'web/includes/share-button.html' with small=True %}
           {% if edit_url %}<a class="button outline small" href="{{ edit_url }}"><span>Edit item</span></a>{% endif %}
+          {% if site_key %}<button type="button" class="small" data-variant="secondary" commandfor="correction-dialog" command="show-modal" data-correction-open>{% include 'web/includes/pencil-icon.html' %}<span>Suggest correction</span></button>{% endif %}
         </div>
       </div>
     </div>
@@ -120,5 +122,6 @@
     </aside>
   </div>
 </div>
+{% if site_key %}{% include 'web/includes/correction-dialog.html' with action=item.get_absolute_url|add:'corrections/' %}{% endif %}
 {% endwith %}
 {% endblock %}
