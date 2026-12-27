@@ -24,7 +24,7 @@ pattic/deploy/load-data.sh --dry-run
 pattic/deploy/load-data.sh
 ```
 
-It refuses when the site already holds records, job listings, accounts or messages from readers. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. It still refuses when readers have sent suggestions or questions, and says how many. `--force --drop-reader-messages` replaces those too: their only copy is then that backup, `/opt/pattic-knowledge/backups/before-load-<date-time>.dump` on the box. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
+It refuses when the site already holds records, job listings, accounts or messages from readers. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. It still refuses when readers have sent suggestions or questions, and says how many. `--force --drop-reader-messages` replaces those too: their only copy is then that backup, `/opt/pattic-knowledge/backups/before-load-<date-time>.dump` on the box. The site is down from before the backup until the new data is in place, so nothing a reader sends falls between the two. The script says for how long. The new data is made ready in a second database first: if a step before "Verify" fails, the site starts again on the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
 
 The dump holds no accounts, so nobody can sign in to `/admin/` until one is made. Make it after the load, which replaces accounts too:
 

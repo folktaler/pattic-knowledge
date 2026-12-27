@@ -25,12 +25,20 @@ case "$name $*" in
         script=${script//\\/opt\\/scribe\\/caddy.d/$TEST_BOX/live}
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
         exit ;;
+    ssh*'compose stop'*)
+        script=${*: -1}
+        # The path stays as it is in what the script says.
+        bash -c "${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}"
+        exit ;;
     docker*caddy*)
         if grep -q '^[[:space:]]*header @elsewhere X-' "$TEST_BOX/live/pattic-knowledge.caddy"; then echo 'Caddy file: open'; else echo 'Caddy file: closed'; fi >>"$CALLS"
         case "$REFUSED $*" in "validate "*validate*|"reload "*reload*) ! grep -qE '@elsewhere X-|^earlier' "$TEST_BOX/live/pattic-knowledge.caddy" ;; esac
         exit ;;
 esac
+# BREAKS is part of a docker command that fails, the first time only.
+if [ "$BREAKS" ] && [[ "$name $*" = docker*"$BREAKS"* ]] && [ ! -e "$TEST_BOX/broken" ]; then touch "$TEST_BOX/broken"; exit 7; fi
 case "$name $*" in
+    docker*" pg_dump "*) echo 'what the site holds' ;;
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
     ssh*"select count"*) echo "$RECORDS" ;;
     ssh*PATTIC_INDEXING*) echo "$SAYS" ;;
@@ -77,7 +85,7 @@ class ScriptTests(SimpleTestCase):
         """The files on the box that the scripts work with. scp is a stand-in, so what it would have copied is there."""
         box = self.folder / 'box'
         shutil.rmtree(box, ignore_errors=True)
-        for name, text in [('live/pattic-knowledge.caddy', live), ('kept/earlier.caddy', earlier), ('kept/.env', dotenv),
+        for name, text in [('live/pattic-knowledge.caddy', live), ('kept/earlier.caddy', earlier), ('kept/.env', dotenv), ('kept/backups/x', None),
                            ('kept/pattic-knowledge.caddy', (DEPLOY / 'pattic-knowledge.caddy').read_text())]:
             (box / name).parent.mkdir(parents=True, exist_ok=True)
             if text is not None:
@@ -89,7 +97,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -123,11 +131,40 @@ class ScriptTests(SimpleTestCase):
                 self.assertEqual(code, 1)
                 self.assertNotIn('create database', calls)
 
-    def test_a_load_makes_a_backup_first(self):
+    def load(self, *options, **answers):
+        """Exit code, output and the docker commands of the load, which follow the text of the script that is sent to the box."""
+        code, output, calls = self.script('load-data.sh', *options, **answers)
+        return code, output, calls.split("The next load removes it.'\n")[1]
+
+    def in_order(self, calls, *parts):
+        self.assertRegex(calls, '(?s)' + '.*'.join(map(re.escape, parts)))
+
+    STOP, START, SWAP = 'compose stop pattic-knowledge', 'compose up -d', 'rename to pattic_old'
+
+    def test_a_load_stops_the_site_then_makes_a_backup_and_starts_it_after_the_swap(self):
         for options, records in [([], '0 0 0 0 0'), (['--force'], '1498 314 2 0 0'), (['--force', '--drop-reader-messages'], '1498 314 2 4 7')]:
-            _, output, calls = self.script('load-data.sh', *options, RECORDS=records)
-            self.assertIn('create database', calls, output)
-            self.assertLess(calls.index('pg_dump'), calls.index('create database'))
+            _, output, calls = self.load(*options, RECORDS=records)
+            self.in_order(calls, self.STOP, 'pg_dump', 'create database pattic_new', 'setup_pattic', self.SWAP, self.START, 'drop database pattic_old')
+            self.assertEqual((calls.count(self.STOP), calls.count(self.START)), (1, 1))
+            self.assertIn('The site is down from now until the load is done.', output)
+            self.assertRegex(output, r'The site is up again, on the new data\. It was down for \d+ seconds\.')
+            backup, = (self.folder / 'box/kept/backups').iterdir()
+            self.assertEqual((backup.read_text(), backup.stat().st_mode & 0o777), ('what the site holds\n', 0o600))
+
+    def test_a_load_that_fails_starts_the_site_on_its_own_data(self):
+        for breaks in [self.STOP, 'pg_dump', 'create database pattic_new', '/tmp/load.sql', 'setup_pattic', self.SWAP]:
+            with self.subTest(breaks=breaks):
+                code, output, calls = self.load('--force', RECORDS='1498 314 2 0 0', BREAKS=breaks)
+                self.assertEqual(code, 7)
+                self.in_order(calls, breaks, self.START)
+                self.assertNotIn('rename to pattic_new', calls)
+                self.assertNotIn('-c drop database pattic_old\n', calls)
+                self.assertRegex(output, r'It failed\. The site goes back .*\nThe site is up again\. It was down for \d+ seconds\.')
+        # It does not start on the new data: the two databases change places again.
+        code, output, calls = self.load(BREAKS=self.START)
+        self.assertEqual(code, 7)
+        self.in_order(calls, self.SWAP, self.START, self.STOP, 'alter database pattic rename to pattic_new -c alter database pattic_old rename to pattic', self.START)
+        self.assertIn('The site is up again.', output)
 
     def test_what_readers_sent_is_replaced_only_when_told_so(self):
         for held, said in [('1498 314 2 4 0', '4 suggestions and 0 form'), ('0 0 0 0 7', '0 suggestions and 7 form'), ('0 0 0 10 0', '10 suggestions')]:
@@ -140,11 +177,6 @@ class ScriptTests(SimpleTestCase):
                     self.assertNotRegex(calls, 'scp|pg_dump|create database')
         _, output, _ = self.script('load-data.sh', '--force', '--drop-reader-messages', RECORDS='1498 314 2 4 7')
         self.assertRegex(output, r'Replacing 1498 records, .* 4 suggestions and 7 form submissions .*/backups/before-load-[\d-]+\.dump')
-
-    def test_the_loaded_data_is_ready_before_it_replaces_what_the_site_holds(self):
-        _, output, _ = self.script('load-data.sh', '--dry-run')
-        self.assertNotIn('drop schema', output)
-        self.assertLess(output.index('setup_pattic'), output.index('compose stop'))
 
     def test_a_failed_deploy_does_not_become_the_live_image(self):
         live = 'docker tag .*pattic-knowledge:live'
