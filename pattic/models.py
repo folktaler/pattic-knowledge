@@ -116,6 +116,11 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
                                      verbose_name='sections of law cited', help_text='One per line.')
     status = models.CharField(max_length=16, choices=c.Status.choices, default=c.Status.NEEDS_REVIEW)
     last_verified_at = models.DateTimeField(null=True, blank=True)
+    # Named and explained as on Wagtail's pages. Only editors fill them: automated filling does not know them.
+    seo_title = models.CharField('search title', max_length=255, blank=True, help_text=(
+        'The name of the page displayed on search engine results as the clickable headline. If empty: the title.'))
+    search_description = models.TextField(blank=True, help_text=(
+        'The descriptive text displayed underneath a headline in search engine results. If empty: the summary.'))
 
     asked_at = models.DateTimeField(null=True, blank=True)
     answered_at = models.DateTimeField(null=True, blank=True)
@@ -158,6 +163,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             FieldPanel('applies_to'), FieldPanel('portal'),
         ], heading='Deadline'),
         ObjectList([FieldPanel('ends_on')], heading='Course'),
+        ObjectList([FieldPanel('seo_title'), FieldPanel('search_description')], heading='For search engines'),
         ObjectList([
             MultiFieldPanel([
                 FieldRowPanel([FieldPanel('source'), FieldPanel('source_id')]), FieldPanel('source_url'),

@@ -78,7 +78,8 @@ class Identity:
 
     def in_record(self, record):
         """Whether a knowledge record names the asker, in its text, credits or address."""
-        return (any(map(self.named_in, [record.title, record.summary, record.question, record.body, *record.sections_cited])) or
+        return (any(map(self.named_in, [record.title, record.summary, record.question, record.body, record.seo_title,
+                                        record.search_description, *record.sections_cited])) or
                 any(self.is_asker(credit.contributor.name, *credit.contributor.aliases) for credit in record.credits.all()) or
                 self.in_slug(record.slug))
 

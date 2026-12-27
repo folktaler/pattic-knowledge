@@ -370,6 +370,20 @@ class IngestTests(IngestTestCase):
             self.assertEqual((self.latest().full_text, self.latest().body, self.latest().protected_fields), (text, '', []))
         self.assertEqual(KnowledgeItem.objects.get().full_text, '<h3>One</h3>')  # Until the draft is published.
 
+    def test_an_editors_search_title_and_description_stay(self):
+        self.answers[extract.EXTRACT] = draft(title='First title?', posts=[2])
+        self.run_items(self.topic())
+        item = self.latest()
+        item.seo_title, item.search_description = 'For searches', 'What it says.'
+        item.save_revision(user=get_user_model().objects.create_user('editor')).publish()
+        self.answers[extract.EXTRACT] = draft(title='Second title?', posts=[2])
+        self.run_items(self.topic(text='Apply under section 16, says Ravi, again.'))
+        for record in [self.latest(), KnowledgeItem.objects.get()]:
+            self.assertEqual((record.seo_title, record.search_description, record.protected_fields), ('For searches', 'What it says.', []))
+        self.assertEqual(self.latest().title, 'Second title?')
+        self.latest().save_revision(automated=True).publish()
+        self.assertEqual(KnowledgeItem.objects.get().seo_title, 'For searches')
+
     def test_the_title_of_a_question_is_a_question(self):
         noted = 'title to check: it should be one question of up to 90 characters'
         for title, note in [('How do we renew?', ''), ('Renewal under section 16', noted), (f'How do we {"re" * 45}new?', noted)]:

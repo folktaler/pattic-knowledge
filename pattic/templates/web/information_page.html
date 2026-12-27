@@ -1,7 +1,7 @@
 {% extends 'pattic/base.html' %}
 {% load web pattic %}
-{% block title %}{{ page.title }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
-{% block meta %}{% include 'pattic/includes/meta.html' with title=page.title description=page.body|documentation_markdown|striptags|truncatewords:40 %}{% endblock %}
+{% block title %}{{ page.seo_title|default:page.title }} · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% firstof page.search_description page.body|documentation_markdown|striptags|truncatewords:40 as description %}{% include 'pattic/includes/meta.html' with title=page.seo_title|default:page.title %}{% endblock %}
 {% block content %}
 <header class="stage"><div class="container"><h1>{{ page.title }}</h1></div></header>
 <div class="container mt-8 mb-8">

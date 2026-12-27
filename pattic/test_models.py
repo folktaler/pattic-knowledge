@@ -124,7 +124,9 @@ class AdminTests(TestCase):
         item.save()
         for record, shown in [(person, 'Asha'), (job, 'Tally'), (item, 'A note for the editor')]:
             url = f'wagtailsnippets_pattic_{record._meta.model_name}'
-            self.assertContains(self.client.get(reverse(f'{url}:edit', args=[record.pk])), shown)
+            page = self.client.get(reverse(f'{url}:edit', args=[record.pk]))
+            self.assertContains(page, shown)
+            self.assertEqual('For search engines' in page.content.decode(), record is item)
             if record is not job:
                 self.assertEqual(self.client.get(reverse(f'{url}:add')).status_code, 200)
 

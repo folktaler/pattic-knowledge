@@ -127,6 +127,7 @@ class ScriptTests(SimpleTestCase):
         output = self.script('deploy.sh', '--dry-run')[1]
         self.assertLess(output.index('no link to the source code'), output.index('compose up -d --no-build'))
         self.assertIn('PATTIC_SOURCE_URL: https://github.com/folktaler/pattic-knowledge\n', (DEPLOY / 'compose.yaml').read_text())
+        self.assertIn("PATTIC_PLAUSIBLE_DOMAIN: ''\n", (DEPLOY / 'compose.yaml').read_text())  # The test site counts no visits.
 
     def test_the_checks_sign_in_once_the_caddy_file_asks_for_a_password(self):
         folder = self.folder / 'deploy'

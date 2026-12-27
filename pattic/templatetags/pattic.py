@@ -39,6 +39,11 @@ def source_code_url():
     return settings.PATTIC_SOURCE_URL
 
 
+@register.simple_tag
+def plausible_domain():
+    return settings.PATTIC_PLAUSIBLE_DOMAIN
+
+
 @register.filter
 def days_to(day):
     """Days from today to a date, negative once it has passed. web's days_until takes a datetime."""

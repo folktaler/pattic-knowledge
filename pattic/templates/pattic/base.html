@@ -18,6 +18,8 @@
   <script type="importmap">{"imports": {"{% static 'web/bookmarks.js' %}": "{% static 'pattic/saved.js' %}"}}</script>
   <script src="{% static 'web/site.js' %}" type="module"></script>
   <script src="{% static 'pattic/pattic.js' %}" type="module"></script>
+  <link rel="alternate" type="application/rss+xml" title="{{ site.site_name }}: Q&amp;A and announcements" href="{% url 'feed' %}">
+  {% plausible_domain as domain %}{% if domain %}<script defer data-domain="{{ domain }}" src="https://analytics.aikyamhq.com/js/script.file-downloads.hash.outbound-links.pageview-props.tagged-events.js"></script>{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>

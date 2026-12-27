@@ -19,6 +19,9 @@ PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
 PATTIC_TURNSTILE_SITE_KEY = os.getenv('PATTIC_TURNSTILE_SITE_KEY', '')
 PATTIC_TURNSTILE_SECRET_KEY = os.getenv('PATTIC_TURNSTILE_SECRET_KEY', '')
 
+# The site or sites in Plausible that count the visits, eg: pattic.org. While it is empty no page has the script and nothing is counted.
+PATTIC_PLAUSIBLE_DOMAIN = os.getenv('PATTIC_PLAUSIBLE_DOMAIN', '')
+
 # PDFs are kept apart from the default cache, whose 300 rows also hold the home page. A PDF is 20 to 60 KB. The table is
 # made by createcachetable, which docker/start.sh and docker/init.sh run.
 CACHES = {**CACHES, 'pdf': {**CACHES['default'], 'LOCATION': 'pattic_pdf_cache', 'OPTIONS': {'MAX_ENTRIES': 5000}}}  # noqa: F405

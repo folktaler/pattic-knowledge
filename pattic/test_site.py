@@ -6,10 +6,12 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
 from io import StringIO
 from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 from bs4 import BeautifulSoup
 from django.conf import settings
@@ -407,6 +409,42 @@ class OtherPageTests(SiteTestCase):
         item = public.with_details(public.items()).get(slug='gst-basics')
         self.assertNotIn('Zebra', json.dumps(pdf.card(RequestFactory().get('/'), item, 'Current', [])))
         self.assertNotContains(self.client.get('/updates/news/'), 'Full text')
+
+    def test_the_feed_has_the_latest_answers_and_announcements(self):
+        self.item('qa', 'Waiting & open?', 'waiting', status='awaiting_answer', asked_at=timezone.now())
+        self.item('qa', 'Library question?', 'library-question', source='library', source_updated_at=timezone.now())
+        self.item('announcement', 'Draft news', 'draft-news', live=False, published_at=timezone.now())
+        site = PipelineSettings.load()
+        site.site_name, site.hero_description = 'PATTIC', 'Answers.'
+        site.save()
+        link = BeautifulSoup(self.client.get('/').content, 'html.parser').find('link', type='application/rss+xml')
+        self.assertEqual(link['title'], 'PATTIC: Q&A and announcements')
+        response = self.client.get(link['href'], secure=True)
+        self.assertEqual(response['Content-Type'], 'application/rss+xml; charset=utf-8')
+        channel = ElementTree.fromstring(response.content).find('channel')
+        self.assertEqual([channel.findtext(name) for name in ('title', 'link', 'description')],
+                         ['PATTIC: Q&A and announcements', 'https://testserver/', 'Answers.'])
+        self.assertEqual([[item.findtext(name) for name in ('title', 'link', 'description', 'category')] for item in channel.iter('item')], [
+            ['Can a trust use FCRA funds abroad?', 'https://testserver/answers/answer/', 'Summary of answer.', 'Q&A'],
+            ['New GST rules', 'https://testserver/updates/news/', 'Summary of news.', 'Announcement']])
+        self.assertEqual(parsedate_to_datetime(channel.find('item').findtext('pubDate')), self.qa.answered_at.replace(microsecond=0))
+
+    def test_search_engines_get_an_editors_title_and_description(self):
+        def head(url):
+            page = BeautifulSoup(self.client.get(url).content, 'html.parser')
+            return [page.title.text.split(' · ')[0], page.find('meta', attrs={'name': 'description'})['content'],
+                    page.find('meta', property='og:title')['content'], page.find('meta', property='og:description')['content'], page.h1.text]
+        self.assertEqual(head('/updates/news/'), ['New GST rules', 'Summary of news.', 'New GST rules', 'Summary of news.', 'New GST rules'])
+        KnowledgeItem.objects.filter(slug='news').update(seo_title='GST & NGOs', search_description='What changed.')
+        self.assertEqual(head('/updates/news/'), ['GST & NGOs', 'What changed.', 'GST & NGOs', 'What changed.', 'New GST rules'])
+
+    def test_visits_are_counted_only_once_the_site_has_a_name_in_plausible(self):
+        self.assertNotContains(self.client.get('/contact/'), 'analytics')
+        with override_settings(PATTIC_PLAUSIBLE_DOMAIN='pattic.org, pattic.universe'):
+            for url in ['/contact/', '/answers/answer/', '/browse/?q=zzzz', '/saved/']:
+                script = BeautifulSoup(self.client.get(url).content, 'html.parser').find('script', attrs={'data-domain': True})
+                self.assertEqual((script['data-domain'], urlsplit(script['src']).netloc, script.has_attr('defer')),
+                                 ('pattic.org, pattic.universe', 'analytics.aikyamhq.com', True), url)
 
     def test_links_that_leave_the_site_open_in_a_new_tab_and_the_others_do_not(self):
         self.item('qa', 'Where is the form?', 'form', law_area=self.fcra, credited=[self.org], source='forum', source_id='7',
