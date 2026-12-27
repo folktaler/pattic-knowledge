@@ -54,7 +54,7 @@ In this order:
 4. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
 5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
-Later deploys leave search engines let in from start to end. Step 11 then installs the new Caddy file with the change already made, step 12 also checks what the Worker asks for, and step 14 has nothing to do. If step 12 fails or the run is interrupted before it has passed, the script puts back the Caddy file from the start of the run. Its last lines say whether that worked.
+Later deploys leave search engines let in from start to end. Step 11 then installs the new Caddy file with the change already made, step 12 also checks what the Worker asks for, and step 14 has nothing to do. If step 12 fails or the run is interrupted before it has passed, the script puts back the Caddy file from the start of the run. Its last lines say whether that worked. If step 12 fails on a commit that changes the Caddy file and the image together, roll it back as a whole: also go back to the earlier image, with the steps in "Roll back".
 
 The way back, in this order:
 
