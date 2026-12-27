@@ -4,7 +4,6 @@ SITE=pattic.folktaler.com
 BOX_IP=178.105.172.243
 BOX=root@$BOX_IP
 DIR=/opt/pattic-knowledge
-LOGIN=$HOME/_work/pattic-test-site.json
 STAMP=$(date +%Y%m%d-%H%M)
 DRY=
 STEP=
@@ -31,9 +30,3 @@ box_input() {
 $1"; fi
 }
 json() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
-
-# GET a path of the site with the test login, which goes in through stdin and so never shows in a process list.
-site() {
-    printf 'user = "%s:%s"\n' "$(json "$LOGIN" user)" "$(json "$LOGIN" password)" |
-        curl -sS --fail --max-time 60 --config - "${@:2}" "https://$SITE$1"
-}

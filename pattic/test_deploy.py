@@ -16,7 +16,7 @@ HOST = 'pattic.folktaler.com'
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
-case "$name $*" in ssh*root@* | curl*--config*) cat >/dev/null ;; esac
+case "$name $*" in ssh*root@*) cat >/dev/null ;; esac
 case "$name $*" in
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
     ssh*"select count"*) echo "$RECORDS" ;;
@@ -25,6 +25,16 @@ case "$name $*" in
     git*archive*) tar -c -T /dev/null ;;
     docker*" build "*) exit "$BUILD_EXIT" ;;
     gh*) echo "$VISIBILITY" ;;
+    curl*)
+        while [ $# -gt 0 ]; do
+            case $1 in -o) page=$2 ;; -D) headers=$2 ;; https:*) url=$1 ;; esac
+            shift
+        done
+        case $url in *"$BAD_PATH") code=$CODE robots=$ROBOTS text=$PAGE ;; *) code=200 robots='x-robots-tag: noindex, nofollow' text= ;; esac
+        printf 'HTTP/2 %s\\r\\n%s\\r\\n' "$code" "$robots" >"$headers"
+        echo "${text:-PATTIC <link href=\"/static/a.css\"> <loc>https://pattic.folktaler.com/</loc>}" >"$page"
+        printf %s "$code"
+        ;;
 esac
 '''
 
@@ -47,7 +57,8 @@ class ScriptTests(SimpleTestCase):
         """Exit code, output and the commands that ran."""
         calls = self.folder / 'calls'
         calls.write_text('')
-        env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private', **answers}
+        env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
+               'BAD_PATH': 'none', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', **answers}
         done = subprocess.run(['bash', DEPLOY / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -92,12 +103,17 @@ class ScriptTests(SimpleTestCase):
         self.assertLess(output.index('setup_pattic'), output.index('compose stop'))
 
     def test_a_failed_deploy_does_not_become_the_live_image(self):
-        # The stand-in for curl gives no answer, so the last check fails.
+        live = 'docker tag .*pattic-knowledge:live'
         code, output, calls = self.script('deploy.sh')
-        self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
-        self.assertIn('setup_pattic', calls)
-        self.assertNotRegex(calls, 'docker tag .*pattic-knowledge:live')
-        self.assertIn('pattic-knowledge:live', self.script('deploy.sh', '--dry-run')[1].split('12. Verify')[1])
+        self.assertEqual(code, 0, output)
+        self.assertRegex(calls, live)
+        for path in ['.com/', '/static/a.css', '/sitemap.xml']:
+            for wrong in [{'CODE': '401'}, {'CODE': '302'}, {'CODE': '500'}, {'ROBOTS': ''}, *([{'PAGE': 'x'}] if '/a' not in path else [])]:
+                with self.subTest(path=path, wrong=wrong):
+                    code, output, calls = self.script('deploy.sh', BAD_PATH=path, **wrong)
+                    self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
+                    self.assertIn('setup_pattic', calls)
+                    self.assertNotRegex(calls, live)
 
     def test_a_deploy_stops_at_the_first_failure(self):
         for answers, never in [({'ADDRESS': ''}, 'git'), ({'FREE': '3999'}, ' build '), ({'FREE': ''}, ' build '),
@@ -117,6 +133,11 @@ class ScriptTests(SimpleTestCase):
 
 
 class HostTests(TestCase):
+    def test_the_site_is_open_and_closed_to_search_engines(self):
+        caddy = (DEPLOY / 'pattic-knowledge.caddy').read_text()
+        self.assertNotRegex(caddy, 'basic_auth|import')
+        self.assertRegex(caddy, r'(?m)^\theader X-Robots-Tag "noindex, nofollow"$')
+
     def test_settings_from_the_compose_file(self):
         compose = (DEPLOY / 'compose.yaml').read_text()
         self.assertNotRegex(compose, r'(?m)^\s+ports:|ANTHROPIC')

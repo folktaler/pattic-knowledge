@@ -1,14 +1,9 @@
-# pattic.folktaler.com: the PATTIC test site, behind a password and closed to search engines.
+# pattic.folktaler.com: the PATTIC test site, open to anyone who has the address and closed to search engines.
 # OWNED BY /opt/pattic-knowledge on this box; source in folktaler/pattic-knowledge, pattic/deploy/.
-# The user and bcrypt hash are only on the box, in pattic-knowledge.users.inc beside this file (an .inc, so the
-# caddy.d/*.caddy import does not take it on its own). The password is in ~/_work/pattic-test-site.json on the mini.
+# It had a password until 27 December 2026. pattic/deploy/README.md says how to put it back.
 pattic.folktaler.com {
-	# Set before the password is asked for, so the 401 carries it too. The site's own value (Django puts one on
-	# sitemap.xml) is dropped, so there is always exactly one.
+	# On every answer. The site's own value (Django puts one on sitemap.xml) is dropped, so there is always exactly one.
 	header X-Robots-Tag "noindex, nofollow"
-	basic_auth {
-		import /srv/scribe/caddy.d/pattic-knowledge.users.inc
-	}
 	encode zstd gzip
 	reverse_proxy pattic-knowledge:8000 {
 		header_down -X-Robots-Tag

@@ -1,6 +1,6 @@
 # The PATTIC test site
 
-https://pattic.folktaler.com, behind a password and closed to search engines. It runs on the box (`root@178.105.172.243`) in `/opt/pattic-knowledge`. The code is the branch `pattic` of `folktaler/pattic-knowledge`.
+https://pattic.folktaler.com, open to anyone who has the address and closed to search engines. It runs on the box (`root@178.105.172.243`) in `/opt/pattic-knowledge`. The code is the branch `pattic` of `folktaler/pattic-knowledge`.
 
 ## Deploy
 
@@ -11,7 +11,7 @@ pattic/deploy/deploy.sh --dry-run   # prints every step, contacts nothing
 pattic/deploy/deploy.sh             # the real run; stops at the first failure
 ```
 
-The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. It also creates the folder, the secrets (`/opt/pattic-knowledge/.env`) and the site login (`~/_work/pattic-test-site.json` on the mini).
+The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. It also creates the folder and the secrets (`/opt/pattic-knowledge/.env`).
 
 Do not pipe the script into `tail`: that hides its exit code. Send the output to a file instead.
 
@@ -34,7 +34,19 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## Verify
 
-`deploy.sh` ends with these checks: 401 without the password; with it 200, PATTIC on the home page, the styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. By hand, also open a record and use "Download PDF".
+`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. By hand, also open a record and use "Download PDF".
+
+## Put the password back
+
+The owner removed it on 27 December 2026, "for now". One commit did it, so undo that commit, push and deploy:
+
+```sh
+git revert $(git log --format=%h -1 --grep '^Open the test site without a password')
+git push github pattic
+pattic/deploy/deploy.sh
+```
+
+The user name and password are then the ones from before. They are still in `~/_work/pattic-test-site.json` on the mini, and their hash is in `/opt/scribe/caddy.d/pattic-knowledge.users.inc` on the box. Caddy does not read an `.inc` file by itself, so that one does nothing now. Keep both, or delete both: the next deploy with a password then makes a new one.
 
 ## Log
 
@@ -56,9 +68,9 @@ This restores the code only. Before every deploy and load the database is saved 
 ## Traps
 
 - **Memory on thinkpad.** The build waits for 4,000 MB available, the figure for a build whose peak is under 4 GB. Measured peak: about 377 MB, on 27 December 2026, for a full build with nothing from the cache, sampled every 5 seconds. `PATTIC_BUILD_MB=12000 pattic/deploy/deploy.sh` sets another figure for that run only. The script prints the peak of each build; a figure near 0 is not a measurement.
-- **Caddy serves every site on the box.** An error in `pattic-knowledge.caddy`, or a missing `pattic-knowledge.users.inc` beside it, would stop all of them at Caddy's next start. The script checks the whole configuration and puts the earlier file back if Caddy refuses it. Remove both files together, the `.caddy` file first.
+- **Caddy serves every site on the box.** An error in `pattic-knowledge.caddy` would stop all of them at Caddy's next start. The script checks the whole configuration and puts the earlier file back if Caddy refuses it. Do not delete `pattic-knowledge.users.inc` before the first deploy without a password has passed: until then the file in use imports it.
 - **Do not delete `.env`.** The database keeps the first password it was given, and a new `.env` holds another one. A key saved in the admin also becomes unreadable without its `SECRETS_KEY`.
 - **Service names.** The site shares the network `directus_default` with other projects. A service called `web` or `postgres` would answer for theirs.
 - **Backups.** The nightly off-site backup of the box does not include this site.
-- **No robots.txt.** `/robots.txt` answers 404. The password and the `X-Robots-Tag` header are what keep search engines out. Canonical addresses and the sitemap use the host that was asked for, so on this host they name this host.
+- **No robots.txt.** `/robots.txt` answers 404. The `X-Robots-Tag` header is what keeps search engines from listing the site. Canonical addresses and the sitemap use the host that was asked for, so on this host they name this host.
 - **`/data.zip` answers 503.** The India Grants cron job that makes the file does not run here.

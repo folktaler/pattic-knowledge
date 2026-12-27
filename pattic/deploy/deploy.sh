@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the pattic branch on https://pattic.folktaler.com. Run it on the mini. It stops at the first failure.
 #   deploy.sh --dry-run   print every step, change nothing and contact nothing
-#   deploy.sh             the same steps for real; the first run also creates the folder, the secrets and the login
+#   deploy.sh             the same steps for real; the first run also creates the folder and the secrets
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/common.sh"
@@ -46,39 +46,25 @@ build() {
     echo "Peak memory of the build: about $((before - ${lowest:-$before})) MB (sampled every 5 seconds)"
 }
 
-new_login() {
-    if [ ! -e "$LOGIN" ]; then
-        box "[ ! -e $CADDY/pattic-knowledge.users.inc ] || { echo 'The box has a password hash but $LOGIN is missing' >&2; exit 1; }"
-        python3 - "$LOGIN" "https://$SITE" <<'PY'
-import json, os, secrets, sys
-with open(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
-    json.dump({'url': sys.argv[2], 'user': 'pattic', 'password': secrets.token_urlsafe(24)}, f, indent=2)
-PY
-    fi
-    json "$LOGIN" password | box_input "$HASH_SCRIPT"
-}
-
 verify() {
-    local code styles
-    # A new certificate can take a minute, so failed connections are tried again.
-    code=$(curl -sS -o /dev/null -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE/")
-    [ "$code" = 401 ] || stop "Without the password the site answered $code, not 401"
-    noindex "the 401"
-    site / -D "$WORK/headers" -o "$WORK/home"
-    noindex "the home page"
+    local styles
+    get / home
     grep -q PATTIC "$WORK/home" || stop "The home page does not show PATTIC"
     styles=$(grep -o '/static/[^"]*\.css' "$WORK/home" | sort | sed -n 1p)
-    site "$styles" -o /dev/null
-    site /sitemap.xml -D "$WORK/headers" -o "$WORK/sitemap"
-    noindex "the sitemap"
+    get "$styles" styles
+    get /sitemap.xml sitemap
     grep -q "<loc>https://$SITE/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$SITE"
-    echo "401 without the password; with it the home page, its styles and the sitemap; X-Robots-Tag on all of them"
+    echo "200 for the home page, its styles and the sitemap, with X-Robots-Tag on each"
 }
-noindex() {
+# get PATH FILE: it must answer 200 with one X-Robots-Tag. A new certificate can take a minute, so a failure is tried again.
+get() {
+    local code
+    code=$(curl -sS -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE$1")
+    [ "$code" = 200 ] || stop "$1 answered $code, not 200"
     [ "$(tr -d '\r' <"$WORK/headers" | grep -ic '^x-robots-tag: noindex, nofollow$')" = 1 ] || stop "No X-Robots-Tag on $1"
 }
 
-# Both read their input first, also when they then keep what is there: a reader that leaves early fails the sender.
+# Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
 SECRETS_SCRIPT="umask 077
 mkdir -p $DIR/backups
 cd $DIR
@@ -89,15 +75,6 @@ if [ ! -s .env ]; then
     postgres=\$(openssl rand -hex 24)
     printf '%s\n' \"DJANGO_SECRET_KEY=\$django\" \"SECRETS_KEY=\$fernet\" \"POSTGRES_PASSWORD=\$postgres\" \"PATTIC_TYPST_KEY=\$typst\" >.env.new
     mv .env.new .env
-fi"
-HASH_SCRIPT="umask 077
-cd $CADDY
-read -r password
-if [ ! -s pattic-knowledge.users.inc ]; then
-    hash=\$(printf '%s\n' \"\$password\" | docker exec -i directus-caddy-1 caddy hash-password)
-    [ -n \"\$hash\" ]
-    printf 'pattic %s\n' \"\$hash\" >$DIR/users.new
-    mv $DIR/users.new pattic-knowledge.users.inc
 fi"
 
 step "1. The address points at the box"
@@ -130,15 +107,8 @@ else
 fi
 run docker -H "ssh://$BOX" pull "$IMAGE:$SHA"
 
-step "6. First run only: folder, secrets and test login (kept when they exist)"
-if [ "$DRY" ]; then
-    box "$SECRETS_SCRIPT"
-    echo "  write $LOGIN (mode 600) with a new password, and send the password to the box for hashing"
-    box "$HASH_SCRIPT"
-else
-    json "$TYPST" key | box_input "$SECRETS_SCRIPT"
-    new_login
-fi
+step "6. First run only: folder and secrets (kept when they exist)"
+if [ "$DRY" ]; then box "$SECRETS_SCRIPT"; else json "$TYPST" key | box_input "$SECRETS_SCRIPT"; fi
 
 step "7. Copy the compose and Caddy files"
 run scp -q "$WORK/source/pattic/deploy/compose.yaml" "$WORK/source/pattic/deploy/pattic-knowledge.caddy" "$BOX:$DIR/"
@@ -161,10 +131,9 @@ docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
-# The import of a missing .inc file, or any error in this file, would stop Caddy for every site on the box at its next
-# start. So the earlier file goes back, or this one is taken away, unless Caddy accepts it.
+# An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
+# one is taken away, unless Caddy accepts it.
 box "cd $CADDY
-test -s pattic-knowledge.users.inc
 rm -f $DIR/earlier.caddy
 [ ! -e pattic-knowledge.caddy ] || cp pattic-knowledge.caddy $DIR/earlier.caddy
 cp $DIR/pattic-knowledge.caddy pattic-knowledge.caddy
@@ -176,7 +145,7 @@ if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
 fi"
 
 step "12. Verify https://$SITE"
-if [ "$DRY" ]; then echo "  without the password: 401. With it: 200, PATTIC on the home page, styles, sitemap. X-Robots-Tag on each"
+if [ "$DRY" ]; then echo "  200, PATTIC on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else verify; fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
