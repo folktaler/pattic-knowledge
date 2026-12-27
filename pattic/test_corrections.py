@@ -18,7 +18,7 @@ URL = '/answers/answer/corrections/'
 
 
 def human(passes=True):
-    return patch('pattic.corrections.verify_turnstile', return_value=passes)
+    return patch('pattic.newsletter.check', return_value='' if passes else 'check')
 
 
 class CorrectionTests(SiteTestCase):
@@ -70,16 +70,33 @@ class CorrectionTests(SiteTestCase):
     @KEYS
     def test_the_check_uses_this_sites_secret(self):
         PipelineSettings.objects.create(turnstile_site_key='other', turnstile_secret_key='other')
-        with patch('web.corrections.urlopen', side_effect=OSError) as cloudflare:
-            self.assertEqual(self.client.post(URL, {'message': 'Fix', 'cf-turnstile-response': 'token'}).status_code, 400)
-        self.assertEqual(cloudflare.call_args[0][1], b'secret=1x0000000000000000000000000000000AA&response=token')
+        with patch('pattic.newsletter.call', return_value='{"success": true}') as cloudflare:
+            self.assertEqual(self.client.post(URL, {'message': 'Fix', 'cf-turnstile-response': 'token'}).status_code, 200)
+        self.assertEqual(cloudflare.call_args[0][1], {'secret': '1x0000000000000000000000000000000AA', 'response': 'token'})
+
+    @KEYS
+    def test_a_refused_or_failed_check_is_logged_without_the_reader(self):
+        sent = {'message': 'Private words', 'submitter_email': 'reader@example.com', 'cf-turnstile-response': 'token'}
+        for answer, said in [({'return_value': '{"success": false, "error-codes": ["invalid-input-secret"]}'}, 'invalid-input-secret'),
+                             ({'side_effect': OSError('unreachable')}, 'unreachable')]:
+            with self.subTest(said=said), patch('pattic.newsletter.call', **answer), self.assertLogs('pattic.newsletter', 'WARNING') as log:
+                self.assertIn('human', self.client.post(URL, sent).json()['error'])
+            self.assertIn(said, ''.join(log.output))
+            self.assertNotRegex(''.join(log.output), 'Private|reader@|token')
+        self.assertFalse(Suggestion.objects.exists())
+
+    @KEYS
+    def test_a_correction_arrives_when_the_kind_changed_while_the_page_was_open(self):
+        with human():
+            self.assertEqual(self.client.post('/updates/answer/corrections/', {'message': 'Fix'}).json(), {'ok': True})
+        self.assertEqual(Suggestion.objects.get().url, 'http://testserver/answers/answer/')
 
     @KEYS
     def test_records_without_a_page_take_none(self):
         self.item('qa', 'Hidden', 'hidden', live=False)
         self.item('qa', 'Unchecked', 'unchecked', status='needs_review')
         with human():
-            for path in ['/answers/hidden/', '/answers/unchecked/', '/answers/none/', '/updates/answer/']:
+            for path in ['/answers/hidden/', '/answers/unchecked/', '/answers/none/']:
                 self.assertEqual(self.client.post(f'{path}corrections/', {'message': 'Fix'}).status_code, 404, path)
 
     @KEYS
