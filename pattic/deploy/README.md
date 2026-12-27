@@ -48,10 +48,11 @@ pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addr
 
 In this order:
 
-1. Add the three settings to `.env` on the box. The newsletter box needs nothing more: its Turnstile widget lists `pattic.org` too.
-2. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
-3. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
-4. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
+1. If the newsletter box is to be on, follow "Switch the newsletter box on" below. Its Turnstile widget lists `pattic.org` too.
+2. Add the three settings to `.env` on the box.
+3. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
+4. Start the Worker straight after, with `pattic/deploy/worker/deploy-worker.sh on`. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
+5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. `/robots.txt` must hold the line `Sitemap: https://pattic.org/knowledge-sitemap.xml`: the Worker serves Ghost's file when ours does not answer 200. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
 Later deploys leave search engines let in from start to end. Step 11 then installs the new Caddy file with the change already made, step 12 also checks what the Worker asks for, and step 14 has nothing to do. If step 12 fails or the run is interrupted before it has passed, the script puts back the Caddy file from the start of the run. Its last lines say whether that worked. If step 12 fails on a commit that changes the Caddy file and the image together, roll it back as a whole: also go back to the earlier image, with the steps in "Roll back".
 
@@ -63,7 +64,7 @@ One case needs you first. If a deploy on a launched site fails and the script sa
 
 The way back, in this order:
 
-1. Take the Worker's route away. pattic.org is Ghost's again at once, its own `/robots.txt` included.
+1. Run `pattic/deploy/worker/deploy-worker.sh off`. The route goes back to the earlier Worker, `pattic-org-forum`, and pattic.org is as it was before at once, its own `/robots.txt` included. Do not remove the route.
 2. Remove the three settings from `.env`.
 3. Run `deploy.sh`. The header is back on every answer, and the addresses name the host that was asked for. `setup_pattic`, which it runs, also gives the site in Wagtail's settings its earlier host and port back: `localhost` and 80.
 
@@ -103,7 +104,7 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 - **The Worker** fetches `https://pattic.folktaler.com` with the same path, query, method, headers and body, adds the header `X-Pattic-Host: pattic.org`, and passes redirects on instead of following them (`redirect: 'manual'`).
 - **PDFs** are below `/answers/` and the other record paths.
 - **`/media/` and `/documents/`** serve uploaded files. The site has none now. Add both, "and below", with the first upload.
-- **The admin** stays at `https://pattic.folktaler.com/admin/`. Cloudflare already redirects `pattic.org/admin/` to the forum, before any Worker runs.
+- **The admin** stays at `https://pattic.folktaler.com/admin/`. The Worker sends `pattic.org/admin/` to the forum, as the Worker before it did.
 - **Ghost** can no longer show a page or post whose address is one of these words. Its page `/compliance-calendar/` is the only one today, and the owner decided that this site's calendar replaces it.
 
 ## Switch the newsletter box on
@@ -177,7 +178,7 @@ cd /opt/scribe/caddy.d && [ -s /opt/pattic-knowledge/earlier.caddy ] &&
     fi || echo 'FAILED. Caddy does not have the earlier file.'
 ```
 
-After a launch, take the Worker's route away before you go back to an image from before it.
+After a launch, run `deploy-worker.sh off` before you go back to an image from before it.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 
