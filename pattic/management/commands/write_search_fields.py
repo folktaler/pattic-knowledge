@@ -5,7 +5,7 @@ from django.core.cache import cache
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from pattic import searchwords
+from pattic import public, searchwords
 from pattic.choices import Kind
 from pattic.models import KnowledgeItem, SearchText
 
@@ -62,13 +62,13 @@ class Command(BaseCommand):
             raise CommandError(f'{self.counts["failed"]:,} failed. Run the command again for them.')
 
     def work(self, include):
-        shown, waiting, sources = [], {}, Counter()
+        shown, waiting, sources, visible = [], {}, Counter(), set(public.items().values_list('pk', flat=True))
         for item in KnowledgeItem.objects.exclude(latest_revision=None).select_related('latest_revision').order_by('pk'):
             draft = item.get_latest_revision_as_object()
-            public = item.live or not held(item, draft, item.source_id in include)
-            if public or not item.source_values.get('missing'):  # Also of a record that is held back: its page has searches for it.
+            # Also of a record that is held back: its page has searches for it. One that the source dropped counts while visitors see it.
+            if item.pk in visible or not item.source_values.get('missing'):
                 sources[searchwords.address(draft.source_url)] += 1
-            if draft.kind and public:
+            if draft.kind and (item.live or not held(item, draft, item.source_id in include)):
                 shown.append(draft)
                 waiting[item.pk] = EDITOR if with_editor(item) or item.latest_revision.user_id else ''
         shared = {page for page, count in sources.items() if count > 1}

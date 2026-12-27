@@ -53,10 +53,9 @@ COURSE = f'''{ONE}
 - No day, month or time of the course, and nothing that says or suggests that it is still to come or that people can still sign up. If the text says that it has ended, use the past tense for the event.
 {STYLE}'''
 # When a course is or was held. The page says that itself, and marks a course that has ended. evidence.dates finds the full dates.
-# A short month or day needs a number beside it, or "on" before it and no name after it: "Jan Vishwas Act" is no date.
-SHORT = r'(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\b'
-WHEN = re.compile(r'\b(?:January|February|March|April|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b|'
-                  rf'\b\d{{1,2}}(?:st|nd|rd|th)?,? {SHORT}|\b{SHORT}\.?,? \d|\b(?i:in|on|by|from|until|since) {SHORT}(?!\.? [A-Z])|'
+NAMES = r'(?!Jan[ -](?:Vishwas|Aushadhi|Dhan|Lokpal)\b|Sun Pharma)'  # They begin like a month or a day.
+WHEN = re.compile(rf'\b{NAMES}(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|'
+                  r'Dec(?:ember)?|Mon(?:days?)?|Tue(?:s|sdays?)?|Wed(?:nesdays?)?|Thu(?:rs?|rsdays?)?|Fri(?:days?)?|Sat(?:urdays?)?|Sun(?:days?)?)\b|'
                   r'\b(?i:in|on|by|from|until|since) May\b|\b\d{1,2}(?:[:.]\d\d)? ?(?i:[ap]\.?m\b)|\b(?:[01]?\d|2[0-3]):[0-5]\d\b|'
                   r'\b(?i:will|upcoming|soon|today|tomorrow|tonight|(?:this|next|coming) (?:week|month|year)|sign up|register (?:now|here|for|by))\b')
 PAGE = f'''{RULE}
