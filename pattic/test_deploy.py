@@ -176,11 +176,12 @@ class ScriptTests(SimpleTestCase):
                 code, output, calls = self.load(INTERRUPT=interrupt)
                 self.assertNotEqual(code, 0)
                 self.assertNotIn(self.SWAP, calls)
-                self.assertIn('ssh root@178.105.172.243 docker ps -a --filter name=pattic-knowledge\n', output)
+                self.assertIn('ServerAliveInterval=15', self.script('load-data.sh', INTERRUPT=interrupt)[2])
+                self.assertLess(output.index('''ssh root@178.105.172.243 "pgrep -f '[b]efore-load' '''), output.index('Start the site only when no load is running'))
                 self.assertIn("ssh root@178.105.172.243 'cd /opt/pattic-knowledge && docker compose up -d --no-build --wait'\n", output)
                 if interrupt == 'closed':
                     self.in_order(calls, self.STOP, 'setup_pattic', self.START)
-        self.assertNotIn('may still be going on', self.load(BREAKS='setup_pattic')[1])  # The box has said how it ended.
+        self.assertNotIn('may still be running', self.load(BREAKS='setup_pattic')[1])  # The box has said how it ended.
 
     def test_what_readers_sent_is_replaced_only_when_told_so(self):
         for held, said in [('1498 314 2 4 0', '4 suggestions and 0 form'), ('0 0 0 0 7', '0 suggestions and 7 form'), ('0 0 0 10 0', '10 suggestions')]:

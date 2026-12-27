@@ -57,13 +57,17 @@ step "3. Stop the site, back it up, load the dump into a second database and put
 # Cached pages and PDFs name the machine they were made on.
 # finish calls this when the script on the box did not say how it ended.
 START="cd $DIR && docker compose up -d --no-build --wait"
+# The script on the box has "before-load" in its command line for as long as it runs. The brackets keep the look itself from matching.
+LOOK="pgrep -f '[b]efore-load' >/dev/null && echo 'The load is still running.' || echo 'No load is running.'; docker ps -a --filter name=pattic-knowledge"
 put_back() {
-    echo "The connection to the box ended, and the load may still be going on there. To see whether the site is up:
-    ssh $BOX docker ps -a --filter name=pattic-knowledge
-If it is still down after 10 minutes, or the box or Docker restarted during the load, start it:
+    echo "The connection to the box ended, and the load may still be running there. Look first:
+    ssh $BOX \"$LOOK\"
+If it is still running, wait and look again. Start the site only when no load is running and pattic-knowledge is not up:
     ssh $BOX '$START'"
 }
 [ "$DRY" ] || UNCHECKED=1
+# A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
+ssh() { command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$@"; }
 box "cd $DIR
 trap '' PIPE
 SWAPPED=
