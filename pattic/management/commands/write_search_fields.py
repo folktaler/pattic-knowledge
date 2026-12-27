@@ -58,12 +58,15 @@ class Command(BaseCommand):
                     table = csv.writer(file, delimiter='\t', lineterminator='\n')
                     table.writerow(COLUMNS)
                     table.writerows([each[name] for name in COLUMNS] for each in work)
+        if self.counts['failed']:
+            raise CommandError(f'{self.counts["failed"]:,} failed. Run the command again for them.')
 
     def work(self, include):
         shown, waiting, sources = [], {}, Counter()
         for item in KnowledgeItem.objects.exclude(latest_revision=None).select_related('latest_revision').order_by('pk'):
             draft = item.get_latest_revision_as_object()
-            sources[searchwords.address(draft.source_url)] += 1  # Also of a record that is held back: its page has searches for it.
+            if not item.source_values.get('missing'):  # Also of a record that is held back: its page has searches for it.
+                sources[searchwords.address(draft.source_url)] += 1
             if draft.kind and (item.live or not held(item, draft, item.source_id in include)):
                 shown.append(draft)
                 waiting[item.pk] = EDITOR if with_editor(item) or item.latest_revision.user_id else ''
@@ -127,5 +130,5 @@ class Command(BaseCommand):
                 return 'changed during the run'
             draft.seo_title, draft.search_description = title, description
             draft.save_revision(automated=True, clean=False)
-            KnowledgeItem.objects.filter(pk=item.pk).update(source_values={**item.source_values, 'search': searchwords.mark(draft)})
+            KnowledgeItem.objects.filter(pk=item.pk).update(source_values={**item.source_values, 'search': [title, description]})
         return 'written'

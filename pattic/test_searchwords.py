@@ -14,6 +14,7 @@ from catalog.llm import LLMError
 from catalog.models import LLMRequest, PipelineSettings
 
 from . import searchwords
+from .evidence import dates
 from .models import KnowledgeItem, LawArea, SearchText, SourceRecord
 
 FORUM, LIBRARY = 'https://forum.pattic.org/t/renewal/7', 'https://library.pattic.org/books/labour'
@@ -156,13 +157,21 @@ class WriteSearchFieldsTests(TestCase):
             self.record(f'Wages {n}', kind='course', body='', summary=f'{said} {n}', ends_on=day)
         good = {'title': 'Wages webinar', 'description': 'A webinar by Pacta on wages.'}
         for change in ({'description': 'It will be on wages.'}, {'description': 'A webinar on wages on 26 November 2026.'},
-                       {'title': 'Wages, 4:00 pm'}, {}):
+                       {'title': 'Wages, 4:00 pm'}, {'description': 'A webinar by Pacta on wages, 26 Nov 2026.'}, {}):
             with self.subTest(change=change):
                 LLMRequest.objects.all().delete()  # Or the stored answer to the last one would be used again.
                 self.asked, self.answers = [], {'Wages': {**good, **change}}
                 _, report = self.run_command('--only', 'records', '--preview')
                 self.assertEqual({row['result'].partition(':')[0] for row in report.values()}, {'refused' if change else 'not saved'})
         self.assertEqual([('This has ended.' in text, prompt == searchwords.COURSE) for prompt, text in self.asked], [(True, True), (False, True)])
+
+    def test_what_says_when_a_course_is(self):
+        says = lambda text: bool(searchwords.WHEN.search(text) or dates(text))
+        for text in ['26 Nov', 'Nov 2026', 'on Thu', 'Thurs, 4 pm', '26/11/2026', '26-11-26', '26.11.2026', '2026-11-26', '26 november', '8 May 2026',
+                     'in May', 'at 16:00', 'tomorrow', 'Register today', 'next week', 'Sign up']:
+            self.assertTrue(says(text), text)
+        for text in ['What a trust may file', 'Section 8 may apply', 'The 80:20 rule', 'Form 10B for 2025-26', 'Sundry debtors', 'Marketing', 'Decide on wages']:
+            self.assertFalse(says(text), text)
 
     def test_each_kind_has_its_own_wording(self):
         self.record('New rules', kind='announcement', body='', summary='New rules on FCRA.')
@@ -190,6 +199,15 @@ class WriteSearchFieldsTests(TestCase):
         with self.assertRaisesMessage(CommandError, 'Stopped after 3 failures in a row'):
             self.run_command('--only', 'records')
         self.assertEqual((len(self.asked), self.fields(self.renewal)), (4, tuple(GOOD.values())))
+
+    def test_one_failure_does_not_stop_the_run_but_is_an_error_at_its_end(self):
+        self.record('Question?')
+        last = self.record('How to renew it?', body='Apply under section 16 in Form FC-3C, six months before the registration ends.')
+        self.answers['Question?'] = LLMError('HTTP 500')
+        with self.assertRaisesMessage(CommandError, '1 failed'):
+            self.run_command('--only', 'records')
+        self.assertEqual(self.fields(last), tuple(GOOD.values()))
+        self.assertIn('failed: ', (self.folder / 'report').read_text())
 
     def test_law_areas_lists_and_deadlines_are_written_from_keywords(self):
         PipelineSettings.objects.update_or_create(pk=PipelineSettings.load().pk, defaults={'site_name': 'PATTIC', 'hero_title': 'Compliance'})
@@ -250,6 +268,15 @@ class WriteSearchFieldsTests(TestCase):
         _, report = self.run_command('--only', 'records', '--dry-run', searches=[(faq, 'bonus eligibility', 90, 1, 0.1, 1.0), (faq, 'overtime', 90, 1, 0.1, 5.0)])
         row = report[shown.get_absolute_url()]
         self.assertEqual((row['result'], row['searches']), ('', 'overtime'))
+
+    def test_a_leftover_that_the_source_dropped_does_not_share_the_page(self):
+        page = f'{LIBRARY}/page/gratuity'
+        shown = self.record('Who gets gratuity?', source='library', source_url=page)
+        left = self.record('An old part', source='library', source_url=page, review_note='Check this.')
+        KnowledgeItem.objects.filter(pk=left.pk).update(source_values={'missing': True})
+        _, report = self.run_command('--only', 'records', '--dry-run', searches=[(page, 'gratuity rules', 90, 1, 0.1, 1.0)])
+        self.assertEqual(report[shown.get_absolute_url()]['searches'], 'gratuity rules')
+        self.assertIn('rank', report[shown.get_absolute_url()]['result'])
 
     def test_the_admin_has_the_pages(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))

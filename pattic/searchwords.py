@@ -1,6 +1,5 @@
 """Search titles and descriptions: what each page is about, which searches lead to its original, and the wording the model gives it."""
 import csv
-import hashlib
 import re
 from collections import defaultdict
 from types import SimpleNamespace
@@ -13,7 +12,7 @@ from catalog.models import PipelineSettings
 
 from . import extract, privacy, public
 from .choices import KIND_PATHS, Kind, Status
-from .evidence import Checker
+from .evidence import Checker, dates
 from .models import Contributor, LawArea, SourceRecord
 from .views import INTROS, KINDS
 
@@ -53,9 +52,11 @@ COURSE = f'''{ONE}
 - The description says what it covers and who gives it, if the text says who. It does not begin with "Yes".
 - No day, month or time of the course, and nothing that says or suggests that it is still to come or that people can still sign up. If the text says that it has ended, use the past tense for the event.
 {STYLE}'''
-# When a course is or was held. The page says that itself, and marks a course that has ended.
-WHEN = re.compile(r'\b(?:January|February|March|April|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b'
-                  r'|\b\d{1,2}(?:st|nd|rd|th)? May\b|\bMay \d|\b\d{1,2}(?::\d\d)? ?(?i:[ap]\.?m\b)|\b(?i:will|upcoming|soon|sign up|register (?:now|for|by))\b')
+# When a course is or was held. The page says that itself, and marks a course that has ended. evidence.dates finds the full dates.
+WHEN = re.compile(r'\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?|'
+                  r'Mon(?:day)?|Tue(?:s|sday)?|Wed(?:nesday)?|Thu(?:rs?|rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b|\b(?i:in|on|by|from|until|since) May\b|'
+                  r'\b\d{1,2}(?:[:.]\d\d)? ?(?i:[ap]\.?m\b)|\b(?:[01]?\d|2[0-3]):[0-5]\d\b|'
+                  r'\b(?i:will|upcoming|soon|today|tomorrow|tonight|(?:this|next|coming) (?:week|month|year)|sign up|register (?:now|here|for|by))\b')
 PAGE = f'''{RULE}
 
 You write how one page of a compliance site for Indian non-profits appears in a search engine. The page is a filing with its due dates, or a page that lists others.
@@ -126,23 +127,6 @@ def record_text(record):
                                      f'Listed under: {area.name}' if area and area.live else '']))
 
 
-def basis(record):
-    """A digest of the wording that the search title and description of a record are written from."""
-    parts = [record.kind, record.title, record.question, record.body, record.summary, *record.sections_cited, record.applies_to, record.portal]
-    return hashlib.sha256('\n'.join(parts).encode()).hexdigest()
-
-
-def mark(record):
-    """What to remember, in source_values, of a search title and description that the model wrote."""
-    return {'from': basis(record), 'wrote': [record.seo_title, record.search_description]}
-
-
-def outdated(record):
-    """Whether the model wrote them from another wording than the record now has. Never so once an editor has changed either."""
-    last = record.source_values.get('search')
-    return bool(last) and last['wrote'] == [record.seo_title, record.search_description] and last['from'] != basis(record)
-
-
 def pages():
     """[(address, text), ...] of the pages that are not records, from what visitors can read now: these texts have no draft."""
     records = list(public.newest(public.items().filter(status__in=public.DEFAULT_STATUSES)))
@@ -191,8 +175,8 @@ def write(prompt, text, phrases, refused=lambda text: False):
             reasons.append(f'{name} could identify the member who asked')
         elif len(value) > limit:
             reasons.append(f'{name} has {len(value)} characters: {value}')
-        elif prompt == COURSE and (when := WHEN.search(value)):
-            reasons.append(f'{name} says when the course is: {when[0]}')
+        elif prompt == COURSE and (WHEN.search(value) or dates(value)):
+            reasons.append(f'{name} says when the course is: {value}')
         elif not checker.prose(name, value):
             reasons.append(checker.notes[-1])
     return ('', '', '; '.join(reasons), usage) if reasons else (title, description, '', usage)

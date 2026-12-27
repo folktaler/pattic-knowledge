@@ -121,7 +121,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
                                      verbose_name='sections of law cited', help_text='One per line.')
     status = models.CharField(max_length=16, choices=c.Status.choices, default=c.Status.NEEDS_REVIEW)
     last_verified_at = models.DateTimeField(null=True, blank=True)
-    # Named as on Wagtail's pages. Editors and write_search_fields fill them. The ingest empties them when what the latter wrote is out of date.
+    # Named as on Wagtail's pages. Editors and write_search_fields fill them. The ingest empties what the latter wrote when it changes a record.
     seo_title = models.CharField('search title', max_length=255, blank=True, default='', db_default='', help_text=f'{SEARCH_TITLE_HELP} If empty: the title.')
     search_description = models.TextField(blank=True, default='', db_default='', help_text=f'{SEARCH_DESCRIPTION_HELP} If empty: the summary.')
 

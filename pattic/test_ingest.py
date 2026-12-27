@@ -13,6 +13,7 @@ from web.templatetags.web import markdown
 from . import extract, privacy, questions, searchwords
 from .evidence import Checker, cites
 from .ingest import Ingest, is_government, name_key
+from .management.commands.publish_drafts import EDITOR, held
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord
 from .sources import SOURCES
 from .sources.base import Item, Post
@@ -384,28 +385,52 @@ class IngestTests(IngestTestCase):
         self.latest().save_revision(automated=True).publish()
         self.assertEqual(KnowledgeItem.objects.get().seo_title, 'For searches')
 
-    def test_a_search_title_and_description_that_the_model_wrote_go_once_the_text_changes(self):
-        for editor, left in [(False, ('', '')), (True, ('For searches', 'By an editor.'))]:
-            with self.subTest(editor=editor):
-                KnowledgeItem.objects.all().delete()
-                SourceRecord.objects.all().delete()
-                self.answers[extract.EXTRACT] = draft(title='How do we renew?', posts=[2])
-                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {editor}'))
-                item = self.latest()
-                item.seo_title, item.search_description = 'For searches', 'What it says.'
-                item.save_revision(automated=True)
-                KnowledgeItem.objects.update(source_values={**item.source_values, 'search': searchwords.mark(item)})
-                if editor:
-                    item = self.latest()
-                    item.search_description = 'By an editor.'
-                    item.save_revision(user=get_user_model().objects.create_user('editor'))
-                fields = lambda: (self.latest().seo_title, self.latest().search_description)
-                before = fields()
-                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {editor}', updated_at=NOW + timedelta(days=1)), force=True)
-                self.assertEqual(fields(), before)  # Read again, with the same result.
-                self.answers[extract.EXTRACT] = draft(title='How do we renew in time?', posts=[2])
-                self.run_items(self.topic(text=f'Apply under section 16, says Ravi, again. {editor}'))
-                self.assertEqual((self.latest().title, fields()), ('How do we renew in time?', left))
+    def searchable(self, text='Apply under section 16, says Ravi.', **values):
+        """A record with a search title and description that write_search_fields wrote."""
+        KnowledgeItem.objects.all().delete()
+        SourceRecord.objects.all().delete()
+        self.answers[extract.EXTRACT] = draft(**{'title': 'How do we renew?', 'posts': [2], **values})
+        self.run_items(self.topic(text=text))
+        item = self.latest()
+        item.seo_title, item.search_description = 'For searches', 'What it says.'
+        item.save_revision(automated=True)
+        KnowledgeItem.objects.update(source_values={**item.source_values, 'search': ['For searches', 'What it says.']})
+        return self.latest()
+
+    def searches(self):
+        return self.latest().seo_title, self.latest().search_description
+
+    def test_a_search_title_and_description_that_the_model_wrote_go_when_the_ingest_changes_the_record(self):
+        kept, tax = ('For searches', 'What it says.'), LawArea.objects.create(name='Income tax', slug='income-tax')
+        for change in ({'title': 'How do we renew in time?'}, {'law_area': 'income-tax'}):
+            with self.subTest(change=change):
+                self.searchable(f'Apply under section 16, says Ravi. {len(change)} {list(change)}')
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi, still. {list(change)}'))
+                self.assertEqual(self.searches(), kept)  # Another text, with the same result.
+                self.answers[extract.EXTRACT] = draft(**{'title': 'How do we renew?', 'posts': [2], **change})
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi, again. {list(change)}'))
+                self.assertEqual(self.searches(), ('', ''))
+        self.assertEqual(self.latest().law_area, tax)
+
+    def test_a_search_title_that_an_editor_changed_stays_when_the_ingest_changes_the_record(self):
+        item = self.searchable()
+        item.search_description = 'By an editor.'
+        item.save_revision(user=get_user_model().objects.create_user('editor'))
+        self.answers[extract.EXTRACT] = draft(title='How do we renew in time?', posts=[2])
+        self.run_items(self.topic(text='Apply under section 16, says Ravi, again.'))
+        self.assertEqual((self.latest().title, self.searches()), ('How do we renew in time?', ('For searches', 'By an editor.')))
+
+    def test_a_search_title_is_no_reason_to_save_over_what_an_editor_saved(self):
+        editor = get_user_model().objects.create_user('editor')
+        for name, change in [('summary', lambda text: 'Half-finished'), ('body', lambda text: text.replace('\n', '\r\n'))]:  # As a browser sends it.
+            with self.subTest(name=name):
+                item = self.searchable(f'Apply under section 16, says Ravi. {name}', short_answer='Apply under section 16.\n\nRavi says so.')
+                setattr(item, name, change(getattr(item, name)))
+                saved = item.save_revision(user=editor)
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {name}', updated_at=NOW + timedelta(days=1)), force=True)
+                record = KnowledgeItem.objects.get()
+                self.assertEqual((record.latest_revision_id, self.searches()), (saved.pk, ('For searches', 'What it says.')))
+                self.assertEqual(held(record, self.latest(), False), EDITOR)
 
     def test_the_title_of_a_question_is_a_question(self):
         noted = 'title to check: it should be one question of up to 90 characters'

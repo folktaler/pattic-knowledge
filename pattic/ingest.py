@@ -470,9 +470,8 @@ class Ingest:
                 continue
             assign(record, name, new)
             changed = True
-        if searchwords.outdated(record):  # write_search_fields then writes them again, from the new wording.
+        if changed and last.get('search') == [record.seo_title, record.search_description]:  # As write_search_fields wrote them, from the old text.
             record.seo_title = record.search_description = ''
-            changed = True
         address = {}
         if identity:
             if not existing.live and identity.in_slug(record.slug):
