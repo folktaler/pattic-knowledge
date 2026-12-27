@@ -23,12 +23,20 @@ beforeEach(() => {
 	standIn('npx', `{ echo "npx $*"; ls -A "$HOME" | sed 's/^/in home: /'; echo "stdin: [$(cat)]"; env; } >> '${home}/calls'
 		case "$*" in *deploy*) cat '${home}/upload' > "$WRANGLER_OUTPUT_FILE_PATH";; esac`);
 	standIn('sleep', 'exit 0');
+	before(404, NOT_THERE);
 	uploads('new');
 	// Cloudflare: one file with the routes, which PUT changes.
 	standIn('curl', `
 		const fs = require('fs'), args = process.argv.slice(2), file = '${home}/routes';
 		fs.appendFileSync('${home}/calls', 'curl ' + args.join(' ') + ' < ' + fs.readFileSync(0, 'utf8') + '\\n');
-		if (args.at(-1).endsWith('/deployments')) return console.log(fs.readFileSync('${home}/deployments', 'utf8'));
+		if (args.includes('-w')) return process.stdout.write(fs.readFileSync('${home}/before', 'utf8')); // The question before the upload.
+		if (args.at(-1).endsWith('/deployments')) {
+			const answers = JSON.parse(fs.readFileSync('${home}/deployments', 'utf8'));
+			const answer = answers.length > 1 ? answers.shift() : answers[0];
+			fs.writeFileSync('${home}/deployments', JSON.stringify(answers));
+			if (answer === 'fails') process.exit(22);
+			return console.log(JSON.stringify(answer));
+		}
 		const { result } = JSON.parse(fs.readFileSync(file, 'utf8'));
 		if (args.includes('PUT')) {
 			if (fs.existsSync('${home}/refuse')) process.exit(22);
@@ -48,9 +56,15 @@ function uploads(version, running = [{ version_id: version, percentage: 100 }], 
 	const names = worker ? [worker] : ['pattic-router', 'pattic-router-preview'];
 	const lines = version === undefined ? [] : names.map((worker_name) => JSON.stringify({ type: 'deploy', version: 1, worker_name, version_id: version }));
 	writeFileSync(join(home, 'upload'), [SESSION, ...lines, ''].join('\n'));
-	const deployments = [{ created_on: '2026-12-28T10:00:00.5Z', versions: running }, { created_on: '2026-12-27T10:00:00Z', versions: [{ version_id: 'old', percentage: 100 }] }];
-	writeFileSync(join(home, 'deployments'), JSON.stringify({ result: { deployments } }));
+	thenAnswers(deployed(running));
 }
+const OLD = { created_on: '2026-12-27T10:00:00Z', versions: [{ version_id: 'old', percentage: 100 }] };
+const deployed = (versions) => ({ result: { deployments: [{ created_on: '2026-12-28T10:00:00.5Z', versions }, OLD] } });
+// Cloudflare's answers about the deployments after the upload, in order. The last one stays.
+const thenAnswers = (...answers) => writeFileSync(join(home, 'deployments'), JSON.stringify(answers));
+// Its answer before the upload.
+const NOT_THERE = { result: null, success: false, errors: [{ code: 10007, message: 'This Worker does not exist on your account.' }] };
+const before = (status, body) => writeFileSync(join(home, 'before'), `${typeof body === 'string' ? body : JSON.stringify(body)}\n${status}`);
 const routes = () => JSON.parse(readFileSync(join(home, 'routes'), 'utf8')).result;
 
 function run(command, keys) {
@@ -144,8 +158,8 @@ test('on and preview stop when wrangler ends well without an upload that Cloudfl
 	const old = [{ version_id: 'old', percentage: 100 }];
 	for (const [what, says] of [
 		[[undefined, old], /uploaded no version/], [[null, old], /uploaded no version/], [['', old], /uploaded no version/],
-		[['new', undefined, 'another-worker'], /uploaded no version/], [['new', old], /does not run version new/],
-		[['new', [{ version_id: 'new', percentage: 10 }, { version_id: 'old', percentage: 90 }]], /does not run version new/],
+		[['new', undefined, 'another-worker'], /uploaded no version/], [['new', old], /did not confirm/],
+		[['new', [{ version_id: 'new', percentage: 10 }, { version_id: 'old', percentage: 90 }]], /did not confirm/],
 	]) {
 		for (const command of ['on', 'preview']) {
 			uploads(...what);
@@ -160,6 +174,59 @@ test('on and preview stop when wrangler ends well without an upload that Cloudfl
 	writeFileSync(join(home, 'bin/npx'), '#!/bin/sh\nexit 0\n'); // Not even an output file.
 	assert.equal(run('on', GOOD).status, 1);
 	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+});
+
+test('on and preview upload nothing during a rollout, or when Cloudflare does not say what it runs', () => {
+	const split = [{ version_id: 'a', percentage: 10 }, { version_id: 'b', percentage: 90 }];
+	for (const [status, body, says] of [
+		[200, deployed(split), /between 2 versions/], [200, 'no JSON', /did not say/], [200, {}, /did not say/], [200, deployed(null), /did not say/], [404, 'no JSON', /did not say/],
+		[404, { errors: [{ code: 7003 }] }, /did not say/], [403, NOT_THERE, /did not say/], [500, deployed(split), /did not say/], ['000', '', /did not say/],
+	]) {
+		for (const command of ['on', 'preview']) {
+			rmSync(join(home, 'calls'), { force: true });
+			before(status, body);
+			const { status: code, stderr, calls } = run(command, GOOD);
+			assert.equal(code, 1, `${command} ${status} ${JSON.stringify(body)}`);
+			assert.match(stderr, says);
+			assert.match(stderr, /Nothing was uploaded\.\n$/);
+			assert.doesNotMatch(calls, /npx --yes|-X PUT/);
+		}
+	}
+});
+
+test('on and preview go on when the Worker is not there yet, has no deployment, or runs one version', () => {
+	for (const [status, body] of [[404, NOT_THERE], [200, { result: { deployments: [] } }], [200, { result: { deployments: [OLD] } }],
+		[200, { result: { deployments: [{ created_on: '2026-12-26T10:00:00Z', versions: [{}, {}] }, OLD] } }]]) {
+		for (const command of ['on', 'preview']) {
+			before(status, body);
+			assert.equal(run(command, GOOD).status, 0, `${command} ${JSON.stringify(body)}`);
+		}
+	}
+});
+
+test('a failed or late answer after the upload is asked for again, 5 times in all', () => {
+	const late = { result: { deployments: [OLD] } };
+	const good = deployed([{ version_id: 'new', percentage: 100 }]);
+	const asked = (calls) => calls.split('/pattic-router/deployments <').length - 2; // One is the question before the upload.
+	for (const answers of [['fails', good], [late, good], ['fails', late, 'fails', late, good]]) {
+		rmSync(join(home, 'calls'), { force: true });
+		cloudflareHas(held('pattic-org-forum'));
+		thenAnswers(...answers);
+		const { status, stdout, calls } = run('on', GOOD);
+		assert.equal(status, 0);
+		assert.equal(asked(calls), answers.length);
+		assert.ok(stdout.endsWith(`${line('After', 'pattic-router')}\n`));
+	}
+	for (const answers of [['fails'], [late], ['fails', 'fails', 'fails', 'fails', 'fails', good]]) {
+		rmSync(join(home, 'calls'), { force: true });
+		cloudflareHas(held('pattic-org-forum'));
+		thenAnswers(...answers);
+		const { status, stderr, calls } = run('on', GOOD);
+		assert.equal(status, 1);
+		assert.equal(asked(calls), 5);
+		assert.match(stderr, /The upload of pattic-router succeeded, version new, .* The route was not moved\./);
+		assert.deepEqual(routes(), [held('pattic-org-forum')]);
+	}
 });
 
 test('wrangler cannot ask anything during an upload, and the check asks Cloudflare about the right Worker', () => {

@@ -30,15 +30,35 @@ wrangler() {
 # The token goes in on stdin, where the list of processes does not show it.
 api() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -fsS --max-time 30 -H @- "$@"; }
 
-# Uploads the Worker $1, and stops unless Cloudflare then runs the version that this run made. wrangler can also end well without an upload,
-# when a question of its own is answered with no. It is not asked any here: --strict makes it stop where it would ask.
+# Stops when Cloudflare divides the visits to the Worker $1 between versions, or when it cannot tell. A Worker that is not there yet is fine.
+no_rollout() {
+    local answer body versions
+    answer=$(printf 'Authorization: Bearer %s' "$TOKEN" |
+        curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
+    body=${answer%$'\n'*}
+    case ${answer##*$'\n'} in
+        200) versions=$(jq -er '.result.deployments | arrays | if length == 0 then 0 else max_by(.created_on).versions | arrays | length end' <<<"$body") || versions=unknown ;;
+        404) versions=$(jq -er 'if any(.errors[]; .code == 10007 or .code == 10090) then 0 else "unknown" end' <<<"$body") || versions=unknown ;;
+        *) versions=unknown ;;
+    esac
+    case $versions in
+        0 | 1) ;;
+        unknown) stop "Cloudflare did not say which version of $1 it runs. Nothing was uploaded." ;;
+        *) stop "Cloudflare divides the visits to $1 between $versions versions. Finish that rollout first. Nothing was uploaded." ;;
+    esac
+}
+
+# Uploads the Worker $1, and stops unless Cloudflare then runs the version that this run made: wrangler can also end well without an upload.
+# It has no terminal here, so it cannot ask. With --strict it then stops where the upload would override settings made elsewhere. Its other
+# questions it answers with yes, also the one about replacing a rollout, so no_rollout comes first.
 upload() {
     local version deployments try
+    no_rollout "$1"
     wrangler deploy --strict "$2" </dev/null
     version=$(jq -er --arg name "$1" 'select(.type == "deploy" and .worker_name == $name) | .version_id | strings | select(. != "")' "$EMPTY/output") ||
         stop "wrangler uploaded no version of $1. Nothing else was done."
     for try in 1 2 3 4 5; do
-        deployments=$(api "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments")
+        deployments=$(api "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || deployments= # A failed try.
         if jq -e --arg version "$version" '.result.deployments | max_by(.created_on).versions | map([.version_id, .percentage]) == [[$version, 100]]' \
             <<<"$deployments" >/dev/null; then
             echo "Cloudflare runs version $version of $1."
@@ -46,7 +66,7 @@ upload() {
         fi
         [ "$try" = 5 ] || sleep 2
     done
-    stop "Cloudflare does not run version $version of $1. Nothing else was done."
+    stop "The upload of $1 succeeded, version $version, but Cloudflare did not confirm that it runs. The route was not moved. If $1 already had the route, the new version may be live."
 }
 
 # Sets ROUTE, as Cloudflare has it now.
