@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ HOST = 'pattic.folktaler.com'
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
-case "$name $*" in ssh*root@*) cat >/dev/null ;; esac
+case "$name $*" in ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
 case "$name $*" in
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
     ssh*"select count"*) echo "$RECORDS" ;;
@@ -26,13 +27,15 @@ case "$name $*" in
     docker*" build "*) exit "$BUILD_EXIT" ;;
     gh*) echo "$VISIBILITY" ;;
     curl*)
+        page=/dev/null headers=/dev/null
         while [ $# -gt 0 ]; do
             case $1 in -o) page=$2 ;; -D) headers=$2 ;; https:*) url=$1 ;; esac
             shift
         done
         case $url in *"$BAD_PATH") code=$CODE robots=$ROBOTS text=$PAGE ;; *) code=200 robots='x-robots-tag: noindex, nofollow' text= ;; esac
-        printf 'HTTP/2 %s\\r\\n%s\\r\\n' "$code" "$robots" >"$headers"
-        echo "${text:-PATTIC <link href=\"/static/a.css\"> <loc>https://pattic.folktaler.com/</loc>}" >"$page"
+        # As after a second try: curl keeps the headers of both answers.
+        printf 'HTTP/2 502\\r\\nx-robots-tag: noindex, nofollow\\r\\n\\r\\nHTTP/2 %s\\r\\n%s\\r\\n\\r\\n' "$code" "$robots" >"$headers"
+        echo "${text:-PATTIC <link href=\\"/static/a.css\\"> <loc>https://pattic.folktaler.com/</loc> <a href=\\"https://github.com/folktaler/pattic-knowledge\\">}" >"$page"
         printf %s "$code"
         ;;
 esac
@@ -53,13 +56,13 @@ class ScriptTests(SimpleTestCase):
         (self.folder / '_work').mkdir()
         (self.folder / '_work/typst_pattic.json').write_text('{"key": "x"}')
 
-    def script(self, name, *options, **answers):
+    def script(self, name, *options, folder=DEPLOY, **answers):
         """Exit code, output and the commands that ran."""
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
                'BAD_PATH': 'none', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', **answers}
-        done = subprocess.run(['bash', DEPLOY / name, *options], capture_output=True, text=True, timeout=60, env={
+        done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
         return done.returncode, done.stdout + done.stderr, calls.read_text()
@@ -107,6 +110,10 @@ class ScriptTests(SimpleTestCase):
         code, output, calls = self.script('deploy.sh')
         self.assertEqual(code, 0, output)
         self.assertRegex(calls, live)
+        self.assertNotIn('user = ', calls)
+        self.assertEqual([call for call in calls.splitlines() if call.startswith('curl ') and '--max-time 60 ' not in call], [])
+        without_link = {'PAGE': 'PATTIC <link href="/static/a.css">'}
+        self.assertIn('no link to the source code', self.script('deploy.sh', BAD_PATH='.com/', **without_link)[1])
         for path in ['.com/', '/static/a.css', '/sitemap.xml']:
             for wrong in [{'CODE': '401'}, {'CODE': '302'}, {'CODE': '500'}, {'ROBOTS': ''}, *([{'PAGE': 'x'}] if '/a' not in path else [])]:
                 with self.subTest(path=path, wrong=wrong):
@@ -115,8 +122,21 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
 
+    def test_the_site_opens_only_with_a_public_link_to_its_source_code(self):
+        output = self.script('deploy.sh', '--dry-run')[1]
+        self.assertLess(output.index('no link to the source code'), output.index('caddy reload'))
+        self.assertIn('PATTIC_SOURCE_URL: https://github.com/folktaler/pattic-knowledge\n', (DEPLOY / 'compose.yaml').read_text())
+
+    def test_the_checks_sign_in_once_the_caddy_file_asks_for_a_password(self):
+        folder = self.folder / 'deploy'
+        shutil.copytree(DEPLOY, folder)
+        (folder / 'pattic-knowledge.caddy').write_text('basic_auth {')
+        (self.folder / '_work/pattic-test-site.json').write_text('{"user": "pattic", "password": "secret"}')
+        for name in ['deploy.sh', 'load-data.sh']:
+            self.assertIn('user = "pattic:secret"', self.script(name, folder=folder)[2], name)
+
     def test_a_deploy_stops_at_the_first_failure(self):
-        for answers, never in [({'ADDRESS': ''}, 'git'), ({'FREE': '3999'}, ' build '), ({'FREE': ''}, ' build '),
+        for answers, never in [({'ADDRESS': ''}, 'git'), ({'BAD_PATH': '/pattic-knowledge', 'CODE': '404'}, ' build '), ({'FREE': '3999'}, ' build '), ({'FREE': ''}, ' build '),
                                ({'BUILD_EXIT': '1'}, ' push '), ({'VISIBILITY': 'public'}, ' pull ')]:
             code, output, calls = self.script('deploy.sh', **answers)
             self.assertNotEqual(code, 0)

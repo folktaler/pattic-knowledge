@@ -8,6 +8,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
 from django.core.management import call_command
@@ -411,7 +412,17 @@ class SetupTests(TestCase):
             self.assertNotContains(self.client.get('/api-mcp/'), 'Source code')
         with override_settings(PATTIC_SOURCE_URL='https://code.example/pattic'):
             self.assertContains(self.client.get('/api-mcp/'), '<a href="https://code.example/pattic">Source code</a>')
-            self.assertNotContains(self.client.get('/'), 'code.example')
+            # In the footer of every page, also of those that India Grants serves.
+            link = ('<p><a href="https://code.example/pattic">Source code</a> (AGPL-3.0). Built on '
+                    '<a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</p>')
+            for path in ['/', '/browse/', '/law/', '/saved/', '/api-mcp/', '/grants/', '/institutions/', '/calendar/', '/fields/']:
+                with self.subTest(path=path):
+                    self.assertInHTML(link, self.client.get(path).content.decode(), 1)
+
+    def test_the_india_grants_layout_is_theirs_with_one_line_more(self):
+        theirs, ours = [(settings.BASE_DIR / app / 'templates/web/base.html').read_text() for app in ('web', 'pattic')]
+        self.assertEqual(ours.replace("          {% include 'pattic/includes/source-code.html' %}\n", ''), theirs)
+        self.assertNotEqual(ours, theirs)
 
 
 class ApiTests(SiteTestCase):

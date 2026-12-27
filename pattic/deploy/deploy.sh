@@ -13,6 +13,7 @@ esac
 
 THINKPAD=aikyam@thinkpad
 IMAGE=ghcr.io/folktaler/pattic-knowledge
+SOURCE=https://github.com/folktaler/pattic-knowledge  # As in compose.yaml.
 TYPST=$HOME/_work/typst_pattic.json
 CADDY=/opt/scribe/caddy.d
 # Free memory thinkpad needs before a build (deploy-house rule): 4000, as the measured peak is under 4 GB. The README
@@ -50,18 +51,21 @@ verify() {
     local styles
     get / home
     grep -q PATTIC "$WORK/home" || stop "The home page does not show PATTIC"
+    grep -qF "href=\"$SOURCE\"" "$WORK/home" || stop "The home page has no link to the source code"
     styles=$(grep -o '/static/[^"]*\.css' "$WORK/home" | sort | sed -n 1p)
     get "$styles" styles
     get /sitemap.xml sitemap
     grep -q "<loc>https://$SITE/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$SITE"
-    echo "200 for the home page, its styles and the sitemap, with X-Robots-Tag on each"
+    echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
 }
 # get PATH FILE: it must answer 200 with one X-Robots-Tag. A new certificate can take a minute, so a failure is tried again.
 get() {
     local code
-    code=$(curl -sS -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE$1")
+    code=$(site -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE$1")
     [ "$code" = 200 ] || stop "$1 answered $code, not 200"
-    [ "$(tr -d '\r' <"$WORK/headers" | grep -ic '^x-robots-tag: noindex, nofollow$')" = 1 ] || stop "No X-Robots-Tag on $1"
+    # The file holds the headers of every try. Only those of the last one count.
+    [ "$(tr -d '\r' <"$WORK/headers" | awk '/^HTTP\// {n = 0} tolower($0) == "x-robots-tag: noindex, nofollow" {n++} END {print n}')" = 1 ] ||
+        stop "No X-Robots-Tag on $1"
 }
 
 # Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
@@ -77,10 +81,11 @@ if [ ! -s .env ]; then
     mv .env.new .env
 fi"
 
-step "1. The address points at the box"
-if [ "$DRY" ]; then echo "  dig +short $SITE, which must answer $BOX_IP"
+step "1. The address points at the box, and the source code is public"
+if [ "$DRY" ]; then echo "  dig +short $SITE, which must answer $BOX_IP, and $SOURCE, which must answer 200"
 else
     [ "$(dig +short @1.1.1.1 "$SITE" A)" = "$BOX_IP" ] || stop "$SITE does not point at $BOX_IP yet: apply the DNS record first"
+    [ "$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "$SOURCE")" = 200 ] || stop "$SOURCE is not public: the site must link to its source code"
 fi
 
 step "2. Fetch the pattic branch from GitHub and export it"
@@ -124,11 +129,15 @@ box "cd $DIR
 export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose run --rm -T pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'"
 
-step "10. Start the site and empty the page cache, which names the earlier static files"
+step "10. Start the site, empty the page cache, which names the earlier static files, and look for the link to the source code"
+# Before Caddy: a site without the link is not opened.
 box "cd $DIR
 export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose up -d --no-build --wait --wait-timeout 180
-docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
+docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'
+docker compose exec -T pattic-knowledge python -c 'from urllib.request import urlopen; print(urlopen(\"http://localhost:8000/\").read().decode())' >$DIR/home.html
+grep -qF 'href=\"$SOURCE\"' $DIR/home.html || { echo 'The home page has no link to the source code' >&2; exit 1; }
+rm $DIR/home.html"
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
@@ -145,7 +154,7 @@ if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
 fi"
 
 step "12. Verify https://$SITE"
-if [ "$DRY" ]; then echo "  200, PATTIC on the home page, its styles, the sitemap. X-Robots-Tag on each"
+if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else verify; fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"

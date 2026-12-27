@@ -30,3 +30,13 @@ box_input() {
 $1"; fi
 }
 json() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
+
+# curl for the site. It signs in once pattic-knowledge.caddy asks for a password. The login goes in through stdin, and so never
+# shows in a process list.
+site() {
+    local login='' file=$HOME/_work/pattic-test-site.json
+    if grep -q basic_auth "${BASH_SOURCE[0]%/*}/pattic-knowledge.caddy"; then
+        login="user = \"$(json "$file" user):$(json "$file" password)\""
+    fi
+    printf '%s\n' "$login" | curl -sS --max-time 60 --config - "$@"
+}

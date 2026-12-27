@@ -7,7 +7,7 @@ INSTALLED_APPS = ['pattic', *INSTALLED_APPS, 'django.contrib.sitemaps']  # noqa:
 ROOT_URLCONF = 'pattic.urls'
 
 # Where the source of this deployment can be downloaded. The AGPL asks for it once a changed version is public. The
-# "API & MCP" page links to it, and shows nothing while it is empty.
+# footer of every page and the "API & MCP" page link to it, and show nothing while it is empty.
 PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 
 # typst-service, which lays out a record as a PDF (pattic.pdf). Record pages show "Download PDF" once the key is set.

@@ -79,7 +79,7 @@ if [ "$DRY" ]; then
     echo "  https://$SITE/api/knowledge/ must list published records"
 else
     echo "The site holds (records, job listings, accounts): $(box "$HOLDS")"
-    curl -sS --fail --max-time 60 -o "$WORK/api" "https://$SITE/api/knowledge/"
+    site --fail -o "$WORK/api" "https://$SITE/api/knowledge/"
     python3 - "$WORK/api" <<'PY'
 import json, sys
 total = json.load(open(sys.argv[1]))['total']

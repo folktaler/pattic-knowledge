@@ -11,7 +11,7 @@ pattic/deploy/deploy.sh --dry-run   # prints every step, contacts nothing
 pattic/deploy/deploy.sh             # the real run; stops at the first failure
 ```
 
-The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. It also creates the folder and the secrets (`/opt/pattic-knowledge/.env`).
+The first run needs the DNS record for `pattic.folktaler.com` (Terraform, `aikyamspace/infra`) to be live. Every run needs https://github.com/folktaler/pattic-knowledge to be public, because the site must link to its source code (AGPL-3.0). The script looks for that link before it changes Caddy. It also creates the folder and the secrets (`/opt/pattic-knowledge/.env`).
 
 Do not pipe the script into `tail`: that hides its exit code. Send the output to a file instead.
 
@@ -34,19 +34,24 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## Verify
 
-`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. By hand, also open a record and use "Download PDF".
+`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. By hand, also open a record and use "Download PDF".
 
 ## Put the password back
 
-The owner removed it on 27 December 2026, "for now". One commit did it, so undo that commit, push and deploy:
+The owner removed it on 27 December 2026, "for now". To put it back:
 
-```sh
-git revert $(git log --format=%h -1 --grep '^Open the test site without a password')
-git push github pattic
-pattic/deploy/deploy.sh
-```
+1. In `pattic-knowledge.caddy`, add this below the `header` line:
 
-The user name and password are then the ones from before. They are still in `~/_work/pattic-test-site.json` on the mini, and their hash is in `/opt/scribe/caddy.d/pattic-knowledge.users.inc` on the box. Caddy does not read an `.inc` file by itself, so that one does nothing now. Keep both, or delete both: the next deploy with a password then makes a new one.
+   ```
+   basic_auth {
+   	import /srv/scribe/caddy.d/pattic-knowledge.users.inc
+   }
+   ```
+
+2. In `pattic/test_deploy.py`, change `test_the_site_is_open_and_closed_to_search_engines`, which expects no password.
+3. Push and run `deploy.sh`. The scripts see the password in the Caddy file and sign in for their checks. Then open the site without it: the answer must be 401.
+
+The user name and password are the ones from before. They are in `~/_work/pattic-test-site.json` on the mini, and their hash is in `/opt/scribe/caddy.d/pattic-knowledge.users.inc` on the box. Keep both files. Caddy does not read an `.inc` file by itself, so that one does nothing now.
 
 ## Log
 

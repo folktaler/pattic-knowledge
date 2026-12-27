@@ -109,6 +109,7 @@
           <p><span class="text-light">Read in</span> {% languages 'footer' as few %}{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button> · {% endfor %}<button type="button" class="link" popovertarget="languages">{{ few.more }} more</button></p>
           <hr>
           <a href="/api-mcp/">API &amp; MCP</a>
+          {% include 'pattic/includes/source-code.html' %}
         </div>
       </nav>
     </div>

@@ -1,0 +1,120 @@
+{% load static web %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="{% static 'web/favicon.svg' %}" type="image/svg+xml">
+  <title>{% block title %}{{ settings.catalog.PipelineSettings.site_name }}{% endblock %}</title>
+{% block meta %}{% include 'web/includes/meta.html' %}{% endblock %}
+  <script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="preload" href="{% static 'web/fonts/geist/latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'web/vendor/oat.min.css' %}">
+  <link rel="stylesheet" href="{% static 'web/site.css' %}">
+  <script src="{% static 'web/vendor/oat.min.js' %}" defer></script>
+  <script src="{% static 'web/site.js' %}" type="module"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link button" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container hstack">
+      <a class="brand unstyled" href="{% url 'home' %}">{% include "web/includes/logo.svg" %}</a>
+
+      {% include 'web/includes/bookmarks.html' %}
+
+      <search>
+        {% include 'web/includes/header-search.html' with input_id='site-search' %}
+      </search>
+
+      <nav aria-label="Main">
+        <ul class="unstyled hstack gap-6">
+          {% for item in settings.catalog.PipelineSettings.navigation %}
+          <li><a href="{{ item.value.url }}"{% if request.path|startswith:item.value.url %} aria-current="page"{% endif %}>{{ item.value.label }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+
+      <ot-dropdown class="site-menu">
+        {% if request.user.is_authenticated %}{% load wagtailadmin_tags %}{% avatar_url request.user size=50 as user_avatar %}
+        <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false">
+          <figure data-variant="avatar" style="--sz: 1.75rem" aria-hidden="true"><img src="{{ user_avatar }}" alt=""></figure>
+          <span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>
+        </button>
+        {% else %}
+        <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        {% endif %}
+        <menu popover id="site-menu" role="menu">
+          <search>
+            {% include 'web/includes/header-search.html' with input_id='menu-search' %}
+          </search>
+          <div class="menu-nav">
+            {% for item in settings.catalog.PipelineSettings.navigation %}
+            <a href="{{ item.value.url }}" role="menuitem" class="unstyled"{% if request.path|startswith:item.value.url %} aria-current="page"{% endif %}>{{ item.value.label }}</a>
+            {% endfor %}
+            <hr>
+          </div>
+          <button type="button" role="menuitem" class="theme-item ghost" data-theme-switch>Theme {% include 'web/includes/theme-icons.html' %}</button>
+          {% if request.user.is_authenticated %}
+          <hr>
+          <a href="{% url 'wagtailadmin_home' %}" role="menuitem" class="unstyled">Dashboard</a>
+          <hr>
+          <form action="{% url 'wagtailadmin_logout' %}" method="post">
+            {% csrf_token %}
+            <button type="submit" role="menuitem" class="ghost">Log out</button>
+          </form>
+          {% endif %}
+        </menu>
+      </ot-dropdown>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div class="container page-share">
+    {% include 'web/includes/share-button.html' %}
+  </div>
+
+  <footer class="site-footer">
+    <div class="container row">
+      <div class="col-4">
+        <p><a class="unstyled" href="https://mosaichq.org">{% include "web/includes/mosaic.svg" %}</a></p>
+        <p class="text-light"><small>All content is licensed under CC BY-SA 4.0.</small></p>
+        <p class="text-light"><small>Details are compiled from official sources through automated and manual curation. Accuracy cannot be guaranteed. Always manually verify with the source.</small></p>
+      </div>
+      <nav class="col-8 row" aria-label="Footer">
+        <div class="col-4">
+          <h2>Grants</h2>
+          <ul class="unstyled">
+            <li><a href="{% url 'grants' %}?status=open">Open</a></li>
+            <li><a href="{% url 'grants' %}?status=upcoming">Upcoming</a></li>
+            <li><a href="{% url 'grants' %}?country=india">India</a></li>
+            <li><a href="{% url 'grants' %}?country=intl">International</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <h2>By type</h2>
+          <ul class="unstyled">
+            <li><a href="{% url 'grants' %}?type=research_grant">Research grants</a></li>
+            <li><a href="{% url 'grants' %}?type=fellowship">Fellowships</a></li>
+            <li><a href="{% url 'grants' %}?type=travel_grant">Travel grants</a></li>
+            <li><a href="{% url 'grants' %}?type=award_prize">Awards and prizes</a></li>
+          </ul>
+        </div>
+        <div class="col-4">
+          <p><span class="text-light">Write to us at</span> <a class="unstyled" href="mailto:indiagrants@mosaichq.org">indiagrants@mosaichq.org</a></p>
+          <hr>
+          <a href="/api-mcp/">API &amp; MCP</a><br>
+          <a href="{% url 'data-export' %}">Data dump (zip)</a><br>
+          <a href="https://git.samagata.org/mosaic/india-grants">Source</a>
+          {% include 'pattic/includes/source-code.html' %}
+        </div>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
