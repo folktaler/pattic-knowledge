@@ -6,6 +6,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 
+from pattic import newsletter
 from pattic.models import SearchText
 
 register = template.Library()
@@ -47,6 +48,11 @@ def search_text(context):
     """What an editor or write_search_fields gave a page that is not a record. Not for a search, a filter or a later page of a list."""
     request = context.get('request')
     return None if request is None or request.GET or 'item' in context else SearchText.objects.filter(path=request.path).first()
+
+
+@register.simple_tag
+def turnstile_site_key():
+    return newsletter.site_key()
 
 
 @register.simple_tag
