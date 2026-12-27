@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from catalog import evidence
 from catalog.evidence import MONTHS, TENS, WORDS, canonical, locate
 
-VERSION = '4'  # Bump when a check or a crediting rule changes: the next run then reads every item anew, from stored answers.
+VERSION = '5'  # Bump when a check or a crediting rule changes: the next run then reads every item anew, from stored answers.
 
 # "One" that counts nothing: "one of them", "the one that applies", "a different one", "if it has one". Not "one month"
 # or "one director".

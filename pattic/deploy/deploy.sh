@@ -149,24 +149,18 @@ cd $DIR
 docker compose up -d --wait --wait-timeout 120 pattic-knowledge-db
 docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-deploy-$STAMP.dump"
 
-step "9. Keep the running image as rollback-$STAMP, then make $SHA the live one"
-box "if docker image inspect pattic-knowledge:live >/dev/null 2>&1; then
-    docker tag pattic-knowledge:live pattic-knowledge:rollback-$STAMP
-else
-    echo 'First deploy: no earlier image to keep'
-fi
-docker tag $IMAGE:$SHA pattic-knowledge:live"
-
-step "10. Migrate, create the cache tables, seed what is missing (static files are in the image)"
+step "9. Migrate, create the cache tables, seed what is missing (static files are in the image)"
 box "cd $DIR
+export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose run --rm -T pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'"
 
-step "11. Start the site and empty the page cache, which names the earlier static files"
+step "10. Start the site and empty the page cache, which names the earlier static files"
 box "cd $DIR
+export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
 
-step "12. Caddy: put the file in place, check the whole configuration, reload"
+step "11. Caddy: put the file in place, check the whole configuration, reload"
 # The import of a missing .inc file, or any error in this file, would stop Caddy for every site on the box at its next
 # start. So the earlier file goes back, or this one is taken away, unless Caddy accepts it.
 box "cd $CADDY
@@ -181,9 +175,18 @@ if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
     exit 1
 fi"
 
-step "13. Verify https://$SITE"
+step "12. Verify https://$SITE"
 if [ "$DRY" ]; then echo "  without the password: 401. With it: 200, PATTIC on the home page, styles, sitemap. X-Robots-Tag on each"
 else verify; fi
+
+step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
+# Only now, so that after a failed run the live image is still the last one that passed every check.
+box "if docker image inspect pattic-knowledge:live >/dev/null 2>&1; then
+    docker tag pattic-knowledge:live pattic-knowledge:rollback-$STAMP
+else
+    echo 'First deploy: no earlier image to keep'
+fi
+docker tag $IMAGE:$SHA pattic-knowledge:live"
 
 step "Done"
 echo "Commit $SHA. The way back is in pattic/deploy/README.md, with rollback-$STAMP."

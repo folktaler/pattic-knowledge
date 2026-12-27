@@ -24,9 +24,9 @@ pattic/deploy/load-data.sh --dry-run
 pattic/deploy/load-data.sh
 ```
 
-It refuses when the site already holds records. `--force` replaces everything the site holds, including edits and accounts, after a backup. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
+It refuses when the site already holds records, job listings or accounts. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
 
-The dump holds no accounts, so nobody can sign in to `/admin/` until one is made:
+The dump holds no accounts, so nobody can sign in to `/admin/` until one is made. Make it after the load, which replaces accounts too:
 
 ```sh
 ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py createsuperuser
@@ -48,6 +48,8 @@ On the box. The end of each deploy names its rollback tag; `docker images pattic
 docker tag pattic-knowledge:rollback-<date-time> pattic-knowledge:live
 cd /opt/pattic-knowledge && docker compose up -d --no-build --wait
 ```
+
+A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 

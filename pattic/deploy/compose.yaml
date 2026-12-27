@@ -20,7 +20,8 @@ services:
       retries: 20
     restart: unless-stopped
   pattic-knowledge:
-    image: pattic-knowledge:live
+    # deploy.sh starts a new image under its own name. It becomes the live one once every check has passed.
+    image: ${PATTIC_IMAGE:-pattic-knowledge:live}
     pull_policy: never
     container_name: pattic-knowledge
     init: true

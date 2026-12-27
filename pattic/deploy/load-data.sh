@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Loads a database dump from the mini into the test site. Run it on the mini, once, after the first deploy.sh.
 #   load-data.sh --dry-run   print every step, change nothing and contact nothing
-#   load-data.sh             refuses when the site already holds records
+#   load-data.sh             refuses when the site already holds records, job listings or accounts
 #   load-data.sh --force     replaces everything the site holds, after a backup
 # PATTIC_DUMP names another dump file.
 set -euo pipefail
@@ -15,22 +15,23 @@ for option in "$@"; do
     esac
 done
 DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
-COUNT="cd $DIR
-docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -Atc 'select count(*) from pattic_knowledgeitem'"
+# Everything somebody can have made on the site needs an account, or is a record or a job listing.
+HOLDS="cd $DIR
+docker image inspect pattic-knowledge:live >/dev/null
+docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
+    (select count(*) from pattic_joblisting), (select count(*) from auth_user)'"
 
-step "1. The dump is there, and the site holds no records"
+step "1. The dump is there, and the site holds no records, job listings or accounts"
 [ -s "$DUMP" ] || stop "No dump at $DUMP"
-if [ "$DRY" ]; then box "$COUNT"
+if [ "$DRY" ]; then box "$HOLDS"
 else
-    records=$(box "$COUNT")
-    case $records in
-        '' | *[!0-9]*) stop "The box did not say how many records it holds. Run deploy.sh first." ;;
-        0) ;;
-        *)
-            [ "$FORCE" ] || stop "The site already holds $records records. Nothing was changed. --force replaces them, with every edit and every account."
-            echo "Replacing $records records (--force)"
-            ;;
-    esac
+    held=$(box "$HOLDS")
+    [[ $held =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]] || stop "The box did not say what it holds. Run deploy.sh first."
+    said="${BASH_REMATCH[1]} records, ${BASH_REMATCH[2]} job listings and ${BASH_REMATCH[3]} accounts"
+    if [ "$held" != '0 0 0' ]; then
+        [ "$FORCE" ] || stop "The site already holds $said. Nothing was changed. --force replaces everything, with every edit, setting and account."
+        echo "Replacing $said (--force)"
+    fi
 fi
 
 step "2. Back up what the site holds now"
@@ -46,26 +47,38 @@ docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
 rm load.dump
 docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump"
 
-step "4. Replace the database in one transaction, with the site stopped"
-# If any statement fails, the whole replacement is undone and the site starts again with what it had. Cached pages and
-# PDFs name the machine they were made on.
+step "4. Load it into a second database and prepare that, while the site keeps running"
+# Cached pages and PDFs name the machine they were made on.
 box "cd $DIR
-trap 'docker compose up -d --no-build --wait --wait-timeout 180' EXIT
-docker compose stop pattic-knowledge
-docker compose exec -T pattic-knowledge-db psql -q -o /dev/null -U pattic -d pattic -v ON_ERROR_STOP=1 -1 \\
-    -c 'set client_min_messages = warning' -c 'drop schema public cascade' -c 'create schema public' -f /tmp/load.sql \\
+docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -v ON_ERROR_STOP=1 -c 'set client_min_messages = warning' \\
+    -c 'drop database if exists pattic_new' -c 'drop database if exists pattic_old' -c 'create database pattic_new'
+docker compose exec -T pattic-knowledge-db psql -q -o /dev/null -U pattic -d pattic_new -v ON_ERROR_STOP=1 -1 -f /tmp/load.sql \\
     -c 'delete from public.django_cache' -c 'delete from public.pattic_pdf_cache' -c 'delete from public.django_session'
 docker compose exec -T pattic-knowledge-db rm /tmp/load.sql /tmp/load.dump
-docker compose run --rm -T pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'
-trap - EXIT
-docker compose up -d --no-build --wait --wait-timeout 180"
+docker compose run --rm -T -e POSTGRES_DB=pattic_new pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'"
 
-step "5. Verify"
+step "5. Put it in the place of the site's database, with the site stopped"
+# If the site does not start on the new data, its own database goes back and it starts on that.
+box "cd $DIR
+start() { docker compose up -d --no-build --wait --wait-timeout 180; }
+swap() {
+    docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -v ON_ERROR_STOP=1 -1 \\
+        -c \"alter database pattic rename to \$1\" -c \"alter database \$2 rename to pattic\"
+}
+trap start EXIT
+docker compose stop pattic-knowledge
+swap pattic_old pattic_new
+trap 'docker compose stop pattic-knowledge; swap pattic_new pattic_old; start' EXIT
+start
+trap - EXIT
+docker compose exec -T pattic-knowledge-db psql -q -U pattic -d postgres -c 'drop database pattic_old'"
+
+step "6. Verify"
 if [ "$DRY" ]; then
-    box "$COUNT"
+    box "$HOLDS"
     echo "  https://$SITE/api/knowledge/ must list published records"
 else
-    echo "The site holds $(box "$COUNT") records"
+    echo "The site holds (records, job listings, accounts): $(box "$HOLDS")"
     site /api/knowledge/ -o "$WORK/api"
     python3 - "$WORK/api" <<'PY'
 import json, sys

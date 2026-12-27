@@ -43,11 +43,9 @@ GOVERNMENT = re.compile(
     r'employees provident fund organi[sz]ation\b|employees state insurance corporation\b|'
     r'(?:cbdt|cbic|mole|mha|epfo|esic)$)')
 # Treated as a department for now, by the owner's decision of 27 December 2026: the Institute of Chartered Accountants of India,
-# with its boards, councils and branches, named before or after it. To credit it again, remove this and its use in creditable, and
-# raise VERSION.
-ICAI_BODY = r'(?:board|committee|council|branch|chapter|[censw]irc)'
-ICAI = re.compile(rf'(?:the )?(?:(?:[\w ]+ )?{ICAI_BODY}(?: [\w ]+)? )?(?:icai|institute of chartered accountants of india(?: icai)?)'
-                  rf'(?: (?:[\w ]+ )?{ICAI_BODY})?')
+# with every organisation that has its name in its own. A person who gives it as their body is still credited. To credit it again,
+# remove this and its use in creditable, and raise VERSION.
+ICAI = re.compile(r'\b(?:icai|institute of chartered accountants of india)\b')
 SOURCE_FACTS = ('source_url', 'published_at', 'asked_at')  # Given by the source. The rest of a record is a reading of its text.
 TITLE_LENGTH = 90  # Of a question.
 
@@ -99,7 +97,8 @@ def is_government(name):
 
 def creditable(found):
     """Without government departments and ICAI, which the text names and nobody credits."""
-    return [entry for entry in found if not is_government(entry['name']) and not ICAI.fullmatch(canonical(entry['name']))]
+    return [entry for entry in found if not is_government(entry['name']) and
+            not (entry['kind'] == ContributorKind.ORGANISATION and ICAI.search(canonical(entry['name'])))]
 
 
 def unique_slug(model, slug, length):
@@ -142,9 +141,10 @@ def source_text(item):
 
 
 class Ingest:
-    def __init__(self, adapter, *, force=False, not_asker=()):
-        """not_asker: details that an earlier reading wrongly took for the asker's. The topics that are read remember them."""
-        self.adapter, self.force, self.not_asker = adapter, force, not_asker
+    def __init__(self, adapter, *, force=False, not_asker=(), asker=()):
+        """not_asker: details that an earlier reading wrongly took for the asker's. The topics that are read remember them.
+        asker: details that are the asker's after all, also when no reading lists them."""
+        self.adapter, self.force, self.not_asker, self.asker = adapter, force, not_asker, asker
         self.counts, self.usage = Counter(), Counter()
         self.notes, self.review = [], []  # (source ID, title, note), to print at the end.
 
@@ -228,8 +228,11 @@ class Ingest:
             # What an earlier reading found still identifies the asker, whether or not this one lists it, unless it was cleared.
             earlier = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
             evidence = earlier.evidence if earlier else {}
-            cleared = checker.evidence['not_asker'] = sorted({*evidence.get('not_asker', []), *self.not_asker})
-            identity = privacy.Identity(item, answer['identifying'], evidence.get('details', []), cleared)
+            asker = set(map(privacy.name_key, self.asker))
+            cleared = checker.evidence['not_asker'] = sorted(detail for detail in {*evidence.get('not_asker', []), *self.not_asker}
+                                                             if privacy.name_key(detail) not in asker)
+            known = [*evidence.get('details', []), *({'detail': detail, 'type': 'person'} for detail in self.asker)]
+            identity = privacy.Identity(item, answer['identifying'], known, cleared)
             fallback = self.anonymise(answer, item, identity, checker)
             # The member who asked may join the topic later under their own name; crediting them would name them.
             askers = {post.username for post in item.posts.values() if identity.is_asker(post.author, post.username)}

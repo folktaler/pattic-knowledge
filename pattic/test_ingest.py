@@ -508,25 +508,28 @@ class IngestTests(TestCase):
 
     def test_icai_is_not_credited_for_now(self):
         text = 'Issued by {} with Pacta'
-        entry = lambda name, quote: {'name': name, 'kind': 'organisation', 'quote': quote}
-        for name, credited in [
-                ('ICAI', ['PATTIC']), ('Institute of Chartered Accountants of India', ['PATTIC']), ('The Institute of Chartered Accountants of India', ['PATTIC']),
-                ('Institute of Chartered Accountants of India (ICAI)', ['PATTIC']), ('Accounting Standards Board (ASB) of ICAI', ['PATTIC']),
-                ('Accounting Standards Board of the Institute of Chartered Accountants of India', ['PATTIC']),
-                ('Committee for Co-operatives and NPO Sectors of ICAI', ['PATTIC']), ('Auditing and Assurance Standards Board (AASB) of ICAI', ['PATTIC']),
-                ('Accounting Standards Board, ICAI', ['PATTIC']), ('Council of ICAI', ['PATTIC']), ('WIRC of ICAI', ['PATTIC']),
-                ('Ernakulam Branch of SIRC of ICAI', ['PATTIC']), ('ICAI Kochi Branch', ['PATTIC']),
-                ('ICAI member Mina Shah', ['ICAI member Mina Shah']), ('ICAI Registered Valuers Organisation', ['ICAI Registered Valuers Organisation']),
-                ('S. Sahoo & Co. Chartered Accountants', ['S. Sahoo & Co. Chartered Accountants']), ('ICAIR', ['ICAIR'])]:
+        entry = lambda name, quote, kind='organisation': {'name': name, 'kind': kind, 'quote': quote}
+        for name, kind, credited in [
+                *((name, 'organisation', False) for name in (
+                    'ICAI', 'Institute of Chartered Accountants of India', 'The Institute of Chartered Accountants of India',
+                    'Institute of Chartered Accountants of India (ICAI)', 'ICAI (Institute of Chartered Accountants of India)',
+                    'The Institute of Chartered Accountants of India, New Delhi', 'Accounting Standards Board (ASB) of ICAI',
+                    'Accounting Standards Board of ICAI (ASB)', 'Accounting Standards Board of the Institute of Chartered Accountants of India',
+                    'Committee for Co-operatives and NPO Sectors of ICAI', 'Auditing and Assurance Standards Board (AASB) of ICAI',
+                    'Accounting Standards Board, ICAI', 'Council of ICAI', 'WIRC of ICAI', 'Ernakulam Branch of SIRC of ICAI', 'ICAI Kochi Branch',
+                    'ICAI Registered Valuers Organisation')),
+                ('ICAIR', 'organisation', True), ('S. Sahoo & Co. Chartered Accountants', 'organisation', True),
+                ('ICAI member Mina Shah', 'person', True), ('Mina Shah, Council Member, ICAI', 'person', True),
+                ('Mina Shah, Chairman, Ernakulam Branch of ICAI', 'person', True)]:
             for others in ([], ['Pacta']):
                 with self.subTest(name=name, others=others):
                     KnowledgeItem.objects.all().delete()
                     SourceRecord.objects.all().delete()
-                    self.answers[extract.SPLIT] = {'questions': [2], 'contributors': [entry(name, f'Issued by {name}'), *(entry(each, f'with {each}') for each in others)]}
+                    self.answers[extract.SPLIT] = {'questions': [2], 'contributors': [entry(name, f'Issued by {name}', kind), *(entry(each, f'with {each}') for each in others)]}
                     self.answers[extract.EXTRACT] = draft(title='What is it?', summary=f'{name} says so.')
                     self.run_items(self.faq(text=text.format(name), html=f'<p>{name} {others}</p>{QuestionTests.HTML.replace("One", f"One, says {name}")}'))
                     saved = self.latest()
-                    self.assertEqual([str(credit) for credit in saved.credits.all()], [*(credited if credited != ['PATTIC'] or not others else []), *others])
+                    self.assertEqual([str(credit) for credit in saved.credits.all()], [*([name] if credited else [] if others else ['PATTIC']), *others])
                     self.assertEqual(saved.summary, f'{name} says so.')
         self.assertFalse(Contributor.objects.filter(name__contains='India').exists())
 
@@ -636,6 +639,24 @@ class IngestTests(TestCase):
         self.assertEqual(read(), ('Ravi says apply.', ['Ravi']))
         details = [each['detail'] for each in SourceRecord.objects.get().evidence['details']]
         self.assertEqual(('Asha Trust' in details, 'Ravi' in details), (True, False))
+
+    def test_a_detail_cleared_by_mistake_is_put_back(self):
+        self.same = {'text': self.ASKED}
+        topic = self.topic(**self.same)
+        clear = lambda option: self.command(topic, options=['--ids', '7', option, 'asha trust'])
+        for reported in (self.IDENTIFYING, []):  # Whether or not the reading in use still reports the detail.
+            with self.subTest(reported=reported):
+                self.reread(title='Can Asha Trust renew?', identifying=reported)
+                clear('--not-asker')
+                self.assertIn('Asha Trust', self.latest().title)
+                calls = len(self.calls)
+                self.assertEqual(clear('--asker')[1], '')
+                self.assertEqual(len(self.calls), calls)
+                self.assertNotIn('Asha Trust', self.latest().title)
+                self.assertEqual(SourceRecord.objects.get().evidence['not_asker'], [])
+        self.run_items(topic, force=True)
+        self.assertNotIn('Asha Trust', self.latest().title)
+        self.assertIn('--ids', self.command(topic, options=['--asker', 'asha trust'])[1])
 
     def test_the_address_of_a_draft_loses_the_asker(self):
         self.same = {'text': self.ASKED, 'title': 'Asha Trust: how to renew?'}

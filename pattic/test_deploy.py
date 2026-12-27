@@ -11,10 +11,12 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 DEPLOY = Path(__file__).parent / 'deploy'
 HOST = 'pattic.folktaler.com'
-# Every stand-in writes its call down. ssh answers with thinkpad's memory or the box's record count.
+# Every stand-in writes its call down. ssh answers with thinkpad's memory or with what the site holds: records, job listings
+# and accounts.
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
+case "$name $*" in ssh*root@* | curl*--config*) cat >/dev/null ;; esac
 case "$name $*" in
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
     ssh*"select count"*) echo "$RECORDS" ;;
@@ -38,12 +40,14 @@ class ScriptTests(SimpleTestCase):
             path.write_text(STAND_IN)
             path.chmod(0o755)
         (self.folder / 'load.dump').write_text('dump')
+        (self.folder / '_work').mkdir()
+        (self.folder / '_work/typst_pattic.json').write_text('{"key": "x"}')
 
     def script(self, name, *options, **answers):
         """Exit code, output and the commands that ran."""
         calls = self.folder / 'calls'
         calls.write_text('')
-        env = {'FREE': '14000', 'RECORDS': '0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private', **answers}
+        env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private', **answers}
         done = subprocess.run(['bash', DEPLOY / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -54,32 +58,46 @@ class ScriptTests(SimpleTestCase):
             code, output, calls = self.script(name, '--dry-run')
             self.assertEqual(code, 0, output)
             self.assertNotRegex(calls, '(?m)^(?!git .*rev-parse).', name)
-        self.assertIn('drop schema public cascade', output)
+        self.assertIn('create database pattic_new', output)
 
     def test_an_unknown_option_is_refused(self):
         for name in ['deploy.sh', 'load-data.sh']:
             code, _, calls = self.script(name, '--dryrun')
             self.assertEqual((code, calls), (1, ''))
 
-    def test_data_is_not_loaded_over_records(self):
-        code, output, calls = self.script('load-data.sh', RECORDS='1498')
-        self.assertEqual(code, 1)
-        self.assertIn('already holds 1498 records', output)
-        self.assertNotIn('scp', calls)
-        self.assertNotIn('drop schema', calls)
+    def test_data_is_not_loaded_over_what_the_site_holds(self):
+        for held, said in [('1498 314 0', '1498 records'), ('0 0 1', '1 accounts'), ('0 3 0', '3 job listings')]:
+            code, output, calls = self.script('load-data.sh', RECORDS=held)
+            self.assertEqual(code, 1, held)
+            self.assertIn(said, output)
+            self.assertNotIn('scp', calls)
+            self.assertNotIn('create database', calls)
 
     def test_data_is_not_loaded_when_the_count_is_unknown(self):
-        for answer in ['', 'ERROR: relation does not exist']:
+        for answer in ['', '0', 'ERROR: relation does not exist']:
             for options in [[], ['--force']]:
                 code, _, calls = self.script('load-data.sh', *options, RECORDS=answer)
                 self.assertEqual(code, 1)
-                self.assertNotIn('drop schema', calls)
+                self.assertNotIn('create database', calls)
 
     def test_a_load_makes_a_backup_first(self):
-        for options, records in [([], '0'), (['--force'], '1498')]:
+        for options, records in [([], '0 0 0'), (['--force'], '1498 314 2')]:
             _, output, calls = self.script('load-data.sh', *options, RECORDS=records)
-            self.assertIn('drop schema', calls, output)
-            self.assertLess(calls.index('pg_dump'), calls.index('drop schema'))
+            self.assertIn('create database', calls, output)
+            self.assertLess(calls.index('pg_dump'), calls.index('create database'))
+
+    def test_the_loaded_data_is_ready_before_it_replaces_what_the_site_holds(self):
+        _, output, _ = self.script('load-data.sh', '--dry-run')
+        self.assertNotIn('drop schema', output)
+        self.assertLess(output.index('setup_pattic'), output.index('compose stop'))
+
+    def test_a_failed_deploy_does_not_become_the_live_image(self):
+        # The stand-in for curl gives no answer, so the last check fails.
+        code, output, calls = self.script('deploy.sh')
+        self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
+        self.assertIn('setup_pattic', calls)
+        self.assertNotRegex(calls, 'docker tag .*pattic-knowledge:live')
+        self.assertIn('pattic-knowledge:live', self.script('deploy.sh', '--dry-run')[1].split('12. Verify')[1])
 
     def test_a_deploy_stops_at_the_first_failure(self):
         for answers, never in [({'ADDRESS': ''}, 'git'), ({'FREE': '8000'}, ' build '), ({'FREE': ''}, ' build '),
