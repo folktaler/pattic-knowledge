@@ -7,7 +7,7 @@
   <header class="page-heading">
     <h1>{{ heading }}</h1>
     <p class="text-light">{{ intro }}{% if kind == 'deadline' %} <a href="{% url 'deadline-calendar' %}">Full calendar →</a>{% endif %}</p>
-    {% if kind == 'qa' %}<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>{% endif %}
+    {% if kind == 'qa' %}<a class="button" href="{% url 'ask' %}">Ask a question</a>{% endif %}
   </header>
   <div class="row listing mb-8">
     {% include 'pattic/includes/filters.html' %}

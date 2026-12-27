@@ -73,6 +73,11 @@
         {% include 'pattic/includes/forum-link.html' %}
       </section>{% endif %}
 
+      {% if item.full_text %}<section id="full-text">
+        <h2>Full text</h2>
+        <div class="prose">{{ item.full_text|safe }}</div>
+      </section>{% endif %}
+
       {% if item.kind == 'deadline' and item.all_due_dates %}<section aria-labelledby="dates-heading">
         <h2 id="dates-heading">Due dates</h2>
         <div class="table"><table>
@@ -109,9 +114,9 @@
       <section class="card" aria-labelledby="ask-card">
         <h2 id="ask-card">Still unsure?</h2>
         <p>Ask the community. Peers and subject-matter experts answer on the forum.</p>
-        <a class="button outline small" href="https://pattic.org/submit-a-question/">Ask a question</a>
+        <a class="button outline small" href="{% url 'ask' %}">Ask a question</a>
       </section>
-      <footer class="text-light"><small>{% if item.last_verified_at %}Last checked against the original on {{ item.last_verified_at|date:"j M Y" }}. {% endif %}{% if item.source %}Summary of {% if item.source == 'forum' %}{% if item.kind == 'qa' %}{% if item.status == 'awaiting_answer' %}a question{% else %}an answer{% endif %}{% else %}a post{% endif %} on <a href="https://forum.pattic.org/">forum.pattic.org</a>{% elif item.source == 'library' %}a page on <a href="https://library.pattic.org/">library.pattic.org</a>{% else %}a newsletter on <a href="https://pattic.org/topic/newsletters/">pattic.org</a>{% endif %}. {% endif %}For educational purposes; consult a qualified professional for your own case.</small></footer>
+      <footer class="text-light"><small>{% if item.last_verified_at %}Last checked against the original on {{ item.last_verified_at|date:"j M Y" }}. {% endif %}{% if item.full_text %}Full text of a book on <a href="https://library.pattic.org/">library.pattic.org</a>. {% elif item.source %}Summary of {% if item.source == 'forum' %}{% if item.kind == 'qa' %}{% if item.status == 'awaiting_answer' %}a question{% else %}an answer{% endif %}{% else %}a post{% endif %} on <a href="https://forum.pattic.org/">forum.pattic.org</a>{% elif item.source == 'library' %}a page on <a href="https://library.pattic.org/">library.pattic.org</a>{% else %}a newsletter on <a href="https://pattic.org/topic/newsletters/">pattic.org</a>{% endif %}. {% endif %}For educational purposes; consult a qualified professional for your own case.</small></footer>
     </aside>
   </div>
 </div>

@@ -21,7 +21,8 @@ def law_areas():
 
 
 def items():
-    return KnowledgeItem.objects.filter(live=True, kind__in=c.Kind.values, status__in=STATUSES)
+    # Only a record's own page prints the full text, which can be as long as a book.
+    return KnowledgeItem.objects.filter(live=True, kind__in=c.Kind.values, status__in=STATUSES).defer('full_text')
 
 
 def with_details(rows):

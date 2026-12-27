@@ -1,12 +1,12 @@
 /* PATTIC's palette and the few parts India Grants does not have. Loaded after oat.min.css and site.css.
-   Light is paper and ink: the logo is its only colour, so a label says what it is, a link is underlined, and what is urgent is
-   light on dark. Dark is India Grants' own: the second value is the one those two stylesheets use. */
+   Light is paper and ink with the moss of the logo as its one colour, so a label says what it is, a link is underlined, and what
+   is urgent is light on dark. Dark is India Grants' own: the second value is the one those two stylesheets use. */
 :root {
   --background: light-dark(#f1f0ec, #09090b);
   --foreground: light-dark(#161616, #e5e5e5);
   --card: light-dark(#f8f7f4, #18181b);
   --card-foreground: var(--foreground);
-  --primary: light-dark(#161616, #6fa3ff);
+  --primary: light-dark(#566256, #6fa3ff);
   --primary-foreground: light-dark(#f8f7f4, #0a1a33);
   --muted: light-dark(#e3e1db, #27272a);
   --muted-foreground: light-dark(#55534f, #a1a1aa);
@@ -15,9 +15,9 @@
   --accent: light-dark(#e3e1db, #27272a);
   --border: light-dark(#bfbdb6, #303036);
   --input: light-dark(#7d7a73, #3f3f46);  /* On paper, what can be filled in or pressed is 3 to 1 against the page and the cards. */
-  --success: light-dark(#161616, #6cc070);
-  --warning: light-dark(#161616, #f0a030);
-  --danger: light-dark(#161616, #f4807b);
+  --success: light-dark(#566256, #6cc070);
+  --warning: light-dark(#566256, #f0a030);
+  --danger: light-dark(#566256, #f4807b);
   --danger-foreground: light-dark(#f8f7f4, #18181b);
 
   /* What light-dark() cannot hold, for it takes colours only. The dark values are below. */
@@ -28,6 +28,15 @@
   :root:not([data-theme=light]) { --link-line: none; --quiet-button-shift: calc(-1 * var(--space-3)); }
 }
 :root[data-theme=dark] { --link-line: none; --quiet-button-shift: calc(-1 * var(--space-3)); }
+
+/* Under the pointer oat.min.css makes the main colour fainter. On paper moss turns darker instead, three quarters of each of its
+   values, so that it can still be read. In dark these are oat.min.css's own two rules. */
+@layer base {
+  a:not(.button):hover { color: light-dark(#414a41, rgb(from var(--primary) r g b / .8)); }
+  :is(button, [type=submit], [type=reset], [type=button], a.button):not(.outline, .ghost, [data-variant]) {
+    --_hov: light-dark(#414a41, color-mix(in srgb, var(--primary), var(--background) 20%));
+  }
+}
 
 .stage::before { background-image: radial-gradient(circle, light-dark(var(--border), rgb(150 180 255 / .2)) 1px, transparent 1.6px); }
 
@@ -62,6 +71,10 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   line-height: 1.7;
 
   blockquote { margin: 0 0 1rem; padding: 12px 16px; border: 0; background: var(--muted); border-radius: 6px; }
+  ol[type=a s] { list-style-type: lower-alpha; }
+  ol[type=A s] { list-style-type: upper-alpha; }
+  ol[type=i s] { list-style-type: lower-roman; }
+  ol[type=I s] { list-style-type: upper-roman; }
 }
 
 .site-logo {
@@ -120,6 +133,12 @@ button.link {
 /* Rows carry whole sentences, such as who has to file, so a label may take more than one line. */
 .grant-list > li .meta > :not(:first-child, .badge) { white-space: normal; border-radius: var(--radius-large); }
 
+/* The titles of a book's pages stand under the section's own heading, which India Grants keeps small. */
+#full-text .prose {
+  h3 { font-size: var(--text-4); }
+  h4 { font-size: var(--text-5); }
+  h5, h6 { font-size: inherit; }
+}
 .home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
 .home-sections > aside + div { margin-top: calc(var(--space-14) - var(--grid-gap)); }
@@ -150,6 +169,22 @@ button.link {
 @media (scripting: none) {
   [data-newsletter] > form { display: none; }
   [data-newsletter]:not(.plain) > a { display: inline-flex; }
+}
+
+/* PATTIC's Tally form has dark text and no background of its own here, so it stands on paper in dark too. The link to the form on
+   pattic.org takes its place where a script or Tally does not run. */
+.ask-form {
+  position: relative;
+  max-width: 48rem;
+  margin-block-end: var(--space-14);
+
+  iframe { display: block; width: 100%; padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-large); background: #f8f7f4; color-scheme: light; }
+  &:not(.plain) > a { display: none; }
+  &.plain > iframe { position: absolute; visibility: hidden; }  /* With its size, so that a form that comes late is laid out. */
+}
+@media (scripting: none) {
+  .ask-form > iframe { display: none; }
+  .ask-form:not(.plain) > a { display: inline-flex; }
 }
 
 @media (min-width: 901px) {

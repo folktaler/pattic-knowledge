@@ -202,6 +202,23 @@ class BookStackTests(SourceTestCase):
         self.assertNotIn('Text 2', course.text)
         self.assertEqual(items['library-page-2'].source_url, 'https://library.example.org/books/book/page/page-2')
 
+    def test_a_course_keeps_the_full_text_of_its_pages(self):
+        html = ('<h2 id="bkmrk-a" class="x" onclick="run()">Part</h2><h4>Step</h4><h3></h3><p style="color:red">See <strong>this</strong> '
+                '<a href="#bkmrk-a" onclick="run()">part</a>, <a href="/books/x">that</a> or <a href="java\tscript:run()">it</a> &lt;b&gt;</p>'
+                '<ol start="3" type="a" class="y"><li>Three<ul><li>Inner</li></ul></li></ol>'
+                '<table style="width:1px"><colgroup><col></colgroup><tbody><tr><td colspan="2"></td><td>Cell</td></tr></tbody></table>'
+                '<p><a href="https://x.example/big.png"><img src="https://x.example/small.png" alt="picture.png"></a></p>'
+                '<p><iframe src="https://video.example/1"></iframe></p><script>run()</script><style>p{}</style><!-- note --><hr>')
+        _, items = self.library([{'id': 1, 'name': 'A & B', 'html': html}, {'id': 2, 'name': 'FAQ'}, {'id': 3}])
+        url = 'https://library.example.org/books/book/page/page-'
+        self.assertEqual(items['library-book-1'].data, {'full_text': (
+            f'<h3><a href="{url}1">A &amp; B</a></h3>\n<h4>Part</h4><h5>Step</h5><p>See <strong>this</strong> <a href="{url}1#bkmrk-a">part</a>, '
+            '<a href="https://library.example.org/books/x">that</a> or <a>it</a> &lt;b&gt;</p>'
+            '<ol start="3" type="a"><li>Three<ul><li>Inner</li></ul></li></ol>'
+            '<div class="table"><table><tbody><tr><td colspan="2"></td><td>Cell</td></tr></tbody></table></div><hr/>\n'
+            f'<h3><a href="{url}3">Lesson 3</a></h3>\n<p>Text 3</p>')})
+        self.assertEqual(items['library-page-2'].data, {})
+
     def test_drafts_and_templates_are_left_out(self):
         adapter, items = self.library([{'id': 1, 'draft': True}, {'id': 2, 'template': True}])
         self.assertEqual(items, {})

@@ -1,0 +1,17 @@
+{% extends 'pattic/base.html' %}
+{% block title %}Ask a question · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Ask a question' description='Ask the community. Peers and subject-matter experts answer on the forum.' %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Ask a question</h1>
+    <p class="text-light">Ask the community. Peers and subject-matter experts answer on the forum.</p>
+  </header>
+  {# pattic.org's own form, with the address that it uses there. pattic.js loads it. #}
+  <div class="ask-form" data-ask>
+    <iframe data-tally-src="https://tally.so/embed/nGNbap?alignLeft=1&amp;hideTitle=1&amp;transparentBackground=1&amp;dynamicHeight=1" title="Ask a question" height="420"></iframe>
+    <a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>
+  </div>
+</div>
+{% endblock %}

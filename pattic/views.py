@@ -282,6 +282,10 @@ def contact(request):
     return render(request, 'pattic/contact.html', {'about': documents.load()})
 
 
+def ask(request):
+    return render(request, 'pattic/ask.html')
+
+
 # Without a CSRF token: the home page is kept for all visitors, and Turnstile's token does that work. Nothing here depends on
 # who is signed in.
 @csrf_exempt

@@ -58,6 +58,24 @@ for (const button of document.querySelectorAll('[data-language]')) {
 }
 showLanguage(current());
 
+// The form on the Ask a question page, as Tally documents it: https://developers.tally.so/widgets/embeds
+const ask = document.querySelector('[data-ask]');
+if (ask) {
+  const plain = (on) => ask.classList.toggle('plain', on);
+  // Tally reports when the form is there. Until then nobody knows, so after 10 seconds the link to pattic.org is shown instead.
+  const wait = setTimeout(plain, 10000, true);
+  addEventListener('message', (event) => {
+    if (event.origin !== 'https://tally.so' || !String(event.data).includes('Tally.FormLoaded')) return;
+    clearTimeout(wait);
+    plain(false);
+  });
+  const script = document.createElement('script');
+  script.src = 'https://tally.so/widgets/embed.js';
+  script.onload = () => Tally.loadEmbeds();
+  script.onerror = () => plain(true);
+  document.head.append(script);
+}
+
 // The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
 // fetched from Cloudflare until a reader starts to use the box.
 const newsletter = document.querySelector('[data-newsletter]');

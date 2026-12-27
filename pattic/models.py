@@ -109,6 +109,8 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     summary = models.TextField(blank=True)
     question = models.TextField(blank=True, help_text='For a Q&A: what is asked, in one to three sentences.')
     body = models.TextField(blank=True, help_text='Markdown. For a Q&A: the short answer, in about 100 words.')
+    # Safe HTML, made by sources.fulltext and printed as it is, so nobody may edit it.
+    full_text = models.TextField(blank=True, editable=False)
     law_area = models.ForeignKey(LawArea, null=True, blank=True, on_delete=models.PROTECT, related_name='items')
     sections_cited = LinesArrayField(models.CharField(max_length=255), blank=True, default=list,
                                      verbose_name='sections of law cited', help_text='One per line.')

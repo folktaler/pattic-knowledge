@@ -254,7 +254,8 @@ class Ingest:
             'asked_at': item.asked_at if kind == Kind.QA else None,
             'answered_at': (item.answered_at or max((post.created_at for post in posts), default=None))
             if kind == Kind.QA else None,
-            'ends_on': self.last_day(item, checker, spent) if kind == Kind.COURSE else None}
+            'ends_on': self.last_day(item, checker, spent) if kind == Kind.COURSE else None,
+            **{name: item.data[name] for name in ['full_text'] if name in item.data}}
         if kind == Kind.QA and values['title'] != UNTITLED and not (values['title'].endswith('?') and len(values['title']) <= TITLE_LENGTH):
             checker.notes.append(f'title to check: it should be one question of up to {TITLE_LENGTH} characters')
         checker.evidence['posts'] = answer['posts']
@@ -263,7 +264,8 @@ class Ingest:
             checker.evidence['details'] = [{'detail': detail, 'type': each} for detail, each in identity.details.items()]
             checker.notes, reason = [identity.redact(note) for note in checker.notes], identity.redact(reason)
         # An anonymous topic always takes its new reading, so that nothing which names the asker stays.
-        reading = '' if identity else digest(VERSION, item.kind, item.options, item.review, text, item.posts, item.answered_at, item.data.get('page'))
+        reading = '' if identity else digest(VERSION, item.kind, item.options, item.review, text, item.posts, item.answered_at, item.data.get('page'),
+                                               *filter(None, [item.data.get('full_text')]))
         with transaction.atomic():
             people = {post.username: post.author for post in posts if kind and post.username not in UNCREDITED | askers}
             credits, hidden = [], any(post.username in askers for post in posts)

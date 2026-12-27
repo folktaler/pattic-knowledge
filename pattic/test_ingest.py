@@ -362,6 +362,14 @@ class IngestTests(IngestTestCase):
         self.run_items(self.topic(source_id='8', text='News: apply under section 16, on 20 June 2026.'))
         self.assertEqual((self.latest(source_id='8').ends_on, len(self.calls) - calls), (None, 2))
 
+    def test_a_course_takes_the_full_text_as_the_source_gives_it(self):
+        self.answers[extract.COURSE_DATES] = {'last_day': '', 'last_day_quote': '', 'first_day': '', 'first_day_quote': '', 'length': 0,
+                                              'length_unit': '', 'length_quote': ''}
+        for text in ['<h3>One</h3>', '<h3>Two</h3>']:  # The wording that the model reads stays the same.
+            self.run_items(self.topic(kind='course', options=(), data={'full_text': text}))
+            self.assertEqual((self.latest().full_text, self.latest().body, self.latest().protected_fields), (text, '', []))
+        self.assertEqual(KnowledgeItem.objects.get().full_text, '<h3>One</h3>')  # Until the draft is published.
+
     def test_the_title_of_a_question_is_a_question(self):
         noted = 'title to check: it should be one question of up to 90 characters'
         for title, note in [('How do we renew?', ''), ('Renewal under section 16', noted), (f'How do we {"re" * 45}new?', noted)]:

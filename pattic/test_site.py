@@ -381,13 +381,32 @@ class OverTests(SiteTestCase):
 
 class OtherPageTests(SiteTestCase):
     def test_a_question_can_be_asked_from_the_header_and_where_a_search_ends(self):
-        button = new_tab('<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>', '')
+        button = '<a class="button" href="/ask/">Ask a question</a>'
         for url, count in [('/', 0), ('/answers/', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
             for place in ['class="button small ask"', 'role="menuitem" class="button"']:
                 self.assertContains(page, place, 1, msg_prefix=url)
+            self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
+        self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 4)  # And in the footer and on the card.
+
+    def test_the_question_page_has_a_link_for_readers_without_scripts(self):
+        self.assertContains(self.client.get('/ask/'), new_tab('<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>', ''),
+                            1, html=True)
+        self.assertContains(self.client.get('/sitemap.xml'), '/ask/</loc>', 1)
+
+    def test_the_full_text_of_a_book_is_on_its_own_page_only(self):
+        KnowledgeItem.objects.filter(slug='gst-basics').update(source='library', full_text='<h3>Lesson</h3><ul><li>Zebra</li></ul>')
+        page = self.client.get('/courses/gst-basics/')
+        self.assertContains(page, '<h2>Full text</h2><div class="prose"><h3>Lesson</h3><ul><li>Zebra</li></ul></div>', 1, html=True)
+        self.assertContains(page, 'Full text of a book on')
+        self.assertNotContains(page, 'Summary of a page')
+        self.assertNotContains(self.client.get('/courses/'), 'Zebra')
+        self.assertNotIn('Zebra', self.client.get('/api/knowledge/gst-basics/').content.decode())
+        item = public.with_details(public.items()).get(slug='gst-basics')
+        self.assertNotIn('Zebra', json.dumps(pdf.card(RequestFactory().get('/'), item, 'Current', [])))
+        self.assertNotContains(self.client.get('/updates/news/'), 'Full text')
 
     def test_links_that_leave_the_site_open_in_a_new_tab_and_the_others_do_not(self):
         self.item('qa', 'Where is the form?', 'form', law_area=self.fcra, credited=[self.org], source='forum', source_id='7',
@@ -397,7 +416,7 @@ class OtherPageTests(SiteTestCase):
         KnowledgeItem.objects.filter(slug='fc-4').update(portal='https://fcraonline.nic.in/home')
         Contributor.objects.filter(slug='helpful-trust').update(url='https://helpful.example/')
         seen = set()
-        for url in ['/', '/answers/form/', '/deadlines/fc-4/', '/contributors/helpful-trust/', '/contact/', '/proudly-not-for-profit/',
+        for url in ['/', '/answers/form/', '/deadlines/fc-4/', '/contributors/helpful-trust/', '/contact/', '/ask/', '/proudly-not-for-profit/',
                     '/browse/?q=zzzz', '/saved/']:
             for link in BeautifulSoup(self.client.get(url).content, 'html.parser').find_all('a'):
                 href = link.get('href', '')
@@ -500,7 +519,28 @@ class BrowserTests(SiteTestCase):
         with browser_page(html) as page:
             ink, paper = page.locator('.calendar .day[aria-current] time').first.evaluate(
                 '(today) => [getComputedStyle(today).color, getComputedStyle(today).backgroundColor]')
-        self.assertEqual((ink, paper), ('rgb(248, 247, 244)', 'rgb(22, 22, 22)'))
+        self.assertEqual((ink, paper), ('rgb(248, 247, 244)', 'rgb(86, 98, 86)'))
+
+    def test_the_question_form_comes_from_tally_or_else_a_link_takes_its_place(self):
+        html = self.client.get('/ask/').content.decode()
+        script = 'https://tally.so/widgets/embed.js'
+        tally = {script: lambda route: route.fulfill(content_type='text/javascript', body='window.Tally = {loadEmbeds() {'
+                     'for (const frame of document.querySelectorAll("iframe[data-tally-src]")) frame.src = frame.dataset.tallySrc; }}'),
+                 'https://tally.so/embed/nGNbap': lambda route: route.fulfill(content_type='text/html', body='<script>parent.postMessage('
+                     'JSON.stringify({event: "Tally.FormLoaded", payload: {formId: "nGNbap"}}), "*")</script>A form')}
+        for answers, shown in [(tally, 'iframe'), ({}, 'a')]:
+            with self.subTest(shown=shown), browser_page(html, answers=answers) as page:
+                page.locator('[data-ask] > ' + shown).wait_for()
+                page.wait_for_load_state('networkidle')
+                self.assertEqual([page.locator(f'[data-ask] > {each}').is_visible() for each in ('iframe', 'a')],
+                                 [shown == 'iframe', shown == 'a'])
+
+    def test_what_is_under_the_pointer_can_be_read_on_paper(self):
+        with browser_page(self.client.get('/').content.decode()) as page:
+            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.header-tools .ask', 'backgroundColor')]:
+                page.locator(selector).hover()
+                page.wait_for_timeout(500)  # The change of colour.
+                self.assertEqual(page.locator(selector).evaluate('(link, name) => getComputedStyle(link)[name]', name), 'rgb(65, 74, 65)')
 
 
 class LookTests(SiteTestCase):

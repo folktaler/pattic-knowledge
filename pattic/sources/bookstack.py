@@ -4,6 +4,7 @@ from functools import cached_property
 
 from pattic.choices import Kind
 
+from . import fulltext
 from .base import ApiAdapter, Item
 
 # {{@12}} or {{@12#section}}, as BookStack matches it.
@@ -127,4 +128,5 @@ class BookStack(ApiAdapter):
                        source_url=f'{self.base_url}/books/{book["slug"]}',
                        updated_at=max(datetime.fromisoformat(row['updated_at']) for row in [book, *course]),
                        published_at=datetime.fromisoformat(book['created_at']),
-                       text='\n\n'.join(part for part in text if part))
+                       text='\n\n'.join(part for part in text if part),
+                       data={'full_text': '\n'.join(fulltext.page(page['name'], page['url'], page['html']) for page in course)})
