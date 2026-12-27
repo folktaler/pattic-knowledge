@@ -171,6 +171,40 @@ for (const method of ['GET', 'HEAD']) {
 	});
 }
 
+for (const method of ['GET', 'HEAD']) {
+	test(`${method} gets Ghost's robots.txt and a plain 503 for the sitemap when our site is down`, async (t) => {
+		t.mock.method(console, 'error', () => {});
+		const down = [502, 503, 504, 522].map((status) => () => new Response('down', { status }));
+		for (const fail of [...down, () => { throw new TypeError('no connection'); }]) {
+			const ghosts = new Response('User-agent: *');
+			const asked = [];
+			globalThis.fetch = async (sent) => {
+				asked.push(sent);
+				return sent.url.startsWith('https://pattic.org/') ? ghosts : fail();
+			};
+			const request = new Request('https://pattic.org/robots.txt', { method });
+			assert.equal(await worker.fetch(request), ghosts);
+			assert.equal(asked.length, 2);
+			assert.equal(asked[1], request);
+
+			const got = await worker.fetch(new Request('https://pattic.org/knowledge-sitemap.xml', { method }));
+			assert.equal(asked.length, 3, 'Ghost is not asked for the sitemap');
+			assert.equal(got.status, 503);
+			assert.equal(got.headers.get('Retry-After'), '300');
+			assert.equal(got.headers.get('Cache-Control'), 'no-store');
+			assert.match(got.headers.get('Content-Type'), /^text\/plain/);
+			assert.equal(await got.text(), method === 'HEAD' ? '' : '503 Service Unavailable\n');
+		}
+	});
+}
+
+test('our robots.txt is used while our site is up', async () => {
+	const own = new Response('ours');
+	const calls = answering(() => own);
+	assert.equal(await worker.fetch(new Request('https://pattic.org/robots.txt')), own);
+	assert.equal(calls.length, 1);
+});
+
 test('our own error pages are passed on', async () => {
 	for (const status of [400, 403, 404, 405, 500, 501]) {
 		const own = new Response('our own page', { status });
@@ -211,7 +245,7 @@ test('a failure of Ghost is left alone', async () => {
 	assert.equal(await worker.fetch(new Request('https://pattic.org/lawyers/')), failed);
 });
 
-test('a preview shows our pages with noindex, and never asks Ghost', async () => {
+test('a preview shows our pages with noindex, and never asks Ghost', async (t) => {
 	const calls = answering(() => new Response('ours'));
 	const page = await worker.fetch(new Request('http://localhost:8787/law/'));
 	assert.equal(page.headers.get('X-Robots-Tag'), 'noindex, nofollow');
@@ -219,6 +253,10 @@ test('a preview shows our pages with noindex, and never asks Ghost', async () =>
 	const ghosts = await worker.fetch(new Request('https://pattic-router-preview.example.workers.dev/lawyers/'));
 	assert.equal(await ghosts.text(), 'Ghost answers this address.\n');
 	assert.equal(calls.length, 1);
+	t.mock.method(console, 'error', () => {});
+	const down = answering(() => new Response('down', { status: 502 }));
+	assert.equal(await (await worker.fetch(new Request('http://localhost:8787/robots.txt'))).text(), 'Ghost answers this address.\n');
+	assert.equal(down.length, 1);
 	answering(() => new Response(null, { status: 302, headers: { Location: 'https://pattic.folktaler.com/law/' } }));
 	assert.equal((await worker.fetch(new Request('http://localhost:8787/x/../law'))).headers.get('Location'), 'http://localhost:8787/law/');
 });
