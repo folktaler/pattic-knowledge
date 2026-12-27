@@ -218,10 +218,14 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         """Whether a course or webinar has taken place. None when that is not known, or for another kind."""
         return self.ends_on < timezone.localdate() if self.kind == c.Kind.COURSE and self.ends_on else None
 
+    # The owner's decision: "Webinar resources on non-profit compliance, data protection and the Income Tax Act 2025",
+    # "Courses in the PATTIC Library" and "7-part series on the Income Tax Act, 2025 by Pacta".
+    NOT_HANDBOOKS = {'book-21', 'book-25', 'book-176'}
+
     @property
     def handbook(self):
-        """Whether the site marks it as a handbook: a book of the library that is listed under Courses."""
-        return self.kind == c.Kind.COURSE and self.source == c.Source.LIBRARY
+        """Whether the site marks it as a handbook: a book of the library that is listed under Courses, but for NOT_HANDBOOKS."""
+        return self.kind == c.Kind.COURSE and self.source == c.Source.LIBRARY and self.source_id not in self.NOT_HANDBOOKS
 
     @property
     def public_law_area(self):

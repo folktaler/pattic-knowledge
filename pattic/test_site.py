@@ -433,12 +433,16 @@ class OtherPageTests(SiteTestCase):
 
     def test_library_books_under_courses_are_marked_as_handbooks(self):
         self.item('course', 'CSR law', 'csr-law', source='library', source_id='book-2')
+        for number in (21, 25, 176):
+            self.item('course', f'Book {number}', f'book-{number}', source='library', source_id=f'book-{number}')
         self.item('course', 'Forum course', 'forum-course', source='forum', source_id='9')
         self.item('concept', 'A library concept', 'library-concept', source='library', source_id='page-9')
         badge = '<span class="badge" data-variant="secondary">Handbook</span>'
         rows = BeautifulSoup(self.client.get('/courses/').content, 'html.parser').select('.grant-list > li')
-        self.assertEqual({row.h3.get_text(): str(row).count(badge) for row in rows}, {'CSR law': 1, 'Forum course': 0, 'Basics of GST': 0})
-        for url, marked in [('/courses/csr-law/', 1), ('/courses/forum-course/', 0), ('/courses/gst-basics/', 0), ('/concepts/library-concept/', 0)]:
+        self.assertEqual({row.h3.get_text(): str(row).count(badge) for row in rows}, {
+            'CSR law': 1, 'Forum course': 0, 'Basics of GST': 0, 'Book 21': 0, 'Book 25': 0, 'Book 176': 0})
+        for url, marked in [('/courses/csr-law/', 1), ('/courses/forum-course/', 0), ('/courses/gst-basics/', 0), ('/courses/book-21/', 0),
+                            ('/courses/book-25/', 0), ('/courses/book-176/', 0), ('/concepts/library-concept/', 0)]:
             with self.subTest(url=url):
                 response = self.client.get(url)
                 head = str(BeautifulSoup(response.content, 'html.parser').select_one('header.stage'))
