@@ -482,7 +482,7 @@ class LookTests(SiteTestCase):
 
     def test_colours_can_be_read_in_both_themes(self):
         with open(finders.find('pattic/pattic.css')) as file:
-            tokens = dict(re.findall(r'^  --([\w-]+): (.+?);', file.read(), re.M))
+            tokens = dict(re.findall(r'^  --([\w-]+): (light-dark.+?|var.+?);', file.read(), re.M))
 
         def colour(name, theme):
             value = tokens[name]
@@ -495,18 +495,27 @@ class LookTests(SiteTestCase):
             parts = [c / 255 / 12.92 if c / 255 <= .04045 else ((c / 255 + .055) / 1.055) ** 2.4 for c in colour(name, theme)]
             return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2]
 
+        # Dark is India Grants' own, as its two stylesheets have it. They must not drift apart.
+        with open(finders.find('web/vendor/oat.min.css')) as oat, open(finders.find('web/site.css')) as site:
+            theirs = dict(re.findall(r'--([\w-]+): ?light-dark\(#\w+, (#\w+)\)', oat.read() + site.read()))
+        for name in tokens:
+            if name in theirs:
+                with self.subTest(name=name):
+                    self.assertEqual('#{:02x}{:02x}{:02x}'.format(*colour(name, 2)), theirs[name])
+
         text = [(ink, paper, 4.5) for paper in ('background', 'card', 'muted', 'secondary', 'accent')
                 for ink in ('foreground', 'primary', 'muted-foreground', 'success', 'warning', 'danger')]
         pairs = [*text, ('primary-foreground', 'primary', 4.5), ('danger-foreground', 'danger', 4.5),
-                 ('secondary-foreground', 'secondary', 4.5), ('input', 'background', 3), ('input', 'card', 3)]
+                 ('secondary-foreground', 'secondary', 4.5)]
+        paper_edges = [('input', 'background', 3), ('input', 'card', 3)]
         for theme in (1, 2):
-            for ink, paper, least in pairs:
+            for ink, paper, least in pairs + (paper_edges if theme == 1 else []):
                 with self.subTest(theme=theme, ink=ink, paper=paper):
                     low, high = sorted([light(ink, theme), light(paper, theme)])
                     self.assertGreaterEqual((high + .05) / (low + .05), least)
-            for name in tokens:  # Grey: only the logo has a colour.
-                with self.subTest(theme=theme, name=name):
-                    self.assertLessEqual(max(colour(name, theme)) - min(colour(name, theme)), 12)
+        for name in tokens:  # On paper only the logo has a colour.
+            with self.subTest(name=name):
+                self.assertLessEqual(max(colour(name, 1)) - min(colour(name, 1)), 12)
 
 
 class SetupTests(TestCase):

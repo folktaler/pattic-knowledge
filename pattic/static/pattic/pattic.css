@@ -1,31 +1,45 @@
 /* PATTIC's palette and the few parts India Grants does not have. Loaded after oat.min.css and site.css.
-   Paper and ink, light and dark. The logo is the only colour on the page, so nothing is told apart by hue: a label says what
-   it is, a link is underlined, and what is urgent is dark on light the other way round. */
+   Light is paper and ink: the logo is its only colour, so a label says what it is, a link is underlined, and what is urgent is
+   light on dark. Dark is India Grants' own: the second value is the one those two stylesheets use. */
 :root {
-  --background: light-dark(#f1f0ec, #161513);
-  --foreground: light-dark(#161616, #e8e6df);
-  --card: light-dark(#f8f7f4, #201f1c);
+  --background: light-dark(#f1f0ec, #09090b);
+  --foreground: light-dark(#161616, #e5e5e5);
+  --card: light-dark(#f8f7f4, #18181b);
   --card-foreground: var(--foreground);
-  --primary: light-dark(#161616, #e8e6df);
-  --primary-foreground: light-dark(#f8f7f4, #161513);
-  --muted: light-dark(#e3e1db, #35332e);
-  --muted-foreground: light-dark(#55534f, #b3b0a7);
-  --secondary: light-dark(#e3e1db, #35332e);
-  --secondary-foreground: var(--foreground);
-  --accent: light-dark(#e3e1db, #35332e);
-  --border: light-dark(#bfbdb6, #4b4943);
-  --input: light-dark(#7d7a73, #8b887f);  /* What can be filled in or pressed: 3 to 1 against the page and the cards. */
-  --success: var(--foreground);
-  --warning: var(--foreground);
-  --danger: var(--foreground);
-  --danger-foreground: var(--primary-foreground);
+  --primary: light-dark(#161616, #6fa3ff);
+  --primary-foreground: light-dark(#f8f7f4, #0a1a33);
+  --muted: light-dark(#e3e1db, #27272a);
+  --muted-foreground: light-dark(#55534f, #a1a1aa);
+  --secondary: light-dark(#e3e1db, #27272a);
+  --secondary-foreground: light-dark(#161616, #fafafa);
+  --accent: light-dark(#e3e1db, #27272a);
+  --border: light-dark(#bfbdb6, #303036);
+  --input: light-dark(#7d7a73, #3f3f46);  /* On paper, what can be filled in or pressed is 3 to 1 against the page and the cards. */
+  --success: light-dark(#161616, #6cc070);
+  --warning: light-dark(#161616, #f0a030);
+  --danger: light-dark(#161616, #f4807b);
+  --danger-foreground: light-dark(#f8f7f4, #18181b);
+
+  /* What light-dark() cannot hold, for it takes colours only. The dark values are below. */
+  --link-line: underline;
+  --quiet-button-shift: 0;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { --link-line: none; --quiet-button-shift: calc(-1 * var(--space-3)); }
+}
+:root[data-theme=dark] { --link-line: none; --quiet-button-shift: calc(-1 * var(--space-3)); }
 
-.stage::before { background-image: radial-gradient(circle, var(--border) 1px, transparent 1.6px); }
+.stage::before { background-image: radial-gradient(circle, light-dark(var(--border), rgb(150 180 255 / .2)) 1px, transparent 1.6px); }
 
-a:not(.button, .site-logo, [role=menuitem]) { text-decoration: underline; }
-:is(button, a.button):is(.outline, .ghost):not([role=menuitem]) { border-color: var(--input); }
-.badge:is([data-variant=warning], [data-variant=danger]) { background: var(--primary); color: var(--primary-foreground); }
+/* Links in running text are underlined in both. */
+a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
+.hero-stats :is(a, button.link) { text-decoration: var(--link-line); }
+:is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
+:is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
+.badge:is([data-variant=warning], [data-variant=danger]) {
+  background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
+  color: light-dark(var(--primary-foreground), var(--_variant-color));
+}
 
 .kind {
   display: inline-block;
@@ -36,6 +50,11 @@ a:not(.button, .site-logo, [role=menuitem]) { text-decoration: underline; }
   font-size: .8rem;
   font-weight: 500;
 }
+.kind-qa { color: light-dark(var(--foreground), #8fb6ff); }
+.kind-an { color: light-dark(var(--foreground), #f0b060); }
+.kind-dl { color: light-dark(var(--foreground), #ff9aa8); }
+.kind-co { color: light-dark(var(--foreground), #7fd09a); }
+.kind-cn { color: light-dark(var(--foreground), #c0a8ff); }
 
 .prose {
   max-width: 68ch;
@@ -63,10 +82,10 @@ a:not(.button, .site-logo, [role=menuitem]) { text-decoration: underline; }
 }
 
 .site-header {
-  background: var(--card);
+  background: light-dark(var(--card), var(--background));
 
   > .hstack { gap: var(--space-6); }
-  nav a[aria-current] { font-weight: 600; text-decoration-thickness: 2px; }
+  nav a[aria-current] { font-weight: 600; text-decoration: var(--link-line); text-decoration-thickness: 2px; }
 }
 .header-tools {
   flex-wrap: nowrap;
@@ -95,6 +114,7 @@ button.link {
   > #google_translate_element { clear: both; padding: var(--space-3); }
 }
 
+.grant-list .col-3 .ghost { margin-inline-start: var(--quiet-button-shift); }
 [data-save][aria-pressed=true] svg { fill: var(--primary); stroke: var(--primary); }
 
 /* Rows carry whole sentences, such as who has to file, so a label may take more than one line. */
@@ -144,7 +164,7 @@ button.link {
     > span + span { padding-inline-start: 0; border: 0; }
   }
   .header-tools { order: 1; }
-  .site-menu { margin-inline-end: 0; }  /* Its button has an edge here, so it lines up with the page. */
+  .site-menu { margin-inline-end: var(--quiet-button-shift); }  /* What lines up with the page is its edge, or without one its icon. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }
 

@@ -3,7 +3,7 @@
     <div class="col-9">
       <h3 class="title clamp"><a class="unstyled" href="{{ item.get_absolute_url }}">{{ item.title }}</a></h3>
       <div class="meta hstack gap-2 mb-2">
-        <span class="kind">{{ item.get_kind_display }}</span>
+        <span class="{{ item.kind|kind_class }}">{{ item.get_kind_display }}</span>
         {% with area=item.public_law_area %}{% if area %}<a href="{{ area.get_absolute_url }}">{{ area.name }}</a>{% endif %}{% endwith %}
         {% if item.status == 'awaiting_answer' %}<span class="badge" data-variant="warning">Awaiting an answer</span>
         {% elif item.public_credits %}<span>{% if item.kind == 'qa' %}Answered by{% else %}By{% endif %} {% include 'pattic/includes/credits.html' %}</span>
