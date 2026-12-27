@@ -162,7 +162,7 @@ for (const method of ['GET', 'HEAD']) {
 		const ask = (path) => worker.fetch(new Request(`https://pattic.org${path}`, { method }));
 		for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]) {
 			const calls = answering(() => new Response('down', { status, headers: { 'X-Robots-Tag': 'noindex, nofollow' } }));
-			for (const path of ['/', '/compliance-calendar/', '/api-mcp/']) await isBackSoon(await ask(path), method);
+			for (const path of ['/', '/browse/?q=json&format=', '/api-mcp/']) await isBackSoon(await ask(path), method);
 			assert.equal(calls.length, 3, 'Ghost is not asked');
 		}
 		answering(() => { throw new TypeError('no connection'); });
@@ -187,7 +187,8 @@ for (const method of ['GET', 'HEAD']) {
 			assert.equal(asked.length, 2);
 			assert.equal(asked[1], request);
 
-			for (const path of ['/knowledge-sitemap.xml', '/api', '/api/', '/api/knowledge/x/', '/mcp/', '/static/web/site.css', '/knowledge-feed/', '/knowledge-feed']) {
+			for (const path of ['/knowledge-sitemap.xml', '/api', '/api/', '/api/knowledge/x/', '/mcp/', '/static/web/site.css', '/knowledge-feed/', '/knowledge-feed',
+				'/browse/suggest/?q=fcra', '/browse/suggest', '/answers/?format=json', '/browse/?q=x&format=json']) {
 				asked.length = 0;
 				const got = await worker.fetch(new Request(`https://pattic.org${path}`, { method }));
 				assert.equal(asked.length, 1, 'Ghost is not asked');
@@ -245,6 +246,17 @@ test('the time limit ends when the answer starts', async (t) => {
 	t.mock.timers.tick(60_000);
 	assert.equal(calls[0].init.signal.aborted, false);
 });
+
+for (const method of ['GET', 'HEAD']) {
+	test(`${method} gets Ghost's robots.txt whenever ours is not a 200`, async (t) => {
+		t.mock.method(console, 'error', () => {});
+		for (const status of [204, 301, 400, 403, 404, 429, 500, 501, 503]) {
+			const ghosts = new Response('User-agent: *');
+			globalThis.fetch = async (sent) => sent.url.startsWith('https://pattic.org/') ? ghosts : new Response(null, { status });
+			assert.equal(await worker.fetch(new Request('https://pattic.org/robots.txt?x=1', { method })), ghosts, status);
+		}
+	});
+}
 
 test('our robots.txt is used while our site is up', async () => {
 	const own = new Response('ours');

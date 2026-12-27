@@ -70,6 +70,8 @@ The next `./deploy-worker.sh on` puts the route back. To go back for good, conti
 
 ## When this site is down
 
-The site is down when it cannot be reached, answers 502, 503 or 504, or has not begun to answer after 20 seconds. PDFs, `/api/`, `/mcp/` and methods other than `GET` and `HEAD` have no such limit. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, with status 503. A person gets a short page, "PATTIC will be back shortly". The owner approved its words. `/api/`, `/mcp/`, `/static/`, `/knowledge-feed/` and `/knowledge-sitemap.xml` get plain text. For `/robots.txt` it sends Ghost's own, because an error there would stop search engines on all of pattic.org. Other methods get the failure as it is. The Worker logs each one.
+The site is down when it cannot be reached, answers 502, 503 or 504, or has not begun to answer after 20 seconds. PDFs, `/api/`, `/mcp/` and methods other than `GET` and `HEAD` have no such limit. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, with status 503. A person gets a short page, "PATTIC will be back shortly". The owner approved its words. `/api/`, `/mcp/`, `/static/`, `/browse/suggest/`, `/knowledge-feed/`, `/knowledge-sitemap.xml` and every address with `format=json` get plain text. Other methods get the failure as it is. The Worker logs each one.
 
 A 404 or 500 is this site's own error page and is passed on. So is a 503 for an address that ends in `.pdf`: only the PDF service is down then. Ghost's failures are left alone.
+
+`/robots.txt` is the exception: whenever ours is not a 200, the Worker sends Ghost's own. An error there could stop search engines on all of pattic.org.
