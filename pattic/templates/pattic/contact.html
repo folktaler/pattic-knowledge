@@ -1,0 +1,31 @@
+{% extends 'pattic/base.html' %}
+{% block title %}Contact us · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Contact us' description='To fund or support PATTIC, write to aikyam hq.' %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Contact us</h1>
+    <p class="text-light">To fund or support PATTIC, write to aikyam hq.</p>
+  </header>
+  <div class="row record">
+    <div class="col-8 prose">
+      {# The words of aikyamhq.com about PATTIC. #}
+      <p>A non-profit founder with just one compliance question has to pay a monthly retainer, or a big fee or attend a workshop for a simple answer.</p>
+      <p><a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a></p>
+    </div>
+    <aside class="col-4 vstack gap-6" aria-label="More">
+      <section class="card" aria-labelledby="nfp-card">
+        <h2 id="nfp-card">{{ about.heading }}</h2>
+        <p>{{ about.intro }}</p>
+        <a class="button outline small" href="{% url 'not-for-profit' %}">All documents</a>
+      </section>
+      <section class="card" aria-labelledby="ask-card">
+        <h2 id="ask-card">Ask a question</h2>
+        <p>Ask the community. Peers and subject-matter experts answer on the forum.</p>
+        <a class="button outline small" href="https://pattic.org/submit-a-question/">Ask a question</a>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,75 @@
+import json
+from io import BytesIO, StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.error import URLError
+
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, TestCase
+
+from . import documents
+
+SECTION = '''<section id="not-for-profit"><h2>Proudly Not For Profit</h2><div class="sec-intro"><p>We are proud.</p></div>
+<p class="nfp__stmt">T4G is registered.</p><dl class="facts"><dt>CIN</dt><dd>U1</dd><dt>PAN</dt><dd>A1</dd></dl>
+<h3 class="desk__stmt">Documents</h3><section class="desk__grp"><h4 class="desk__grp__h">Tax status</h4><ul>
+<li><a class="desk__row" href="https://drive.example/80g?a=1&amp;b=2"><span class="t">80G certificate</span></a></li></ul></section>
+<h3 class="sub-head">Annual Reports</h3><a class="record__row" href="https://drive.example/r"><span class="record__yr">FY2025–26</span>
+<span class="record__t">Report</span></a></section>'''
+
+
+class UpdateDocumentsTests(SimpleTestCase):
+    def setUp(self):
+        self.file = Path(self.enterContext(TemporaryDirectory())) / 'documents.json'
+        self.enterContext(patch.object(documents, 'FILE', self.file))
+
+    def update(self, page):
+        out = StringIO()
+        answer = {'side_effect': page} if isinstance(page, Exception) else {'return_value': BytesIO(page.encode())}
+        with patch('pattic.management.commands.update_documents.urlopen', **answer):
+            call_command('update_documents', stdout=out)
+        return out.getvalue()
+
+    def test_the_section_is_copied_and_changes_are_named(self):
+        self.assertIn('1 documents and 1 annual reports', self.update(f'<main>{SECTION}</main>'))
+        self.assertEqual(json.loads(self.file.read_text()), {
+            'heading': 'Proudly Not For Profit', 'intro': 'We are proud.', 'statement': 'T4G is registered.',
+            'facts': [['CIN', 'U1'], ['PAN', 'A1']], 'reports_heading': 'Annual Reports',
+            'reports': [['FY2025–26', 'Report', 'https://drive.example/r']], 'documents_heading': 'Documents',
+            'documents': [['Tax status', [['80G certificate', 'https://drive.example/80g?a=1&b=2']]]]})
+        out = self.update(SECTION.replace('80G certificate', '80G renewal'))
+        self.assertIn('- Tax status: 80G certificate', out)
+        self.assertIn('+ Tax status: 80G renewal', out)
+
+    def test_a_page_that_cannot_be_read_changes_nothing(self):
+        self.update(SECTION)
+        before = self.file.read_text()
+        for page in [URLError('down'), '<p>Moved</p>', SECTION.replace('desk__row', 'row'), SECTION.replace('<dd>A1</dd>', '<dd></dd>'),
+                     SECTION.replace('https://drive.example/r', 'javascript:alert(1)'),
+                     SECTION.replace('</section>', '<a href="https://drive.example/new">New</a></section>')]:
+            with self.subTest(page=page), self.assertRaisesMessage(CommandError, 'nothing was changed'):
+                self.update(page)
+            self.assertEqual(self.file.read_text(), before)
+
+
+class PagesTests(TestCase):
+    def test_the_documents_page_shows_everything_in_the_copy(self):
+        page, about = self.client.get('/proudly-not-for-profit/'), documents.load()
+        for text in [about['heading'], about['intro'], about['statement'], *(word for fact in about['facts'] for word in fact)]:
+            self.assertContains(page, text)
+        for title, url in [*(row[1:] for row in about['reports']), *(row for _, rows in about['documents'] for row in rows)]:
+            self.assertContains(page, title)
+            self.assertContains(page, f'href="{url.replace("&", "&amp;")}"', 1)
+
+    def test_contact_and_the_footer(self):
+        self.assertContains(self.client.get('/contact/'), '<a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a>')
+        credit = ('<p><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani '
+                  'Philanthropies</a></p>')
+        for path in ['/', '/browse/', '/contact/', '/proudly-not-for-profit/', '/grants/']:
+            with self.subTest(path=path):
+                page = self.client.get(path).content.decode()
+                self.assertInHTML(credit, page, 1)
+                self.assertGreater(page.index('A Proudly Not for profit'), page.rindex('mosaichq.org') if 'mosaichq.org' in page else 0)
+        for path in ['/contact/', '/proudly-not-for-profit/']:
+            self.assertContains(self.client.get('/'), f'<li><a href="{path}">')
+            self.assertContains(self.client.get('/sitemap.xml'), f'{path}</loc>')

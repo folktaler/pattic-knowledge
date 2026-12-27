@@ -21,7 +21,7 @@ from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import pdf, public, seo
+from . import documents, pdf, public, seo
 from .models import JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
@@ -269,6 +269,14 @@ def law(request, slug):
 
 def saved(request):
     return render(request, 'pattic/saved.html')
+
+
+def not_for_profit(request):
+    return render(request, 'pattic/not_for_profit.html', {'about': documents.load(), 'source': documents.SOURCE})
+
+
+def contact(request):
+    return render(request, 'pattic/contact.html', {'about': documents.load()})
 
 
 def calendar(request):

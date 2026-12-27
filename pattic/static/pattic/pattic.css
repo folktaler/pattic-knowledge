@@ -114,6 +114,8 @@ button.link {
 .home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
 .index-columns { column-gap: var(--space-16); }
+.index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
+.site-footer a + p { margin-top: var(--space-4); }
 
 .details {
   margin: 0;
@@ -157,6 +159,7 @@ button.link {
 }
 
 @media (max-width: 768px) {
+  .index-columns.record > * + * { margin-top: var(--space-10); }
   .site-logo img { height: 24px; }
   .site-header > .hstack { gap: var(--space-3); }
 }
