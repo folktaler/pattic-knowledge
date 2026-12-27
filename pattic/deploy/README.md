@@ -48,9 +48,9 @@ pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addr
 
 In this order:
 
-1. If the newsletter box is to be on, follow "Switch the newsletter box on" below. Its Turnstile widget lists `pattic.org` too.
-2. Add the three settings to `.env` on the box.
-3. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
+1. Add the three settings to `.env` on the box.
+2. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
+3. If the newsletter box is to be on, run `pattic/deploy/newsletter-box.sh on`. Its Turnstile widget lists `pattic.org` too.
 4. Start the Worker straight after, with `pattic/deploy/worker/deploy-worker.sh on`. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
 5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. `/robots.txt` must hold the line `Sitemap: https://pattic.org/knowledge-sitemap.xml`: the Worker serves Ghost's file when ours does not answer 200. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
@@ -109,22 +109,15 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 
 ## Switch the newsletter box on
 
-It is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. This, run on the mini, puts them in `.env`, starts the site again and empties the page cache. It prints no key:
+It is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
 
 ```sh
-python3 -c 'import json, pathlib
-keys = json.loads((pathlib.Path.home() / "_work/pattic-turnstile.json").read_text())
-print("PATTIC_TURNSTILE_SITE_KEY=" + keys["site_key"] + "\nPATTIC_TURNSTILE_SECRET_KEY=" + keys["secret"])' |
-    ssh root@178.105.172.243 'set -e; umask 077; cd /opt/pattic-knowledge
-        { grep -v "^PATTIC_TURNSTILE_" .env; cat; } >.env.new
-        [ "$(grep -c "^PATTIC_TURNSTILE_[A-Z_]*KEY=." .env.new)" = 2 ] || { rm .env.new; echo "The keys did not arrive. Nothing was changed."; exit 1; }
-        mv .env.new .env
-        docker compose up -d --no-build --wait
-        docker compose exec -T pattic-knowledge python manage.py shell -v0 -c "from django.core.cache import cache; cache.clear()"
-        echo "The newsletter box is on."'
+pattic/deploy/newsletter-box.sh on    # or off
 ```
 
-A sign-up is a real one, on the test address too: Ghost emails the person a link to confirm it. To switch the box off, remove the two lines from `.env` and run the last two `docker compose` commands.
+It changes nothing when the site that runs does not hold the consent line. It says that the box is on only once the home page shows both the box and that line. If a check fails or the run is interrupted, it takes the keys out again, and its last lines say whether that worked. Later deploys keep the box as it is.
+
+A sign-up is a real one, on the test address too: Ghost emails the person a link to confirm it.
 
 ## Put the password back
 
@@ -178,7 +171,7 @@ cd /opt/scribe/caddy.d && [ -s /opt/pattic-knowledge/earlier.caddy ] &&
     fi || echo 'FAILED. Caddy does not have the earlier file.'
 ```
 
-After a launch, run `deploy-worker.sh off` before you go back to an image from before it.
+After a launch, run `deploy-worker.sh off` before you go back to an image from before it. Run `newsletter-box.sh off` before you go back to an image from before commit `6ba3dfa`: those have the newsletter box without its consent line.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 

@@ -292,6 +292,107 @@ class ScriptTests(SimpleTestCase):
                 self.assertEqual(' build ' in self.script('deploy.sh', FREE=free, BUILD_EXIT='1', **setting)[2], built)
 
 
+# The box and the site for newsletter-box.sh. What the script asks the box to do with files is done, in a folder of the test, and
+# the home page follows what .env then holds. FAILS names the one thing that goes wrong.
+NEWSLETTER_STAND_IN = '''#!/bin/bash
+name=$(basename "$0")
+printf '%s %s\\n' "$name" "$*" >>"$CALLS"
+keys=$(grep -c '^PATTIC_TURNSTILE_[A-Z_]*=.' "$TEST_BOX/.env")
+case "$name $*" in
+    ssh*)
+        [ "$FAILS" != undo ] || case "$*" in *TURNSTILE*'cat; }'*|*'grep -qF'*) ;; *) exit 255 ;; esac
+        script=${*: -1}
+        exec bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX}" ;;
+    docker*'grep -qF'*) [ "$FAILS" != old ] && grep -qF "$7" "$TEMPLATE" ;;
+    docker*inspect*) echo running-image ;;
+    docker*' up '*)
+        echo "image $PATTIC_IMAGE, $keys keys" >>"$CALLS"
+        [ "$FAILS $keys" != 'start 2' ] ;;
+    curl*)
+        cat >/dev/null
+        case "$FAILS $keys" in 'interrupt 2') kill -s INT 0; /bin/sleep 5 ;; 'page 2') exit 22 ;; esac
+        while [ "$1" != -o ]; do shift; done
+        if [ "$keys" = 2 ] && [ "$FAILS" != widget ]; then echo '<div data-newsletter="0xSITE">'; fi >"$2"
+        if [ "$keys" = 2 ] && [ "$FAILS" != undo ] && [ "$FAILS" != line ]; then grep 'By subscribing' "$TEMPLATE"; fi >>"$2"
+        [ "$FAILS" != stays ] || echo '<div data-newsletter="0xSITE">' >>"$2" ;;
+esac
+'''
+
+
+class NewsletterBoxTests(SimpleTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for name in ['bin', '_work', 'box']:
+            (self.folder / name).mkdir()
+        for name in ['ssh', 'docker', 'curl']:
+            path = self.folder / 'bin' / name
+            path.write_text(NEWSLETTER_STAND_IN)
+            path.chmod(0o755)
+
+    OFF = 'POSTGRES_PASSWORD=keep\nLAST=x\n'
+    ON = f'{OFF}PATTIC_TURNSTILE_SITE_KEY=0xSITE\nPATTIC_TURNSTILE_SECRET_KEY=0xSECRET\n'
+
+    def script(self, *options, before=OFF, fails='', keys='{"site_key": "0xSITE", "secret": "0xSECRET"}'):
+        """Exit code, output, the commands that ran, and .env afterwards."""
+        calls, dotenv = self.folder / 'calls', self.folder / 'box/.env'
+        calls.write_text('')
+        dotenv.write_text(before)
+        (self.folder / '_work/pattic-turnstile.json').write_text(keys)
+        done = subprocess.run(['bash', DEPLOY / 'newsletter-box.sh', *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
+            'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls), 'FAILS': fails,
+            'TEST_BOX': str(self.folder / 'box'), 'TEMPLATE': str(DEPLOY.parent / 'templates/pattic/home.html')})
+        output = done.stdout + done.stderr
+        self.assertNotIn('0xSECRET', output + calls.read_text())
+        return done.returncode, output, calls.read_text(), dotenv.read_text()
+
+    def test_on_and_off(self):
+        for option, before, after in [('on', self.OFF, self.ON), ('on', self.ON, self.ON), ('off', self.ON, self.OFF), ('off', self.OFF, self.OFF)]:
+            with self.subTest(option=option, before=before):
+                code, output, calls, dotenv = self.script(option, before=before)
+                self.assertEqual((code, dotenv), (0, after), output)
+                self.assertIn(f'The newsletter box is {option}.\n', output)
+                self.assertIn(f'image running-image, {2 if option == "on" else 0} keys', calls)
+                self.assertLess(calls.index(' up '), calls.rindex('docker compose exec -T pattic-knowledge python manage.py'))
+                self.assertLess(calls.rindex('cache.clear()'), calls.index('curl '))
+                self.assertEqual((self.folder / 'box/.env').stat().st_mode & 0o777, 0o600)
+
+    def test_nothing_changes_without_the_consent_line_or_the_keys(self):
+        for wrong, said in [({'fails': 'old'}, 'does not hold the consent line'), ({'keys': '{"site_key": "0xSITE"}'}, 'KeyError'),
+                            ({'keys': '{"site_key": "0xSITE", "secret": ""}'}, 'do not look like keys')]:
+            with self.subTest(wrong=wrong):
+                code, output, calls, dotenv = self.script('on', **wrong)
+                self.assertEqual((code, dotenv), (1, self.OFF), output)
+                self.assertIn(said, output)
+                self.assertNotIn(' up ', calls)
+
+    def test_the_keys_go_out_again_when_a_check_fails(self):
+        for fails in ['start', 'page', 'widget', 'line', 'interrupt']:
+            for before in [self.OFF, self.ON]:
+                with self.subTest(fails=fails, before=before):
+                    code, output, calls, dotenv = self.script('on', before=before, fails=fails)
+                    self.assertNotEqual(code, 0, output)
+                    self.assertEqual(dotenv, self.OFF, output)
+                    self.assertIn('The two keys are out of .env again, and the newsletter box is off.', output)
+                    self.assertNotIn('The newsletter box is on.', output)
+                    self.assertIn('image running-image, 0 keys', calls)
+
+    def test_it_says_so_when_the_box_may_still_be_on(self):
+        for option, before, fails in [('on', self.OFF, 'undo'), ('off', self.ON, 'undo'), ('off', self.ON, 'stays')]:
+            with self.subTest(option=option, fails=fails):
+                code, output, _, _ = self.script(option, before=before, fails=fails)
+                self.assertNotEqual(code, 0)
+                self.assertIn('The newsletter box may still be ON.', output)
+                self.assertNotRegex(output, r'box is (on|off)\.')
+
+    def test_anything_else_is_refused(self):
+        for options in [[], ['--on'], ['on', 'off'], ['']]:
+            code, output, calls, _ = self.script(*options)
+            self.assertEqual((code, calls), (1, ''))
+            self.assertIn('usage: newsletter-box.sh on | off', output)
+
+
 class HostTests(TestCase):
     def test_the_site_is_open_and_closed_to_search_engines(self):
         caddy = (DEPLOY / 'pattic-knowledge.caddy').read_text()

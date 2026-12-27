@@ -1,4 +1,4 @@
-# Shared by deploy.sh and load-data.sh.
+# Shared by deploy.sh, load-data.sh and newsletter-box.sh.
 # shellcheck shell=bash disable=SC2034
 SITE=pattic.folktaler.com
 BOX_IP=178.105.172.243
@@ -7,7 +7,7 @@ DIR=/opt/pattic-knowledge
 STAMP=$(date +%Y%m%d-%H%M)
 DRY=
 STEP=
-UNCHECKED=  # While Caddy has a file that has not passed its checks: the file on the box that deploy.sh's put_back then puts back.
+UNCHECKED=  # Set while a change has not passed its checks: the script's own put_back then undoes it. In deploy.sh it names the Caddy file to put back.
 WORK=$(mktemp -d)
 
 finish() {
