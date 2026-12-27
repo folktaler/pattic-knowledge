@@ -17,7 +17,7 @@ HOST = 'pattic.folktaler.com'
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
-case "$name $*" in ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
+case "$name $*" in ssh*load.lock*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
 # What the box is asked to do with files is done, in a folder of the test.
 case "$name $*" in
     ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*)
@@ -25,26 +25,26 @@ case "$name $*" in
         script=${script//\\/opt\\/scribe\\/caddy.d/$TEST_BOX/live}
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
         exit ;;
-    ssh*'compose stop'*)
+    ssh*load.lock*|ssh*--pid=*)
+        # INTERRUPT: the connection is closed, or a signal comes, while the load is followed.
+        case "$INTERRUPT $*" in 'closed '*--pid=*) exit 255 ;; [A-Z]*--pid=*) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;; esac
         script=${*: -1}
         # The path stays as it is in what the script says.
-        script=${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}
-        case "$INTERRUPT" in
-            '') bash -c "$script"; exit ;;
-            closed) bash -c "$script" | sed '/^Backup/q'; exit 255 ;;  # The connection, before the new data is ready.
-            *) kill -s "$INTERRUPT" 0; /bin/sleep 5 ;;
-        esac ;;
+        bash -c "${script//cd \\/opt\\/pattic-knowledge/cd $TEST_BOX/kept}"
+        exit ;;
     docker*caddy*)
         if grep -q '^[[:space:]]*header @elsewhere X-' "$TEST_BOX/live/pattic-knowledge.caddy"; then echo 'Caddy file: open'; else echo 'Caddy file: closed'; fi >>"$CALLS"
         case "$REFUSED $*" in "validate "*validate*|"reload "*reload*) ! grep -qE '@elsewhere X-|^earlier' "$TEST_BOX/live/pattic-knowledge.caddy" ;; esac
         exit ;;
 esac
 # BREAKS is part of a docker command that fails, the first time only.
-if [ "$BREAKS" ] && [[ "$name $*" = docker*"$BREAKS"* ]] && [ ! -e "$TEST_BOX/broken" ]; then touch "$TEST_BOX/broken"; exit 7; fi
+if [ "$BREAKS" ] && [[ "$name $*" = docker*"$BREAKS"* ]] && [ ! -e "$TEST_BOX/broken" ]; then touch "$TEST_BOX/broken"; [ ! "$KILLS" ] || kill -9 "$PPID"; exit 7; fi
+# WAITS is part of a docker command that goes on once the test makes the file "go".
+if [ "$WAITS" ] && [[ "$name $*" = docker*"$WAITS"* ]]; then for _ in {1..600}; do [ ! -e "$TEST_BOX/go" ] || break; /bin/sleep .05; done; fi
 case "$name $*" in
     docker*" pg_dump "*) echo 'what the site holds' ;;
     ssh*thinkpad*) echo "Mem: 15000 0 0 0 0 $FREE" ;;
-    ssh*"select count"*) echo "$RECORDS" ;;
+    docker*"select count"*) echo "$RECORDS" ;;
     ssh*PATTIC_INDEXING*) echo "$SAYS" ;;
     dig*) echo "$ADDRESS" ;;
     git*rev-parse*) echo abc1234 ;;
@@ -101,7 +101,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -125,7 +125,7 @@ class ScriptTests(SimpleTestCase):
             code, output, calls = self.script('load-data.sh', RECORDS=held)
             self.assertEqual(code, 1, held)
             self.assertIn(said, output)
-            self.assertNotIn('scp', calls)
+            self.assertNotIn('load.dump', calls)
             self.assertNotIn('create database', calls)
 
     def test_data_is_not_loaded_when_the_count_is_unknown(self):
@@ -138,7 +138,7 @@ class ScriptTests(SimpleTestCase):
     def load(self, *options, **answers):
         """Exit code, output and the docker commands of the load, which follow the text of the script that is sent to the box."""
         code, output, calls = self.script('load-data.sh', *options, **answers)
-        return code, output, calls.split("The next load removes it.'\n")[1]
+        return code, output, calls.split("echo 'LOAD: done'\n")[1]
 
     def in_order(self, calls, *parts):
         self.assertRegex(calls, '(?s)' + '.*'.join(map(re.escape, parts)))
@@ -152,36 +152,68 @@ class ScriptTests(SimpleTestCase):
             self.assertEqual((calls.count(self.STOP), calls.count(self.START)), (1, 1))
             self.assertIn('The site is down from now until the load is done.', output)
             self.assertRegex(output, r'The site is up again, on the new data\. It was down for \d+ seconds\.')
-            backup, = (self.folder / 'box/kept/backups').iterdir()
-            self.assertEqual((backup.read_text(), backup.stat().st_mode & 0o777), ('what the site holds\n', 0o600))
+            backup, log = sorted((self.folder / 'box/kept/backups').iterdir())
+            self.assertEqual((backup.read_text(), backup.stat().st_mode & 0o777, log.stat().st_mode & 0o777), ('what the site holds\n', 0o600, 0o600))
+            self.assertIn(log.read_text(), output)
+            self.assertTrue(log.read_text().endswith('\nLOAD: done\n'))
+            self.assertFalse((self.folder / 'box/kept/load.dump').exists())
 
     def test_a_load_that_fails_starts_the_site_on_its_own_data(self):
-        for breaks in [self.STOP, 'pg_dump', 'create database pattic_new', '/tmp/load.sql', 'setup_pattic', self.SWAP]:
+        for breaks in [self.STOP, 'pg_dump', 'create database pattic_new', '-1 -f /tmp/load.sql', 'setup_pattic', self.SWAP]:
             with self.subTest(breaks=breaks):
                 code, output, calls = self.load('--force', RECORDS='1498 314 2 0 0', BREAKS=breaks)
-                self.assertEqual(code, 7)
+                self.assertEqual(code, 1)
                 self.in_order(calls, breaks, self.START)
                 self.assertNotIn('rename to pattic_new', calls)
                 self.assertNotIn('-c drop database pattic_old\n', calls)
-                self.assertRegex(output, r'It failed\. The site goes back .*\nThe site is up again\. It was down for \d+ seconds\.')
+                self.assertRegex(output, r'It failed\. The site keeps .*\nThe site is up again\. It was down for \d+ seconds\.\nLOAD: failed\n')
+                self.assertNotIn('has not said how', output)
         # It does not start on the new data: the two databases change places again.
         code, output, calls = self.load(BREAKS=self.START)
-        self.assertEqual(code, 7)
+        self.assertEqual(code, 1)
         self.in_order(calls, self.SWAP, self.START, self.STOP, 'alter database pattic rename to pattic_new -c alter database pattic_old rename to pattic', self.START)
         self.assertIn('The site is up again.', output)
 
-    def test_a_load_that_loses_the_box_leaves_the_data_and_says_how_to_look(self):
-        for interrupt in ['closed', 'INT', 'HUP']:
-            with self.subTest(interrupt=interrupt):
-                code, output, calls = self.load(INTERRUPT=interrupt)
+    def test_a_load_that_fails_before_the_site_is_stopped_leaves_it_up(self):
+        code, output, calls = self.load(BREAKS='pg_restore')
+        self.assertEqual(code, 1)
+        self.assertNotRegex(calls, f'{self.STOP}|{self.START}')
+        self.assertIn('It was not stopped.\nLOAD: failed\n', output)
+
+    def wait_for_the_load(self):
+        """What its log says once it has let go of the lock."""
+        (self.folder / 'box/go').touch()
+        kept = self.folder / 'box/kept'
+        subprocess.run(['flock', '-w', '30', kept / 'load.lock', 'true'], check=True)
+        return max((kept / 'backups').glob('load-*.log')).read_text()
+
+    def test_a_load_goes_on_when_the_connection_ends(self):
+        for interrupt, breaks, ends in [('closed', '', 'done'), ('INT', '', 'done'), ('HUP', '', 'done'), ('closed', self.SWAP, 'failed')]:
+            with self.subTest(interrupt=interrupt, breaks=breaks):
+                code, output, _ = self.load(INTERRUPT=interrupt, WAITS='setup_pattic', BREAKS=breaks)
                 self.assertNotEqual(code, 0)
-                self.assertNotIn(self.SWAP, calls)
-                self.assertIn('ServerAliveInterval=15', self.script('load-data.sh', INTERRUPT=interrupt)[2])
-                self.assertLess(output.index('''ssh root@178.105.172.243 "pgrep -f '[b]efore-load' '''), output.index('Start the site only when no load is running'))
+                self.assertNotIn('LOAD: done\n', output)
+                self.assertRegex(output, r'ssh root@178\.105\.172\.243 tail -n \+1 -f /opt/pattic-knowledge/backups/load-[\d-]+\.log\n')
+                self.assertLess(output.index('ssh root@178.105.172.243 "flock -n /opt/pattic-knowledge/load.lock echo'), output.index('Start it only when no load is running'))
                 self.assertIn("ssh root@178.105.172.243 'cd /opt/pattic-knowledge && docker compose up -d --no-build --wait'\n", output)
-                if interrupt == 'closed':
-                    self.in_order(calls, self.STOP, 'setup_pattic', self.START)
-        self.assertNotIn('may still be running', self.load(BREAKS='setup_pattic')[1])  # The box has said how it ended.
+                self.assertNotIn(self.SWAP + ' -c', (self.folder / 'calls').read_text().split("echo 'LOAD: done'\n")[1])
+                said = self.wait_for_the_load()
+                self.assertTrue(said.endswith(f'LOAD: {ends}\n'), said)
+                self.assertIn('The site is up again', said)
+                self.in_order((self.folder / 'calls').read_text().split("echo 'LOAD: done'\n")[1], self.STOP, 'setup_pattic', self.SWAP, self.START)
+
+    def test_a_second_load_is_refused_while_one_runs(self):
+        self.load(INTERRUPT='closed', WAITS='setup_pattic')
+        code, output, calls = self.script('load-data.sh', '--force', live=None)
+        self.assertEqual(code, 1)
+        self.assertRegex(output, r'A load is already running\. To follow it: ssh root@178\.105\.172\.243 tail -n \+1 -f /opt/pattic-knowledge/backups/load-[\d-]+\.log\n')
+        self.assertNotIn('cat >load.dump', calls)
+        self.assertTrue(self.wait_for_the_load().endswith('LOAD: done\n'))
+
+    def test_a_load_that_is_cut_off_is_not_taken_for_done(self):
+        code, output, _ = self.load(BREAKS=self.STOP, KILLS='1')
+        self.assertEqual(code, 200)
+        self.assertIn('The box has not said how the load ended.', output)
 
     def test_what_readers_sent_is_replaced_only_when_told_so(self):
         for held, said in [('1498 314 2 4 0', '4 suggestions and 0 form'), ('0 0 0 0 7', '0 suggestions and 7 form'), ('0 0 0 10 0', '10 suggestions')]:
@@ -191,7 +223,7 @@ class ScriptTests(SimpleTestCase):
                     self.assertEqual(code, 1)
                     self.assertIn(said, output)
                     self.assertIn('/opt/pattic-knowledge/backups/before-load-', output)
-                    self.assertNotRegex(calls, 'scp|pg_dump|create database')
+                    self.assertNotRegex(calls, 'load.dump|pg_dump|create database')
         _, output, _ = self.script('load-data.sh', '--force', '--drop-reader-messages', RECORDS='1498 314 2 4 7')
         self.assertRegex(output, r'Replacing 1498 records, .* 4 suggestions and 7 form submissions .*/backups/before-load-[\d-]+\.dump')
 

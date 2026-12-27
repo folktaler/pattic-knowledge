@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Loads a database dump from the mini into the test site. Run it on the mini, once, after the first deploy.sh.
-# The site is down while it loads, and the output says for how long.
+# The site is down while it loads, and the output says for how long. The load itself runs on the box, apart from the connection: the mini
+# only follows its log. One load runs at a time.
 #   load-data.sh --dry-run   print every step, change nothing and contact nothing
 #   load-data.sh             refuses when the site already holds records, job listings, accounts or messages from readers
 #   load-data.sh --force     replaces everything the site holds, after a backup, but still refuses when readers have sent suggestions or questions
@@ -21,7 +22,12 @@ done
 DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
 # Everything somebody can have made on the site needs an account, or is a record, a job listing or a message from a reader.
 # An image from before the question form has no table for what it sends, and a plain count would then fail.
-HOLDS="cd $DIR
+# LOCK takes the lock, or refuses. The shell that took it and what it starts hold it until they end. The file names the log.
+LOG=backups/load-$STAMP.log
+LOCK="cd $DIR
+exec 9<>load.lock
+flock -n 9 || { echo \"A load is already running. To follow it: ssh $BOX tail -n +1 -f \$(cat load.lock)\" >&2; exit 1; }"
+HOLDS="$LOCK
 docker image inspect pattic-knowledge:live >/dev/null
 docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
     (select count(*) from pattic_joblisting), (select count(*) from auth_user), (select count(*) from catalog_suggestion),
@@ -44,51 +50,56 @@ else
     fi
 fi
 
-step "2. Copy the dump into the database container"
-run scp -q "$DUMP" "$BOX:$DIR/load.dump"
-box "cd $DIR
-docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
-rm load.dump
-docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump"
-
-step "3. Stop the site, back it up, load the dump into a second database and put that in its place"
-# The site is down from before the backup until the swap, so the backup has everything that readers sent. If anything fails, the site
-# starts again on its own database. All of it is one script on the box, which does that even when the connection to the mini is lost.
-# Cached pages and PDFs name the machine they were made on.
-# finish calls this when the script on the box did not say how it ended.
-START="cd $DIR && docker compose up -d --no-build --wait"
-# The script on the box has "before-load" in its command line for as long as it runs. The brackets keep the look itself from matching.
-LOOK="pgrep -f '[b]efore-load' >/dev/null && echo 'The load is still running.' || echo 'No load is running.'; docker ps -a --filter name=pattic-knowledge"
+# finish calls this when the box did not say how the load ended.
 put_back() {
-    echo "The connection to the box ended, and the load may still be running there. Look first:
-    ssh $BOX \"$LOOK\"
-If it is still running, wait and look again. Start the site only when no load is running and pattic-knowledge is not up:
+    echo "The box has not said how the load ended. A load that has started does not need this connection: it goes on, and ends by itself.
+To see its log, which ends with LOAD: done or LOAD: failed:
+    ssh $BOX tail -n +1 -f $DIR/$LOG
+To see whether a load is running and the site is up:
+    ssh $BOX \"flock -n $DIR/load.lock echo 'No load is running.' || echo 'A load is running.'; docker ps -a --filter name=pattic-knowledge\"
+If the box or Docker restarted during the load, the site stays down. Start it only when no load is running and pattic-knowledge is not up:
     ssh $BOX '$START'"
 }
-[ "$DRY" ] || UNCHECKED=1
-# A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
-ssh() { command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$@"; }
-box "cd $DIR
-trap '' PIPE
-SWAPPED=
+# ssh itself ends with 255. A lower code is the box's own answer.
+ended() { [ "$1" -gt 127 ] || UNCHECKED=; exit "$1"; }
+START="cd $DIR && docker compose up -d --no-build --wait"
+SIZE=$(($(wc -c <"$DUMP")))
+
+step "2. Copy the dump to the box and start the load there"
+# The site is down from before the backup until the swap, so the backup has everything that readers sent. If anything fails, the site
+# starts again on its own database. Cached pages and PDFs name the machine they were made on.
+LOAD="$LOCK
+(umask 077; : >$LOG)
+echo $DIR/$LOG >load.lock
+cat >load.dump
+[ \$(stat -c %s load.dump) = $SIZE ] || { echo 'The dump did not arrive whole. Nothing was changed.' | tee -a $LOG >&2; rm load.dump; exit 1; }
+setsid bash -c \"\$(cat <<'LOAD'
+set -euo pipefail
+DOWN= SWAPPED=
 psql() { docker compose exec -T pattic-knowledge-db psql -q -U pattic -v ON_ERROR_STOP=1 \"\$@\"; }
 swap() { psql -d postgres -1 -c \"alter database pattic rename to \$1\" -c \"alter database \$2 rename to pattic\"; }
 start() { docker compose up -d --no-build --wait --wait-timeout 180; }
 back() {
-    code=\$?
     trap - EXIT
     set +e
-    echo 'It failed. The site goes back to the data it had.'
+    echo 'It failed. The site keeps the data it had.'
     if [ \"\$SWAPPED\" ]; then
         docker compose stop pattic-knowledge
         swap pattic_new pattic_old || echo 'The earlier data could not be put back. It is in the database pattic_old and in the backup.'
     fi
-    if start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"; else echo 'THE SITE IS STILL DOWN: it did not start. To try again, on the box: $START'; fi
-    exit \$code
+    if [ ! \"\$DOWN\" ]; then echo 'It was not stopped.'
+    elif start; then echo \"The site is up again. It was down for \$SECONDS seconds.\"
+    else echo 'THE SITE IS STILL DOWN: it did not start. To try again, on the box: $START'; fi
+    rm -f load.dump
+    echo 'LOAD: failed'
+    exit 1
 }
-echo 'The site is down from now until the load is done.'
-SECONDS=0
 trap back EXIT
+docker compose cp load.dump pattic-knowledge-db:/tmp/load.dump
+rm load.dump
+docker compose exec -T pattic-knowledge-db pg_restore --no-owner --no-privileges -f /tmp/load.sql /tmp/load.dump
+echo 'The site is down from now until the load is done.'
+SECONDS=0 DOWN=1
 docker compose stop pattic-knowledge
 # With -C an earlier backup is not written over: the name has the minute only.
 (umask 077; set -C; docker compose exec -T pattic-knowledge-db pg_dump -Fc -U pattic pattic >backups/before-load-$STAMP.dump)
@@ -99,18 +110,30 @@ psql -o /dev/null -d pattic_new -1 -f /tmp/load.sql \\
     -c 'delete from public.django_cache' -c 'delete from public.pattic_pdf_cache' -c 'delete from public.django_session'
 docker compose exec -T pattic-knowledge-db rm /tmp/load.sql /tmp/load.dump
 docker compose run --rm -T -e POSTGRES_DB=pattic_new pattic-knowledge sh -c 'sh docker/init.sh && python manage.py setup_pattic'
-# Fails when nobody is connected any more, and the site then keeps its own data.
-echo 'The new data is ready, and takes the place of the old now.'
 swap pattic_old pattic_new
 SWAPPED=1
 start
 trap - EXIT
 echo \"The site is up again, on the new data. It was down for \$SECONDS seconds.\"
-psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'" || {
-    code=$?
-    [ "$code" -gt 127 ] || UNCHECKED=  # Its own exit code. ssh has 255.
-    exit "$code"
-}
+psql -d postgres -c 'drop database pattic_old' || echo 'The earlier database is still there, as pattic_old. The next load removes it.'
+echo 'LOAD: done'
+LOAD
+)\" >>$LOG 2>&1 </dev/null &
+echo \$!"
+pid=
+if [ "$DRY" ]; then box "$LOAD"
+else
+    UNCHECKED=1
+    trap 'exit 130' INT  # Also when ssh ends without an error.
+    pid=$(box_input "$LOAD" <"$DUMP") || ended $?
+fi
+
+step "3. Follow the load. Ctrl-C ends the following only"
+# A connection that goes silent ends after a minute. Without this the script would wait on it for much longer.
+run ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "$BOX" "cd $DIR
+tail -n +1 -f --pid=$pid $LOG
+case \$(tail -n 1 $LOG) in 'LOAD: done') ;; 'LOAD: failed') exit 1 ;; *) exit 200 ;; esac" </dev/null || ended $?
+trap - INT
 UNCHECKED=
 
 step "4. Verify"

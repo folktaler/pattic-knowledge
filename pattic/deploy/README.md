@@ -24,7 +24,21 @@ pattic/deploy/load-data.sh --dry-run
 pattic/deploy/load-data.sh
 ```
 
-It refuses when the site already holds records, job listings, accounts or messages from readers. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. It still refuses when readers have sent suggestions or questions, and says how many. `--force --drop-reader-messages` replaces those too: their only copy is then that backup, `/opt/pattic-knowledge/backups/before-load-<date-time>.dump` on the box. The site is down from before the backup until the new data is in place, so nothing a reader sends falls between the two. The script says for how long. The new data is made ready in a second database first: if a step before "Verify" fails, the site starts again on the data it had. If the box or Docker restarts during a load, the site stays down until you start it. The same can happen when the connection to the box is lost. Look first whether the load still runs there: `ssh root@178.105.172.243 "pgrep -f '[b]efore-load' >/dev/null && echo 'The load is still running.' || echo 'No load is running.'; docker ps -a --filter name=pattic-knowledge"`. Start the site only when no load is running and `pattic-knowledge` is not up: `ssh root@178.105.172.243 'cd /opt/pattic-knowledge && docker compose up -d --no-build --wait'`. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
+It refuses when the site already holds records, job listings, accounts or messages from readers. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. It still refuses when readers have sent suggestions or questions, and says how many. `--force --drop-reader-messages` replaces those too: their only copy is then that backup, `/opt/pattic-knowledge/backups/before-load-<date-time>.dump` on the box. The site is down from before the backup until the new data is in place, so nothing a reader sends falls between the two. The script says for how long. The new data is made ready in a second database first: if a step before "Verify" fails, the site starts again on the data it had.
+
+The load runs on the box, apart from the connection, and the script on the mini only follows its log. When the connection is lost, or after Ctrl-C, the load goes on and ends by itself. The log is `/opt/pattic-knowledge/backups/load-<date-time>.log`, and its last line is `LOAD: done` or `LOAD: failed`. One load runs at a time: a second `load-data.sh` refuses, and gives the command to follow the first. To see whether a load is running and the site is up:
+
+```sh
+ssh root@178.105.172.243 "flock -n /opt/pattic-knowledge/load.lock echo 'No load is running.' || echo 'A load is running.'; docker ps -a --filter name=pattic-knowledge"
+```
+
+If the box or Docker restarts during a load, the site stays down until you start it. Do that only when no load is running and `pattic-knowledge` is not up:
+
+```sh
+ssh root@178.105.172.243 'cd /opt/pattic-knowledge && docker compose up -d --no-build --wait'
+```
+
+`PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
 
 The dump holds no accounts, so nobody can sign in to `/admin/` until one is made. Make it after the load, which replaces accounts too:
 
