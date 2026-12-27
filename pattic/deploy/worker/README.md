@@ -9,7 +9,7 @@ Today another Worker holds that route: `pattic-org-forum`, uploaded on 21 April 
 - `back-soon.mjs`: the page for when this site is down.
 - `worker.test.mjs`: `node --test pattic/deploy/worker/worker.test.mjs`. It fails when the list and the table in `../README.md` differ.
 - `legacy/pattic-org-forum.js`: a copy of the source of `pattic-org-forum`. The tests compare our redirects with it.
-- `deploy-worker.sh`: status, the preview, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
+- `deploy-worker.sh`: status, the preview, upload, on and off. `deploy-worker.test.mjs` tests it with stand-ins for wrangler and curl.
 - `wrangler.jsonc`: the settings. Nothing in it is secret.
 
 `www.pattic.org` is not on the route. Cloudflare redirects it to the same address at `https://pattic.org`, and still does.
@@ -60,7 +60,15 @@ First do steps 1 to 3 under "Launch at pattic.org" in `../README.md`. Never star
 ./deploy-worker.sh on
 ```
 
-This runs the tests of the Worker, uploads it, and gives it the route that `pattic-org-forum` holds. pattic.org changes at once. It shows who holds the route before and after. It stops when a third Worker holds it, when Cloudflare divides the visits between two versions of ours, or when the settings of ours were changed in the dashboard. The route moves only after Cloudflare says that it runs the version uploaded in this run. Once the Worker is on, the same command uploads a new version.
+This runs the tests of the Worker, uploads it, waits 2 minutes, and gives it the route that `pattic-org-forum` holds. pattic.org then changes at once. The wait gives Cloudflare time to bring the new Worker to all its data centres; pattic.org stays as it is meanwhile. It shows who holds the route before and after. It stops when a third Worker holds it, when Cloudflare divides the visits between two versions of ours, or when the settings of ours were changed in the dashboard. The route moves only after Cloudflare says that it runs the version uploaded in this run. Once the Worker is on, the same command uploads a new version, without the wait.
+
+To have the Worker ready before the switch, upload it earlier:
+
+```sh
+./deploy-worker.sh upload
+```
+
+This does the same tests and checks, and leaves the route alone. Before the switch pattic.org does not change. Once the Worker is on, the new version is live at once. If the files are still the same when you run `on`, it uploads nothing and moves the route at once, or when the upload is 2 minutes old. It knows by a hash of the files, which each upload carries as its version tag.
 
 On the Workers Free plan an account has 100,000 requests a day. Every request for pattic.org counts, Ghost's pages and pictures too. They already do, because `pattic-org-forum` has the same route. After that visitors get Cloudflare's error 1027, unless the route is set to "Fail open": then everything goes to Ghost until midnight UTC, the old forum addresses too. `status` shows the setting. It is changed in the Cloudflare dashboard, and `on` and `off` keep it as it is.
 

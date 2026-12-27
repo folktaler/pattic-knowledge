@@ -3,7 +3,8 @@
 #   deploy-worker.sh status        show which Worker holds the route pattic.org/*; changes nothing
 #   deploy-worker.sh preview       deploy pattic-router-preview, on workers.dev only
 #   deploy-worker.sh preview-off   remove it
-#   deploy-worker.sh on            upload pattic-router and give it the route: pattic.org changes at once
+#   deploy-worker.sh upload        upload pattic-router and leave the route: pattic.org changes only if pattic-router holds the route already
+#   deploy-worker.sh on            give pattic-router the route, so pattic.org changes; uploads it first unless it runs this code already
 #   deploy-worker.sh off           give the route back to pattic-org-forum, which held it before
 # It never makes or removes a route, and never removes pattic-org-forum or pattic-router.
 set -euo pipefail
@@ -13,6 +14,8 @@ API=https://api.cloudflare.com/client/v4
 PATTERN='pattic.org/*'
 OURS=pattic-router
 EARLIER=pattic-org-forum
+CODE=(worker.mjs routes.mjs back-soon.mjs wrangler.jsonc) # What an upload is made of.
+SPREAD=120 # Seconds. Cloudflare needs up to 2 minutes to bring a new Worker to all its data centres.
 
 stop() { echo "$1" >&2; exit 1; }
 
@@ -34,8 +37,10 @@ api() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -fsS --max-time 30 -H 
 ask() { printf 'Authorization: Bearer %s' "$TOKEN" | curl -sS --max-time 30 -w '\n%{http_code}' -H @- "$@"; }
 
 # Stops when Cloudflare divides the visits to the Worker $1 between versions, or when it cannot tell. A Worker that is not there yet is fine.
+# Sets RUNNING, the version that gets all visits, and SINCE, when that began, in seconds since 1970. They are empty when unknown.
 no_rollout() {
-    local answer body versions
+    local answer body versions latest='.result.deployments | max_by(.created_on)'
+    RUNNING='' SINCE=''
     answer=$(ask "$API/accounts/$ACCOUNT/workers/scripts/$1/deployments") || answer=
     body=${answer%$'\n'*}
     case ${answer##*$'\n'} in
@@ -48,6 +53,31 @@ no_rollout() {
         unknown) stop "Cloudflare did not say which version of $1 it runs. Nothing was uploaded." ;;
         *) stop "Cloudflare divides the visits to $1 between $versions versions. Finish that rollout first. Nothing was uploaded." ;;
     esac
+    [ "$versions" = 1 ] || return 0
+    RUNNING=$(jq -r "$latest"' | .versions[0] | select(.percentage == 100) | .version_id | strings' <<<"$body") || RUNNING=
+    SINCE=$(jq -r "$latest"' | .created_on | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601' <<<"$body" 2>/dev/null) || SINCE=
+}
+
+# The same files give the same hash. An upload carries it as its version tag.
+code_hash() { shasum -a 256 "${CODE[@]}" | shasum -a 256 | cut -c1-64; }
+
+# Whether version RUNNING of the Worker $1 was uploaded from the files that are here now. When Cloudflare does not say, it was not.
+runs_this_code() {
+    local version
+    [ -n "$RUNNING" ] || return 1
+    version=$(api "$API/accounts/$ACCOUNT/workers/workers/$1/versions/$RUNNING") || return 1
+    jq -e --arg hash "$HASH" '.result.annotations["workers/tag"] == $hash' <<<"$version" >/dev/null
+}
+
+# Waits until the running version is SPREAD seconds old.
+let_it_spread() {
+    local now left
+    now=$(date +%s)
+    left=$((SPREAD - (now - ${SINCE:-$now})))
+    [ "$left" -le "$SPREAD" ] || left=$SPREAD
+    [ "$left" -gt 0 ] || return 0
+    echo "Waiting $left seconds before the route moves: Cloudflare needs up to 2 minutes to bring a new version to all its data centres."
+    sleep "$left"
 }
 
 # Uploads the Worker $1, and stops unless Cloudflare then runs the version that this run made: wrangler can also end well without an upload.
@@ -56,7 +86,7 @@ no_rollout() {
 upload() {
     local version deployments try
     no_rollout "$1"
-    wrangler deploy --strict "$2" </dev/null
+    wrangler deploy --strict --tag "$HASH" "$2" </dev/null
     version=$(jq -er --arg name "$1" 'select(.type == "deploy" and .worker_name == $name) | .version_id | strings | select(. != "")' "$EMPTY/output") ||
         stop "wrangler uploaded no version of $1. Nothing else was done."
     for try in 1 2 3 4 5; do
@@ -64,6 +94,7 @@ upload() {
         if jq -e --arg version "$version" '.result.deployments | max_by(.created_on).versions | map([.version_id, .percentage]) == [[$version, 100]]' \
             <<<"$deployments" >/dev/null; then
             echo "Cloudflare runs version $version of $1."
+            SINCE=$(date +%s)
             return
         fi
         [ "$try" = 5 ] || sleep 2
@@ -117,12 +148,13 @@ give_route_to() {
 }
 
 case ${1:-} in
-    status | preview | preview-off | on | off) ;;
-    *) stop "usage: deploy-worker.sh status | preview | preview-off | on | off" ;;
+    status | preview | preview-off | upload | on | off) ;;
+    *) stop "usage: deploy-worker.sh status | preview | preview-off | upload | on | off" ;;
 esac
 TOKEN=$(key token)
 ACCOUNT=$(key account_id)
 ZONE=$(key zone_id)
+HASH=$(code_hash)
 EMPTY=$(mktemp -d)
 trap 'rm -rf "$EMPTY"' EXIT
 
@@ -134,12 +166,25 @@ case $1 in
         node --test worker.test.mjs
         upload "$OURS-preview" --env=preview ;;
     preview-off) remove_preview ;;
+    upload)
+        node --test worker.test.mjs
+        upload "$OURS" --env= ;;
     on)
         read_route
         show Before
         known_holder
         node --test worker.test.mjs
-        upload "$OURS" --env=
+        no_rollout "$OURS"
+        if runs_this_code "$OURS"; then
+            echo "$OURS runs this code already, version $RUNNING. Nothing was uploaded."
+        else
+            upload "$OURS" --env=
+        fi
+        if [ "$(holder)" != "$OURS" ]; then
+            let_it_spread
+            read_route # Somebody may have changed it meanwhile.
+            known_holder
+        fi
         give_route_to "$OURS" ;;
     off)
         read_route

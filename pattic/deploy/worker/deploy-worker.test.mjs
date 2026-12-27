@@ -1,6 +1,7 @@
 // deploy-worker.sh with stand-ins for npx and curl. Nothing leaves this computer.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,9 @@ const SCRIPT = new URL('deploy-worker.sh', import.meta.url).pathname;
 const GOOD = { token: 'the-token', account_id: 'the-account', zone_id: 'the-zone' };
 const OTHER = { id: 'other', pattern: 'pattic.org/x/*', script: 'other', request_limit_fail_open: false };
 const held = (script, open = false) => ({ id: 'the-route', pattern: 'pattic.org/*', script, request_limit_fail_open: open });
+const CODE = readFileSync(SCRIPT, 'utf8').match(/^CODE=\((.*?)\)/m)[1].split(' ');
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+const HASH = sha256(CODE.map((file) => `${sha256(readFileSync(new URL(file, import.meta.url)))}  ${file}\n`).join(''));
 let home;
 
 beforeEach(() => {
@@ -22,13 +26,17 @@ beforeEach(() => {
 	// wrangler: notes how it was called, and uploads what the file "upload" says. Its output file is read like the real one's.
 	standIn('npx', `{ echo "npx $*"; ls -A "$HOME" | sed 's/^/in home: /'; echo "stdin: [$(cat)]"; env; } >> '${home}/calls'
 		case "$*" in *deploy*) cat '${home}/upload' > "$WRANGLER_OUTPUT_FILE_PATH";; esac`);
-	standIn('sleep', 'exit 0');
+	standIn('sleep', `echo "$1" >> '${home}/sleeps'; if [ -f '${home}/meanwhile' ]; then cp '${home}/meanwhile' '${home}/routes'; fi`);
 	before(404, NOT_THERE);
 	uploads('new');
 	// Cloudflare: one file with the routes, which PUT changes.
 	standIn('curl', `
 		const fs = require('fs'), args = process.argv.slice(2), file = '${home}/routes';
 		fs.appendFileSync('${home}/calls', 'curl ' + args.join(' ') + ' < ' + fs.readFileSync(0, 'utf8') + '\\n');
+		if (args.at(-1).includes('/workers/workers/pattic-router/versions/')) { // A version with its tag. Without the file "version" it fails.
+			if (!fs.existsSync('${home}/version')) process.exit(22);
+			return console.log(fs.readFileSync('${home}/version', 'utf8'));
+		}
 		if (args.at(-1).includes('/workers/workers/')) { // The preview: "preview" has the answer to DELETE, then those to GET. The last one stays.
 			const answers = JSON.parse(fs.readFileSync('${home}/preview', 'utf8'));
 			const [status, body] = answers.length > 1 ? answers.shift() : answers[0];
@@ -91,7 +99,7 @@ for (const name of Object.keys(GOOD)) {
 }
 for (const [what, keys] of Object.entries(BAD)) {
 	test(`stops before npx and curl with ${what}`, () => {
-		for (const command of ['status', 'preview', 'preview-off', 'on', 'off']) {
+		for (const command of ['status', 'preview', 'preview-off', 'upload', 'on', 'off']) {
 			const { status, stderr, stdout, calls } = run(command, keys);
 			assert.equal(status, 1, command);
 			assert.match(stderr, /^No (token|account_id|zone_id) in .*cloudflare-pattic\.json\. Nothing was done\.\n$/);
@@ -101,7 +109,7 @@ for (const [what, keys] of Object.entries(BAD)) {
 }
 
 test('wrangler gets the token and the account from the file, an empty home folder and nothing else', () => {
-	for (const [command, line] of [['on', 'deploy --strict --env='], ['preview', 'deploy --strict --env=preview']]) {
+	for (const [command, line] of [['on', `deploy --strict --tag ${HASH} --env=`], ['upload', `deploy --strict --tag ${HASH} --env=`], ['preview', `deploy --strict --tag ${HASH} --env=preview`]]) {
 		rmSync(join(home, 'calls'), { force: true });
 		const { status, stdout, stderr, calls } = run(command, GOOD);
 		assert.equal(status, 0, stderr);
@@ -115,6 +123,16 @@ test('wrangler gets the token and the account from the file, an empty home folde
 		assert.equal(existsSync(theirs), false, 'it is removed afterwards');
 		assert.doesNotMatch(stdout + stderr, /the-token/);
 	}
+});
+
+test('the hash covers every file that goes into the Worker', () => {
+	const seen = new Set(['wrangler.jsonc']);
+	const add = (file) => {
+		seen.add(file);
+		for (const [, next] of readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/from '\.\/(.+?)'/g)) if (!seen.has(next)) add(next);
+	};
+	add(JSON.parse(readFileSync(new URL('wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')).main);
+	assert.deepEqual([...seen].sort(), [...CODE].sort());
 });
 
 const line = (when, script, open = false) => `${when}: the route pattic.org/* is held by ${script} (fail open: ${open})`;
@@ -214,7 +232,7 @@ test('on and preview go on when the Worker is not there yet, has no deployment, 
 test('a failed or late answer after the upload is asked for again, 5 times in all', () => {
 	const late = { result: { deployments: [OLD] } };
 	const good = deployed([{ version_id: 'new', percentage: 100 }]);
-	const asked = (calls) => calls.split('/pattic-router/deployments <').length - 2; // One is the question before the upload.
+	const asked = (calls) => calls.split('\n').filter((call) => call.startsWith('curl -fsS') && call.includes('/pattic-router/deployments <')).length;
 	for (const answers of [['fails', good], [late, good], ['fails', late, 'fails', late, good]]) {
 		rmSync(join(home, 'calls'), { force: true });
 		cloudflareHas(held('pattic-org-forum'));
@@ -285,6 +303,86 @@ test('preview-off fails when Cloudflare does not say that the preview is gone', 
 		assert.equal(asks(calls).length, 6);
 		assert.doesNotMatch(stderr, /the-token/);
 	}
+});
+
+// Cloudflare runs version "ready", uploaded this many seconds ago with this tag.
+function runs(seconds, tag, percentage = 100) {
+	const created_on = new Date(Date.now() - seconds * 1000).toISOString();
+	before(200, { result: { deployments: [OLD0, { created_on, versions: [{ version_id: 'ready', percentage }] }] } });
+	writeFileSync(join(home, 'version'), JSON.stringify({ result: { id: 'ready', annotations: tag === undefined ? undefined : { 'workers/tag': tag } } }));
+}
+const OLD0 = { created_on: '2026-01-01T10:00:00Z', versions: [{ version_id: 'old', percentage: 100 }] };
+const slept = () => existsSync(join(home, 'sleeps')) ? readFileSync(join(home, 'sleeps'), 'utf8').trim().split('\n').map(Number) : [];
+
+test('upload uploads with the same checks as on and never asks for or moves the route', () => {
+	const { status, stdout, stderr, calls } = run('upload', GOOD);
+	assert.equal(status, 0, stderr);
+	assert.ok(stdout.endsWith('Cloudflare runs version new of pattic-router.\n'));
+	assert.doesNotMatch(calls, /workers\/routes|-X|preview/);
+	assert.deepEqual(slept(), []);
+	before(200, deployed([{ version_id: 'a', percentage: 10 }, { version_id: 'b', percentage: 90 }]));
+	assert.match(run('upload', GOOD).stderr, /between 2 versions/);
+	before(404, NOT_THERE);
+	uploads('new', [{ version_id: 'old', percentage: 100 }]);
+	assert.match(run('upload', GOOD).stderr, /did not confirm/);
+	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+});
+
+test('on waits 120 seconds after its own upload, and says so', () => {
+	const { status, stdout, calls } = run('on', GOOD);
+	assert.equal(status, 0);
+	assert.equal(slept().length, 1);
+	assert.ok(slept()[0] >= 118 && slept()[0] <= 120, slept());
+	assert.match(stdout, /^Waiting 1\d\d seconds before the route moves/m);
+	assert.match(calls, PUT);
+});
+
+test('on uploads nothing and moves the route at once when Cloudflare runs this code already', () => {
+	runs(3600, HASH);
+	const { status, stdout, stderr, calls } = run('on', GOOD);
+	assert.equal(status, 0, stderr);
+	assert.match(stdout, /^pattic-router runs this code already, version ready\. Nothing was uploaded\.$/m);
+	assert.doesNotMatch(stdout, /Waiting/);
+	assert.doesNotMatch(calls, /npx --yes/);
+	assert.ok(calls.includes('/accounts/the-account/workers/workers/pattic-router/versions/ready < Authorization'));
+	assert.match(calls, PUT);
+	assert.deepEqual(slept(), []);
+	assert.deepEqual(routes(), [OTHER, held('pattic-router')]);
+});
+
+test('on waits for the rest of the 120 seconds when this code was uploaded just before', () => {
+	runs(50, HASH);
+	const { status, calls } = run('on', GOOD);
+	assert.equal(status, 0);
+	assert.doesNotMatch(calls, /npx --yes/);
+	assert.equal(slept().length, 1);
+	assert.ok(slept()[0] > 40 && slept()[0] <= 70, slept());
+});
+
+test('on uploads and waits when the running code is another, or Cloudflare does not say which', () => {
+	for (const prepare of [() => runs(3600, 'another'), () => runs(3600), () => runs(3600, HASH, 50), () => { runs(3600, HASH); rmSync(join(home, 'version')); }]) {
+		for (const file of ['calls', 'sleeps']) rmSync(join(home, file), { force: true });
+		cloudflareHas(held('pattic-org-forum'));
+		prepare();
+		const { status, stderr, calls } = run('on', GOOD);
+		assert.equal(status, 0, stderr);
+		assert.match(calls, /npx --yes/);
+		assert.ok(slept()[0] >= 118, slept());
+	}
+});
+
+test('on does not wait when our Worker holds the route already', () => {
+	cloudflareHas(held('pattic-router'));
+	assert.equal(run('on', GOOD).status, 0);
+	assert.deepEqual(slept(), []);
+});
+
+test('on leaves the route when another Worker got it during the wait', () => {
+	writeFileSync(join(home, 'meanwhile'), JSON.stringify({ result: [held('another')] }));
+	const { status, stderr, calls } = run('on', GOOD);
+	assert.equal(status, 1);
+	assert.match(stderr, /neither/);
+	assert.doesNotMatch(calls, /-X PUT/);
 });
 
 test('off gives the same route back and removes nothing', () => {
