@@ -68,7 +68,7 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 
 | Path | Match |
 | --- | --- |
-| `/` | exact, unless the query has `action` or `stripe` |
+| `/` | exact, only `GET` and `HEAD`, unless the query has `action` or `stripe`, or a `v` that starts with `modal-portal` |
 | `/answers/` | and below |
 | `/updates/` | and below |
 | `/deadlines/` | and below |
@@ -92,7 +92,8 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 | `/robots.txt` | exact |
 
 - **The home page with `?action=`** is Ghost's. Its unsubscribe links lead to `/?action=unsubscribe`, and its sign-in and sign-up links come back to the home page the same way. Ghost's script has to be there to finish them.
-- **Links to Ghost's windows for members**, such as `/#/portal/account`, open the home page, because no server sees what follows the `#`. The home page sends them on to `/topic/newsletters/`, where Ghost opens them.
+- **The previews in Ghost's admin** are made from the home page, with `POST` or with `?v=modal-portal-…`. Those stay Ghost's.
+- **Links to Ghost's own windows**, such as `/#/portal/account`, `/#/search` and `/#/feedback/…`, open the home page, because no server sees what follows the `#`. The home page sends them on to `/topic/newsletters/`, where Ghost opens them.
 - **`/feed/`** stays Ghost's, which redirects it to `/rss/`.
 - **The Worker** fetches `https://pattic.folktaler.com` with the same path, query, method, headers and body, adds the header `X-Pattic-Host: pattic.org`, and passes redirects on instead of following them (`redirect: 'manual'`).
 - **PDFs** are below `/answers/` and the other record paths.

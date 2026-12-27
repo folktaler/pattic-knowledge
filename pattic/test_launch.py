@@ -129,7 +129,8 @@ class LaunchTests(SiteTestCase):
     def test_the_home_page_passes_links_to_ghosts_windows_on(self):
         ghost = lambda route: route.fulfill(body='Ghost', content_type='text/html')
         with browser_page(self.text('/'), answers={'https://pattic.org/topic/newsletters/': ghost}) as page:
-            for hash, there in [('#/portal/account', 'https://pattic.org/topic/newsletters/#/portal/account'), ('#type-heading', 'http://testserver/#type-heading')]:
+            for hash, there in [*((hash, f'https://pattic.org/topic/newsletters/{hash}') for hash in ('#/portal/account', '#/search', '#/feedback/abc/1/?uuid=x')),
+                                ('#type-heading', 'http://testserver/#type-heading')]:
                 page.goto('about:blank')
                 page.goto(f'http://testserver/{hash}')
                 page.wait_for_timeout(500)
