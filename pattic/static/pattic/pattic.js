@@ -70,7 +70,9 @@ if (newsletter) {
     email: 'That address did not work — check it for a typo.',
     check: 'Security check failed. Try again.',
     failed: 'That did not go through. Trying again is safe.',
-    busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',  // The link follows it.
+    // The link to pattic.org follows these two.
+    busy: 'Too many sign-ups here at the moment. Subscribe on pattic.org, or try again later.',
+    stalled: 'That did not go through. Subscribe on pattic.org, or try again later.',
   };
   let widget, token = '', asking = false, give = () => {};
   const plain = () => { newsletter.classList.add('plain'); give(''); };
@@ -81,6 +83,7 @@ if (newsletter) {
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.onerror = plain;
     script.onload = () => {
+      newsletter.classList.remove('plain');  // It came after the wait was over.
       widget = turnstile.render(box, {
         sitekey: newsletter.dataset.newsletter,
         appearance: 'interaction-only',  // Most readers never see it.
@@ -115,10 +118,13 @@ if (newsletter) {
     try {
       given = await ready();
       if (newsletter.classList.contains('plain')) return;
-      if (given === null) throw new Error('no answer from Cloudflare yet');
-      const body = new URLSearchParams({email: form.email.value, token: given});
-      const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
-      result = (await response.json()).result;
+      if (given === null) {
+        if (widget === undefined) result = 'stalled';
+      } else {
+        const body = new URLSearchParams({email: form.email.value, token: given});
+        const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
+        result = (await response.json()).result;
+      }
     } catch {
       // No connection, or an answer that is not ours.
     } finally {
@@ -128,13 +134,10 @@ if (newsletter) {
     message.textContent = MESSAGES[result] || MESSAGES.failed;
     message.hidden = false;
     form.hidden = result === 'sent';
-    newsletter.classList.toggle('plain', result === 'busy');
+    newsletter.classList.toggle('plain', result === 'busy' || result === 'stalled');
     if (result === 'email') form.email.focus(); else message.focus();
     // A token works once. A check that is still running goes on.
-    if (given === null) {
-      if (widget === undefined) plain();  // Not even the script has come: the link below the message still works.
-      return;
-    }
+    if (given === null) return;
     token = '';
     if (result !== 'sent' && widget !== undefined) turnstile.reset(widget);
   });

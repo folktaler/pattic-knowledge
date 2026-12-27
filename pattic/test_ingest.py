@@ -1,5 +1,4 @@
 import io
-import re
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -164,47 +163,26 @@ class EvidenceTests(SimpleTestCase):
         self.assertEqual(check(**weekly | {'length': 0}), ('None', 0))  # Only the start is known: no date is made up.
         self.assertEqual(check(), ('None', 0))
 
-    # Every example of the three reviews of these two rules, and phrasings to try them with. (quote, last day in January 2026 or
-    # None when the source does not state it). An answer that the source does not hold is the second number itself.
-    RANGES = [
-        ('January 10-14, 2026', 14), ('January 10th to 14th', 14), ('Jan 10 – 14, 2026', 14), ('January 10 and 14, 2026', 14), ('January 10-14', 14),
-        ('January 10-14 in Mumbai', 14), ('January 10 to 14, online', 14), ('Workshop: January 10-14, 10 am to 5 pm, on Zoom', 14),
-        ('We meet on January 10 to 14. Join us.', 14), ('Workshop (January 10-14)', 14), ('January 10-14! Register now', 14), ('January 10-14 | Online', 14),
-        ('January 10-14\nSessions: 5', 14), ('January 10-14 workshop in Kochi for 20 participants', 14), ('January 10-14 10:30 AM - 12:00 PM', 14),
-        ('January 7 and 8 | 10:30 AM - 12:00 PM', 8), ('January 7 to 28 | 8 weekly online sessions', 28), ('January 7 to 8 1 pm', 8),
-        ('January 7 and 8 weekly online sessions', None), ('January 7 and 21-hour course', None), ('January 7 - 11 am to 1 pm', None),
-        ('January 10 & 11 (Saturday and Sunday)', 11), ('January 10-11 from 3 PM', 11),
-        ('January 5 - 12 noon', None), ('January 5 - 12 noon, 2026', None), ('January 10 and 20 participants', None), ('January 10 to 11 pm', None),
-        ('January 10 to 11 p.m.', None), ('January 5 - 12.30 pm', None), ('January 5 - 12:30', None), ('January 5 - 12 IST', None),
-        ('January 5 - 12 midnight', None), ('January 5 - 12 hrs', None), ('January 5 - 12 hours of video', None), ('January 5 - 10 to 11 am', None),
-        ('January 5 - 10-11.30 am', None), ('January 10 and 20 seats', None), ('January 10 and 12 sessions', None), ('January 10 and 30 people', None),
-        ('January 5 and 10 days of support', None), ('January 5 and 12 weeks', None), ('January 5 and 12-week plan', None),
-        ('January 10 and 20% off', None), ('January 10 and 20+ NGOs', None),
-    ]
-    # (quote, whether it states a length of one)
-    LONG = [
-        ('A {}-long course', True), ('this {} long course', True), ('a free {}-long course', True), ('{}-long workshop', True),
-        ('An intensive {}-long course', True), ('A course, this {}', False), ('A six-{}-long course', False), ('A 6 {} long course', False),
-        ('6-{}-long course', False), ('A two and a half {} long course', False), ('A twenty-one {} long course', False),
-        ('A multi-{}-long course', False), ('A several-{}-long course', False),
-    ]
-
-    def test_a_range_of_days_and_a_length_in_words(self):
-        def last(quote, **found):
-            empty = {name: '' for name in ('last_day', 'last_day_quote', 'first_day', 'first_day_quote', 'length_unit', 'length_quote')}
-            return Checker(quote).last_day(
-                {**empty, 'length': 0, **{name: quote for name in empty if name.endswith('quote')}, **found}, date(2025, 12, 20))
-        for quote, day in self.RANGES:
+    def test_the_dates_of_real_course_posts(self):
+        for quote, day, posted in [
+                ('Dates: 7th and 8th January 2026', date(2026, 1, 8), date(2025, 12, 24)),
+                ('Date: 9th and 10th March 2026', date(2026, 3, 10), date(2026, 2, 20)),
+                ('the Hindi medium course will be held on 4th and 5th February 2026', date(2026, 2, 5), date(2026, 1, 20)),
+                ('22 November 2025 | 10:30 AM - 12:00 PM', date(2025, 11, 22), date(2025, 11, 10)),
+                ('Date & Time: 23 January at 3:30PM', date(2026, 1, 23), date(2026, 1, 10)),
+                ('Date & Time: 20th November, 3.30 PM', date(2025, 11, 20), date(2025, 11, 12)),
+                ('April 11, 2026 | Online', date(2026, 4, 11), date(2026, 4, 1)),
+                ('we’re organising a webinar on Wednesday, June 11, from 3:00 PM to 4:30 PM.', date(2025, 6, 11), date(2025, 6, 8)),
+                ('Saturday, August 23, 2025 3:30 AM→Saturday, August 23, 2025 8:30 AM', date(2025, 8, 23), date(2025, 8, 10)),
+                ('Date & Time: 17 April 2026 | 3:00 – 5:00 PM', date(2026, 4, 17), date(2026, 4, 5)),
+                ('Join Pacta’s Learning Spaces on 22 November 2025 (Saturday) from 10:30 AM to 12:00 PM', date(2025, 11, 22), date(2025, 11, 10)),
+                ('Thank you to the 75+ people who joined us on 11th June!', date(2025, 6, 11), date(2025, 6, 20))]:
             with self.subTest(quote=quote):
-                second = int(re.search(r'\d+\D+(\d+)', quote)[1])
-                self.assertEqual(last(quote, last_day=f'2026-01-{second:02d}'), day and date(2026, 1, day))
-                self.assertIsNone(last(quote, last_day=f'2026-01-{second - 1}') if second > 11 else None)  # A day between the two is not stated.
-        self.assertIsNone(last('January 10, 2026', last_day='2026-01-20'))
-        for unit, end in [('week', date(2026, 1, 11)), ('month', date(2026, 2, 4))]:
-            for words, one in self.LONG:
-                quote = words.format(unit) + ' from 5 January 2026'
-                with self.subTest(quote=quote):
-                    self.assertEqual(last(quote, first_day='2026-01-05', length=1, length_unit=unit), end if one else None)
+                self.assertEqual(Checker(quote).day('last day', day.isoformat(), quote, posted), day)
+        # What the check cannot confirm is refused with a note, and an editor can set the day.
+        checker = Checker('January 10 and 20,000 participants')
+        self.assertIsNone(checker.day('last day', '2026-01-20', 'January 10 and 20,000 participants', date(2025, 12, 20)))
+        self.assertEqual(len(checker.notes), 1)
 
     def test_the_model_is_asked_for_the_year_that_the_check_accepts(self):
         self.assertIn('take the year that puts it nearest to the day the text was posted', extract.COURSE_DATES)

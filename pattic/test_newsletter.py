@@ -150,11 +150,17 @@ class CardTests(SiteTestCase):
             page.get_by_text('Great! Check your inbox').wait_for()
         self.assertEqual(sent, ['email=asha%40example.org&token=late-token'])
 
-    def test_the_link_takes_over_when_the_script_never_comes(self):
-        with browser_page(self.client.get('/', {'card': 5}).content.decode(), answers={self.API: lambda route: None}) as page:
+    def test_the_link_takes_over_until_a_late_script_comes(self):
+        waiting = []
+        with browser_page(self.client.get('/', {'card': 5}).content.decode(), answers={self.API: waiting.append}) as page:
             page.clock.install()
             page.fill('#newsletter-email', 'asha@example.org')
             page.click('[data-newsletter] button')
             page.clock.run_for(21000)
-            page.get_by_text('That did not go through.').wait_for()
+            page.get_by_text('That did not go through. Subscribe on pattic.org, or try again later.').wait_for()
             self.assertTrue(page.locator('[data-newsletter] > a').is_visible())
+            self.assertFalse(page.locator('#newsletter-email').is_visible())
+            waiting[0].fulfill(body=self.PASSES, content_type='text/javascript')
+            page.locator('#newsletter-email').wait_for()
+            self.assertEqual(page.input_value('#newsletter-email'), 'asha@example.org')
+            self.assertFalse(page.locator('[data-newsletter] > a').is_visible())
