@@ -24,7 +24,7 @@ pattic/deploy/load-data.sh --dry-run
 pattic/deploy/load-data.sh
 ```
 
-It refuses when the site already holds records, job listings or accounts. `--force` replaces everything the site holds, including edits, settings, accounts and the questions that people sent, after a backup. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
+It refuses when the site already holds records, job listings, accounts or messages from readers. `--force` replaces everything the site holds, including edits, settings and accounts, after a backup. It still refuses when readers have sent suggestions or questions, and says how many. `--force --drop-reader-messages` replaces those too: their only copy is then that backup, `/opt/pattic-knowledge/backups/before-load-<date-time>.dump` on the box. The new data is made ready in a second database first: if a step before "Verify" fails, the site keeps the data it had. `PATTIC_DUMP` names another dump file. The dump of 27 December 2026 uses no uploaded files, so the script copies none.
 
 The dump holds no accounts, so nobody can sign in to `/admin/` until one is made. Make it after the load, which replaces accounts too:
 
@@ -177,7 +177,7 @@ cd /opt/scribe/caddy.d && [ -s /opt/pattic-knowledge/earlier.caddy ] &&
 
 After a launch, run `deploy-worker.sh off` before you go back to an image from before it. Run `newsletter-box.sh off` before you go back to an image from before commit `6ba3dfa`: those have the newsletter box without its consent line.
 
-This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
+This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`. If readers have sent messages, it says so and stops: see "Load the data".
 
 ## Traps
 

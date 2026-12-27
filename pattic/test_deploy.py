@@ -12,8 +12,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 DEPLOY = Path(__file__).parent / 'deploy'
 HOST = 'pattic.folktaler.com'
-# Every stand-in writes its call down. ssh answers with thinkpad's memory or with what the site holds: records, job listings
-# and accounts.
+# Every stand-in writes its call down. ssh answers with thinkpad's memory or with what the site holds: records, job listings,
+# accounts, suggestions and form submissions.
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
@@ -88,7 +88,7 @@ class ScriptTests(SimpleTestCase):
         """Exit code, output and the commands that ran. live: the Caddy file in use at the start, or None for what the run before left."""
         calls = self.folder / 'calls'
         calls.write_text('')
-        env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
+        env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
                'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
@@ -109,7 +109,7 @@ class ScriptTests(SimpleTestCase):
             self.assertEqual((code, calls), (1, ''))
 
     def test_data_is_not_loaded_over_what_the_site_holds(self):
-        for held, said in [('1498 314 0', '1498 records'), ('0 0 1', '1 accounts'), ('0 3 0', '3 job listings')]:
+        for held, said in [('1498 314 0 0 0', '1498 records'), ('0 0 1 0 0', '1 accounts'), ('0 3 0 0 0', '3 job listings')]:
             code, output, calls = self.script('load-data.sh', RECORDS=held)
             self.assertEqual(code, 1, held)
             self.assertIn(said, output)
@@ -117,17 +117,29 @@ class ScriptTests(SimpleTestCase):
             self.assertNotIn('create database', calls)
 
     def test_data_is_not_loaded_when_the_count_is_unknown(self):
-        for answer in ['', '0', 'ERROR: relation does not exist']:
-            for options in [[], ['--force']]:
+        for answer in ['', '0', '0 0 0', 'ERROR: relation does not exist']:
+            for options in [[], ['--force'], ['--force', '--drop-reader-messages']]:
                 code, _, calls = self.script('load-data.sh', *options, RECORDS=answer)
                 self.assertEqual(code, 1)
                 self.assertNotIn('create database', calls)
 
     def test_a_load_makes_a_backup_first(self):
-        for options, records in [([], '0 0 0'), (['--force'], '1498 314 2')]:
+        for options, records in [([], '0 0 0 0 0'), (['--force'], '1498 314 2 0 0'), (['--force', '--drop-reader-messages'], '1498 314 2 4 7')]:
             _, output, calls = self.script('load-data.sh', *options, RECORDS=records)
             self.assertIn('create database', calls, output)
             self.assertLess(calls.index('pg_dump'), calls.index('create database'))
+
+    def test_what_readers_sent_is_replaced_only_when_told_so(self):
+        for held, said in [('1498 314 2 4 0', '4 suggestions and 0 form'), ('0 0 0 0 7', '0 suggestions and 7 form'), ('0 0 0 10 0', '10 suggestions')]:
+            for options in [[], ['--force'], ['--drop-reader-messages']]:
+                with self.subTest(held=held, options=options):
+                    code, output, calls = self.script('load-data.sh', *options, RECORDS=held)
+                    self.assertEqual(code, 1)
+                    self.assertIn(said, output)
+                    self.assertIn('/opt/pattic-knowledge/backups/before-load-', output)
+                    self.assertNotRegex(calls, 'scp|pg_dump|create database')
+        _, output, _ = self.script('load-data.sh', '--force', '--drop-reader-messages', RECORDS='1498 314 2 4 7')
+        self.assertRegex(output, r'Replacing 1498 records, .* 4 suggestions and 7 form submissions .*/backups/before-load-[\d-]+\.dump')
 
     def test_the_loaded_data_is_ready_before_it_replaces_what_the_site_holds(self):
         _, output, _ = self.script('load-data.sh', '--dry-run')
