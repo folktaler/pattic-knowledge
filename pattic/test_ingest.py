@@ -1229,9 +1229,10 @@ class IngestTests(IngestTestCase):
 
     # The command
 
-    def command(self, *items, options=(), source='forum'):
+    def command(self, *items, options=(), source='forum', is_gone=lambda source_id, url: True):
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(type(self.adapter), 'calls', side_effect=lambda: iter(items)), patch.dict(SOURCES, {'forum': SOURCES['jobs'], 'library': SOURCES['jobs']}):
+        with patch.object(type(self.adapter), 'calls', side_effect=lambda: iter(items)), \
+                patch.object(type(self.adapter), 'is_gone', side_effect=is_gone, create=True), patch.dict(SOURCES, {'forum': SOURCES['jobs'], 'library': SOURCES['jobs']}):
             try:
                 call_command('ingest_source', source, *options, stdout=out, stderr=err)
             except CommandError as error:
@@ -1273,18 +1274,52 @@ class IngestTests(IngestTestCase):
         self.command(self.topic(source='library', source_id='book-6', kind='course', options=(), posts={}), source='library', options=['--limit', '1'])
         self.command(source='library', options=['--dry-run'])
         self.assertFalse(any(flags().values()))
-        out, _ = self.command(source='library')
+        other = self.topic(source='library', source_id='book-7', kind='course', options=(), posts={})
+        out, _ = self.command(other, source='library')
         self.assertEqual({source_id for source_id, flag in flags().items() if flag}, children | {'book-5', 'book-6'})  # Not the forum's.
         self.assertIn('no longer public in the source', out)
         item = KnowledgeItem.objects.get(source_id='book-5')
         self.assertTrue(item.live)  # Taking it off is an editor's decision.
         item.latest_revision.publish()  # Kept on purpose, so not asked again.
-        self.command(source='library')
+        self.command(other, source='library')
         self.assertFalse(flags()['book-5'])
-        self.command(book, faq, source='library')
+        self.command(book, faq, other, source='library')
         self.assertEqual({source_id for source_id, flag in flags().items() if flag}, {'book-6'})
-        self.command(faq, source='library')
+        self.command(faq, other, source='library')
         self.assertTrue(flags()['book-5'])
+
+    def test_a_record_is_flagged_only_when_its_source_says_that_it_is_gone(self):
+        self.answers[extract.COURSE_DATES] = {'last_day': '', 'last_day_quote': '', 'first_day': '', 'first_day_quote': '', 'length': 0,
+                                              'length_unit': '', 'length_quote': ''}
+        books = [self.topic(source='library', source_id=f'book-{n}', kind='course', options=(), posts={},
+                            source_url=f'https://library.example.org/books/{n}') for n in range(1, 5)]
+        self.command(*books, source='library')
+        KnowledgeItem.objects.create(kind='concept', title='By hand', source='library', source_id='page-7',
+                                     source_url='https://library.example.org/page-7')
+        flagged = lambda: set(KnowledgeItem.objects.filter(source_review_required=True).values_list('source_id', flat=True))
+        with self.subTest('an empty list'):
+            self.command(source='library')
+            self.assertEqual(flagged(), set())
+        asked = []
+
+        def answer(source_id, url):
+            asked.append((source_id, url))
+            if source_id == broken:
+                raise TimeoutError('no answer')
+            return source_id == 'book-2'
+        with self.subTest('no clear answer about one of them'):
+            broken = 'book-4'
+            out, err = self.command(books[0], source='library', is_gone=answer)
+            self.assertEqual(flagged(), set())
+            self.assertIn('no answer', err)
+            self.assertFalse(SourceRecord.objects.filter(fingerprint='').exists())
+        with self.subTest('a list that is cut short or moved'):
+            asked.clear()
+            broken = None
+            self.command(books[0], source='library', is_gone=answer)
+            self.assertEqual(flagged(), {'book-2'})
+            # Not the one that an editor made: automated filling cannot tell what its ID stands for.
+            self.assertEqual(sorted(asked), [(f'book-{n}', f'https://library.example.org/books/{n}') for n in (2, 3, 4)])
 
     def test_a_failing_item_is_reported_and_tried_again_and_three_in_a_row_stop_the_run(self):
         self.answers[extract.CLASSIFY] = LLMError('HTTP 500', USAGE)

@@ -85,7 +85,10 @@ class Command(BaseCommand):
         if hasattr(adapter, 'listed') and not dry_run:
             ingest.follow_feed(adapter.listed)
         elif complete and not dry_run:
-            ingest.flag_gone(source, read)
+            try:
+                ingest.flag_gone(source, read)
+            except Exception as error:
+                self.stderr.write(f'Records whose source is gone were not looked for, because it gave no clear answer: {error!r}')
         self.report(ingest, adapter, done, expected, dry_run)
         if failed:
             raise CommandError(f'Items that failed: {", ".join(failed)}')

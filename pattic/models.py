@@ -110,16 +110,16 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     question = models.TextField(blank=True, help_text='For a Q&A: what is asked, in one to three sentences.')
     body = models.TextField(blank=True, help_text='Markdown. For a Q&A: the short answer, in about 100 words.')
     # Safe HTML, made by sources.fulltext and printed as it is, so nobody may edit it.
-    full_text = models.TextField(blank=True, editable=False)
+    full_text = models.TextField(blank=True, editable=False, default='', db_default='')
     law_area = models.ForeignKey(LawArea, null=True, blank=True, on_delete=models.PROTECT, related_name='items')
     sections_cited = LinesArrayField(models.CharField(max_length=255), blank=True, default=list,
                                      verbose_name='sections of law cited', help_text='One per line.')
     status = models.CharField(max_length=16, choices=c.Status.choices, default=c.Status.NEEDS_REVIEW)
     last_verified_at = models.DateTimeField(null=True, blank=True)
     # Named and explained as on Wagtail's pages. Only editors fill them: automated filling does not know them.
-    seo_title = models.CharField('search title', max_length=255, blank=True, help_text=(
+    seo_title = models.CharField('search title', max_length=255, blank=True, default='', db_default='', help_text=(
         'The name of the page displayed on search engine results as the clickable headline. If empty: the title.'))
-    search_description = models.TextField(blank=True, help_text=(
+    search_description = models.TextField(blank=True, default='', db_default='', help_text=(
         'The descriptive text displayed underneath a headline in search engine results. If empty: the summary.'))
 
     asked_at = models.DateTimeField(null=True, blank=True)

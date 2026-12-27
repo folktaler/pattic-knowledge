@@ -34,6 +34,21 @@ def http_error(code):
 
 @override_settings(**CREDENTIALS)
 class SourceTestCase(SimpleTestCase):
+    def gone(self, key, source_id, responses, visitor=404):
+        """What an adapter says about one item, on recorded responses. visitor: the status that its page gives a visitor."""
+        adapter = SOURCES[key](None)
+
+        def get(path):
+            if isinstance(responses[path], int):
+                raise http_error(responses[path])
+            return responses[path]
+
+        with patch.object(adapter, 'get', side_effect=get), \
+                patch.object(adapter, 'anonymous', side_effect=None if visitor == 200 else http_error(visitor)) as anonymous:
+            result = adapter.is_gone(source_id, adapter.base_url + '/its/page')
+        self.assertEqual([call.args for call in anonymous.mock_calls], [('/its/page',)] if 404 in responses.values() else [])
+        return result
+
     def discover(self, key, responses):
         """Run an adapter on recorded responses, keyed by path: data, or an HTTP error code. Others fail the test."""
         adapter = SOURCES[key](None)
@@ -132,6 +147,21 @@ class DiscourseTests(SourceTestCase):
         _, items = self.discover('forum', {'/site.json': self.site, '/latest.json?order=created&ascending=true&page=0&per_page=100': self.listing({'id': 7}),
                                            '/t/7.json': self.topic(7, posts)})
         self.assertEqual(items['forum-7'].text, '--- Post 1 by user1, 2026-01-01 ---\nPost 1 body')
+
+    def test_a_topic_is_gone_when_the_forum_says_so(self):
+        def gone(topic, **options):
+            return self.gone('forum', '7', {'/site.json': self.site, '/t/7.json': topic}, **options)
+        shown = self.topic(7, [post(1)], visible=True)
+        self.assertFalse(gone(shown))
+        for change in ({'deleted_at': T2}, {'visible': False}, {'category_id': 3}, {'post_stream': {'posts': [], 'stream': []}}):
+            with self.subTest(change=change):
+                self.assertTrue(gone({**shown, **change}))
+        self.assertTrue(gone(404))
+        with self.assertRaises(KeyError):  # A category that the list of categories lacks.
+            gone({**shown, 'category_id': 6})
+        for topic, visitor in [(403, 404), (500, 404), (404, 500), (404, 200)]:  # The last: the key has lost its rights.
+            with self.subTest(topic=topic, visitor=visitor), self.assertRaises((urllib.error.HTTPError, ValueError)):
+                gone(topic, visitor=visitor)
 
     def test_the_list_is_read_in_full_and_oldest_first_before_any_topic(self):
         self.discover('forum', {
@@ -302,6 +332,28 @@ class BookStackTests(SourceTestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self.library([{'id': 1}], replies={'/api/roles/4': 404})
 
+    def test_a_page_or_book_is_gone_when_the_library_says_so(self):
+        page = {'id': 1, 'book_id': 1, 'chapter_id': None, 'draft': False, 'template': False}
+        second = {**page, 'id': 2, 'chapter_id': 3}
+        loose = {name: value for name, value in page.items() if name != 'chapter_id'}  # As the library gives it.
+        book = {'id': 1, 'contents': [{**loose, 'type': 'page'}, {'id': 3, 'type': 'chapter', 'pages': [second]}]}
+
+        def gone(source_id, rules=None, **replies):
+            responses = {
+                '/api/roles?count=500&offset=0&sort=id': {'data': [{'id': 4, 'system_name': 'public'}], 'total': 1},
+                '/api/roles/4': {'id': 4, 'permissions': ['page-view-all', 'book-view-all']},
+                **{f'/api/content-permissions/{key}': (rules or {}).get(key, self.INHERIT) for key in ('page/1', 'page/2', 'chapter/3', 'book/1')},
+                '/api/pages/1': replies.get('page', page), '/api/books/1': replies.get('book', book)}
+            return self.gone('library', source_id, responses)
+        self.assertFalse(gone('page-1') or gone('book-1'))
+        self.assertTrue(gone('page-1', page=404) and gone('book-1', book=404))
+        self.assertTrue(gone('page-1', {'page/1': self.HIDDEN}) and gone('page-1', page={**page, 'draft': True}))
+        self.assertTrue(gone('book-1', {'book/1': self.HIDDEN}))
+        self.assertFalse(gone('book-1', {'page/1': self.HIDDEN}))  # The page in the chapter is still public.
+        self.assertTrue(gone('book-1', {'page/1': self.HIDDEN, 'chapter/3': self.HIDDEN}))
+        with self.assertRaises(urllib.error.HTTPError):
+            gone('page-1', page=403)
+
     def test_public_role_rule_overrides_the_level_above(self):
         rule = lambda role, view: {**self.HIDDEN, 'role_permissions': [{'role_id': role, 'view': view}]}
         self.assertTrue(self.library([{'id': 1, 'name': 'FAQ'}], rules={'page/1': rule(4, True), 'book/1': self.HIDDEN})[1])
@@ -347,6 +399,15 @@ class GhostTests(SourceTestCase):
                 ('Compliance calendar basics: a course', False), ('Our October 2026 webinar on the compliance calendar', False)]:
             with self.subTest(title=title):
                 self.assertEqual(bool(CALENDAR_TITLE.fullmatch(title)), issue)
+
+    def test_a_post_is_gone_when_the_newsletter_says_so(self):
+        path = '/ghost/api/admin/posts/news/?fields=id,title,slug,html,url,status,visibility,created_at,updated_at,published_at'
+        gone = lambda reply: self.gone('newsletter', 'post-news', {path: reply})
+        self.assertFalse(gone({'posts': [self.entry('news')]}))
+        self.assertTrue(gone({'posts': [self.entry('news', status='draft')]}) and gone({'posts': [self.entry('news', visibility='members')]}))
+        self.assertTrue(gone(404))
+        with self.assertRaises(urllib.error.HTTPError):
+            gone(401)
 
     def test_token_is_a_short_lived_admin_jwt(self):
         head, claims, signature = token(GHOST_KEY).split('.')

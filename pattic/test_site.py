@@ -438,6 +438,22 @@ class OtherPageTests(SiteTestCase):
             ['New GST rules', 'https://testserver/updates/news/', 'Summary of news.', 'Announcement']])
         self.assertEqual(parsedate_to_datetime(channel.find('item').findtext('pubDate')), self.qa.answered_at.replace(microsecond=0))
 
+    def test_a_title_in_the_feed_is_escaped_once(self):
+        KnowledgeItem.objects.filter(slug='news').update(title="What's new in GST & FCRA?")
+        channel = ElementTree.fromstring(self.client.get(reverse('feed')).content).find('channel')
+        self.assertIn("What's new in GST & FCRA?", [item.findtext('title') for item in channel.iter('item')])
+
+    def test_an_earlier_image_can_still_add_a_record(self):
+        # After a rollback the code does not know the columns that a later one added, so the database has to fill them.
+        later = {'full_text', 'seo_title', 'search_description'}
+        names = [field.column for field in KnowledgeItem._meta.concrete_fields if field.name not in later | {'id', 'slug', 'latest_revision'}]
+        columns = ', '.join(f'"{name}"' for name in names)
+        with connection.cursor() as cursor:
+            cursor.execute(f'INSERT INTO pattic_knowledgeitem (slug, {columns}) SELECT %s, {columns} FROM pattic_knowledgeitem WHERE slug = %s',
+                           ['copy', 'news'])
+        copy = KnowledgeItem.objects.get(slug='copy')
+        self.assertEqual((copy.full_text, copy.seo_title, copy.search_description), ('', '', ''))
+
     def test_search_engines_get_an_editors_title_and_description(self):
         def head(url):
             page = BeautifulSoup(self.client.get(url).content, 'html.parser')

@@ -26,6 +26,9 @@ class LatestFeed(Feed):
         return public.newest(public.items().filter(status=c.Status.CURRENT).filter(
             Q(kind=c.Kind.ANNOUNCEMENT) | Q(kind=c.Kind.QA, answered_at__isnull=False)))[:30]
 
+    def item_title(self, item):
+        return item.title  # Django's own escapes it, and so does the XML.
+
     def item_description(self, item):
         return item.summary
 

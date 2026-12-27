@@ -123,6 +123,26 @@ class ApiAdapter(Adapter):
                 raise
             self.left_out['deleted during the run'] += 1
 
+    def is_public_item(self, source_id):
+        """Whether the source still shows this one item to visitors, asked of the item itself."""
+        raise NotImplementedError
+
+    def is_gone(self, source_id, url):
+        """Whether the source says clearly that the item was deleted or hidden. Any other answer raises."""
+        try:
+            return not self.is_public_item(source_id)
+        except urllib.error.HTTPError as error:
+            if error.code not in (404, 410):
+                raise
+        # "Not found" is also the answer to a key that has lost its rights, so a visitor must not find it either.
+        try:
+            self.anonymous(url.removeprefix(self.base_url))
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410):
+                return True
+            raise
+        raise ValueError(f'Visitors can read {url}, but the key cannot.')
+
     def _request(self, url, headers, data=None, use_browser=False, anonymous=False):
         if data is not None:
             raise ValueError('Source APIs are read-only.')
