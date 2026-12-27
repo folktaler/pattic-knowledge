@@ -10,18 +10,20 @@ from django.contrib.postgres.search import SearchRank
 from django.core.paginator import Paginator
 from django.db.models import Case, Q, TextField, Value, When
 from django.db.models.functions import Concat
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import cache_control, never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
 from web import search
 from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import documents, pdf, public, seo
+from . import documents, newsletter, pdf, public, seo
 from .models import JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
@@ -52,7 +54,7 @@ STATUS_LABELS = {c.Status.CURRENT: 'Current', c.Status.AWAITING_ANSWER: 'Awaitin
 
 
 def status_label(item):
-    return 'Over' if item.over and item.status == c.Status.CURRENT else STATUS_LABELS[item.status]
+    return 'Ended' if item.over and item.status == c.Status.CURRENT else STATUS_LABELS[item.status]
 
 
 def ranked(rows, text):
@@ -63,7 +65,7 @@ def ranked(rows, text):
 
 def item_suggestions(rows, text, limit=10):
     return [{'title': item.title, 'badge': '', 'icon': '', 'url': item.get_absolute_url(),
-             'subtitle': ' · '.join(filter(None, [item.get_kind_display(), item.public_law_area and item.public_law_area.name, item.over and 'Over']))}
+             'subtitle': ' · '.join(filter(None, [item.get_kind_display(), item.public_law_area and item.public_law_area.name, item.over and 'Ended']))}
             for item in ranked(search.search(rows, text), text).select_related('law_area')[:limit]]
 
 
@@ -137,7 +139,7 @@ def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html',
     if shown == c.Kind.DEADLINE:
         sorts.insert(-1, ('due', 'Due date'))
     elif shown == c.Kind.COURSE:
-        sorts.insert(-1, ('open', 'Not over first'))
+        sorts.insert(-1, ('open', 'Not ended first'))
     sort = request.GET.get('sort')
     sort = sort if sort in dict(sorts) else sorts[0][0]
     results = public.with_details(results)
@@ -171,6 +173,7 @@ def home(request):
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'jobs': JobListing.open_now()[:6],
+        'turnstile_site_key': newsletter.site_key(),
         'ld': seo.website(request),
     })
 
@@ -277,6 +280,16 @@ def not_for_profit(request):
 
 def contact(request):
     return render(request, 'pattic/contact.html', {'about': documents.load()})
+
+
+# Without a CSRF token: the home page is kept for all visitors, and Turnstile's token does that work. Nothing here depends on
+# who is signed in.
+@csrf_exempt
+@require_POST
+def newsletter_sign_up(request):
+    if not newsletter.site_key():
+        raise Http404
+    return JsonResponse({'result': newsletter.subscribe(request.POST.get('email', '').strip(), request.POST.get('token', ''))})
 
 
 def calendar(request):

@@ -14,6 +14,11 @@ PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 PATTIC_TYPST_URL = os.getenv('PATTIC_TYPST_URL', 'https://typst.folktaler.com').rstrip('/')
 PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
 
+# Cloudflare Turnstile, for the newsletter box on the home page (pattic.newsletter). Without both keys the page links to
+# pattic.org's own sign-up instead. The widget has to list this site's host.
+PATTIC_TURNSTILE_SITE_KEY = os.getenv('PATTIC_TURNSTILE_SITE_KEY', '')
+PATTIC_TURNSTILE_SECRET_KEY = os.getenv('PATTIC_TURNSTILE_SECRET_KEY', '')
+
 # PDFs are kept apart from the default cache, whose 300 rows also hold the home page. A PDF is 20 to 60 KB. The table is
 # made by createcachetable, which docker/start.sh and docker/init.sh run.
 CACHES = {**CACHES, 'pdf': {**CACHES['default'], 'LOCATION': 'pattic_pdf_cache', 'OPTIONS': {'MAX_ENTRIES': 5000}}}  # noqa: F405

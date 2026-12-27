@@ -15,6 +15,7 @@
       <h2>Nothing found</h2>
       <p>Try fewer filters or a different spelling.</p>
       <a class="button outline" href="{{ request.path }}">Clear search and filters</a>
+      {% if query %}<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>{% endif %}
     </div>
   {% else %}
     <p class="empty-state">Nothing here yet.</p>

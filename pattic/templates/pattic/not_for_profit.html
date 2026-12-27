@@ -14,11 +14,7 @@
       <dl class="details mb-8">
         {% for term, fact in about.facts %}<div><dt class="text-light">{{ term }}</dt><dd>{{ fact }}</dd></div>{% endfor %}
       </dl>
-      <h2>{{ about.reports_heading }}</h2>
-      <ul class="unstyled index-list mb-8">
-        {% for year, title, url in about.reports %}<li class="hstack"><a href="{{ url }}" rel="noopener">{{ title }}, {{ year }}</a></li>{% endfor %}
-      </ul>
-      <p class="text-light"><small>These are the details and documents of aikyam hq, from <a href="{{ source }}">aikyamhq.com</a>.</small></p>
+      <p class="text-light mt-4"><small>These are the details and documents of aikyam hq, from <a href="{{ source }}">aikyamhq.com</a>. <a href="{{ source }}#not-for-profit">All documents</a></small></p>
     </div>
     <div class="col-6">
       <h2>{{ about.documents_heading }}</h2>

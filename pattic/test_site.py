@@ -328,13 +328,13 @@ class OverTests(SiteTestCase):
         cls.last = cls.item('course', 'Webinar today', 'last-day', law_area=cls.gst, ends_on=days(0), published_at=now - timedelta(days=2))
         cls.dated = cls.item('course', 'Webinar to come', 'to-come', law_area=cls.gst, ends_on=days(9), published_at=now - timedelta(days=3))
 
-    BADGE = '<span class="badge" data-variant="secondary">Over</span>'
-    SENTENCE = 'This course or webinar is over'
+    BADGE = '<span class="badge" data-variant="secondary">Ended</span>'
+    SENTENCE = 'This course or webinar has ended'
 
     def test_its_page_says_so_from_the_day_after(self):
         response = self.client.get('/courses/held/')
         self.assertContains(response, self.SENTENCE)
-        self.assertContains(response, '<dd class="stat mb-2">Over</dd>')
+        self.assertContains(response, '<dd class="stat mb-2">Ended</dd>')
         self.assertNotContains(response, '>Current<')
         for slug in ['last-day', 'to-come', 'gst-basics']:
             response = self.client.get(f'/courses/{slug}/')
@@ -348,7 +348,7 @@ class OverTests(SiteTestCase):
         KnowledgeItem.objects.filter(slug='gst-basics').delete()  # Leaves room for it among the three related records.
         self.assertContains(self.client.get('/courses/last-day/'), self.BADGE, 1)
         found = {row['title']: row['subtitle'] for row in self.client.get('/browse/suggest/', {'q': 'webinar'}).json()}
-        self.assertEqual((found['Webinar held'], found['Webinar to come']), ('Course · GST · Over', 'Course · GST'))
+        self.assertEqual((found['Webinar held'], found['Webinar to come']), ('Course · GST · Ended', 'Course · GST'))
 
     def related(self, url):
         return self.client.get(url).context['related']
@@ -362,7 +362,7 @@ class OverTests(SiteTestCase):
     def test_structured_data_api_and_mcp_say_the_same_as_the_page(self):
         for slug, over in [('held', True), ('last-day', False), ('to-come', False), ('gst-basics', None)]:
             course = next(row for row in self.ld(self.client.get(f'/courses/{slug}/')) if row['@type'] == 'Course')
-            self.assertEqual(course.get('creativeWorkStatus'), 'Over' if over else None, slug)
+            self.assertEqual(course.get('creativeWorkStatus'), 'Ended' if over else None, slug)
             self.assertIs(self.client.get(f'/api/knowledge/{slug}/').json()['over'], over, slug)
             self.assertIs(self.tool('get_record', slug=slug)['structuredContent']['over'], over, slug)
         self.assertIsNone(self.client.get('/api/knowledge/answer/').json()['over'])
@@ -372,13 +372,22 @@ class OverTests(SiteTestCase):
         data = {}
         with patch('pattic.pdf.render', side_effect=lambda request, item, status, related: data.update(pdf.card(request, item, status, related)) or b'%PDF'):
             self.client.get('/courses/held.pdf')
-            self.assertIn({'label': 'Status', 'value': 'Over', 'note': ''}, data['boxes'])
+            self.assertIn({'label': 'Status', 'value': 'Ended', 'note': ''}, data['boxes'])
         rows = public.with_details(public.items().filter(slug='held'))
         item = public.with_details(public.items()).get(slug='news')
-        self.assertIn('Course: Webinar held (over)', pdf.card(request, item, 'Current', rows)['sections'][-1]['lines'])
+        self.assertIn('Course: Webinar held (ended)', pdf.card(request, item, 'Current', rows)['sections'][-1]['lines'])
 
 
 class OtherPageTests(SiteTestCase):
+    def test_a_question_can_be_asked_from_the_header_and_where_a_search_ends(self):
+        button = '<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>'
+        for url, count in [('/', 1), ('/answers/', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
+                           ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
+            page = self.client.get(url)
+            self.assertContains(page, button, count, msg_prefix=url, html=True)
+            for place in ['class="button small ask"', 'role="menuitem" class="button"']:
+                self.assertContains(page, place, 1, msg_prefix=url)
+
     def test_calendar_shows_each_due_date_on_its_day(self):
         day = self.today + timedelta(days=10)
         response = self.client.get('/compliance-calendar/', {'month': day.strftime('%Y-%m')})

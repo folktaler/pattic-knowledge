@@ -16,6 +16,7 @@
           <button type="submit">Search</button>
         </fieldset>
       </form>
+      <div class="col-6"><a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a></div>
     </search>
     <div class="row">
       <div class="col-6">
@@ -74,7 +75,18 @@
       <section class="card" aria-labelledby="nl-heading">
         <h2 id="nl-heading">Compliance updates by email</h2>
         <p class="text-light">Join 30,000+ members. No spam, unsubscribe anytime.</p>
-        <a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>
+        {% if turnstile_site_key %}<div data-newsletter="{{ turnstile_site_key }}">
+          <form action="{% url 'newsletter' %}" method="post">
+            <label for="newsletter-email">Your email address</label>
+            <fieldset class="group">
+              <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" aria-describedby="newsletter-message">
+              <button type="submit">Subscribe</button>
+            </fieldset>
+            <div data-turnstile></div>
+          </form>
+          <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
+          <a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>
+        </div>{% else %}<a class="button" href="https://pattic.org/#/portal/signup">Subscribe</a>{% endif %}
       </section>
     </aside>
 

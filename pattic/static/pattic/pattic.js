@@ -57,3 +57,76 @@ for (const button of document.querySelectorAll('[data-language]')) {
   });
 }
 showLanguage(current());
+
+// The newsletter box. The server checks Cloudflare's token and asks pattic.org to send its confirmation email. Nothing is
+// fetched from Cloudflare until a reader starts to use the box.
+const newsletter = document.querySelector('[data-newsletter]');
+if (newsletter) {
+  const form = newsletter.querySelector('form'), box = newsletter.querySelector('[data-turnstile]');
+  const button = form.querySelector('button'), label = button.textContent;
+  const message = document.getElementById('newsletter-message');
+  const MESSAGES = {
+    sent: 'Great! Check your inbox and click the link to confirm your subscription.',
+    email: 'That address did not work — check it for a typo.',
+    check: 'Security check failed. Try again.',
+    failed: 'That did not go through. Trying again is safe.',
+  };
+  let widget, token = '', asking = false, give = () => {};
+  const plain = () => { newsletter.classList.add('plain'); give(''); };
+  const start = () => {
+    if (start.done) return;
+    start.done = true;
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.onerror = plain;
+    script.onload = () => {
+      widget = turnstile.render(box, {
+        sitekey: newsletter.dataset.newsletter,
+        appearance: 'interaction-only',  // Most readers never see it.
+        size: box.clientWidth < 300 ? 'compact' : 'flexible',
+        theme: document.documentElement.dataset.theme || 'auto',
+        'response-field': false,
+        callback: (value) => { token = value; asking = false; give(value); },
+        'expired-callback': () => { token = ''; turnstile.reset(widget); },
+        'before-interactive-callback': () => { asking = true; },
+        'after-interactive-callback': () => { asking = false; },
+        'timeout-callback': () => { asking = false; give(''); },
+        'error-callback': () => { plain(); return true; },
+      });
+    };
+    document.head.append(script);
+  };
+  // Waits 5 seconds for a token, or for as long as Cloudflare is asking the reader something.
+  const ready = () => token || new Promise((resolve) => {
+    const timer = setInterval(() => { if (!asking) give(''); }, 5000);
+    give = (value) => { clearInterval(timer); resolve(value); };
+  });
+  form.addEventListener('focusin', start);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (button.ariaDisabled) return;
+    start();
+    message.hidden = true;
+    button.ariaDisabled = 'true';
+    button.textContent = 'Sending…';
+    let result = 'failed';
+    try {
+      const body = new URLSearchParams({email: form.email.value, token: await ready()});
+      if (newsletter.classList.contains('plain')) return;
+      const response = await fetch(form.action, {method: 'POST', body, signal: AbortSignal.timeout(20000)});
+      result = (await response.json()).result;
+    } catch {
+      // No connection, or an answer that is not ours.
+    } finally {
+      button.ariaDisabled = null;
+      button.textContent = label;
+    }
+    message.textContent = MESSAGES[result] || MESSAGES.failed;
+    message.hidden = false;
+    form.hidden = result === 'sent';
+    if (result === 'email') form.email.focus(); else message.focus();
+    // A token works once.
+    token = '';
+    if (result !== 'sent' && widget !== undefined) turnstile.reset(widget);
+  });
+}

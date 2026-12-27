@@ -103,7 +103,7 @@ def card(request, item, status, related):
             f'{row.get_kind_display()}: {row.title}'
             + (f', due {day(row.next_due or row.last_due)}' if row.kind == c.Kind.DEADLINE and row.last_due else '')
             + (f' ({PASSED.lower()})' if row.kind == c.Kind.DEADLINE and passed(row) else '')
-            + (' (over)' if row.over else '')
+            + (' (ended)' if row.over else '')
             for row in related]})
     site = PipelineSettings.load(request_or_site=request).site_name
     return {

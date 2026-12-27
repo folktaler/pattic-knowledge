@@ -10,13 +10,13 @@ from pattic.sources.base import MAX_BYTES, urlopen
 
 def lines(found):
     """Every fact and document as one line, to say what changed."""
-    return {*(f'{name}: {found[name]}' for name in ('heading', 'intro', 'statement', 'reports_heading', 'documents_heading')),
-            *(': '.join(fact) for fact in found['facts']), *(' '.join(row) for row in found['reports']),
+    return {*(f'{name}: {found[name]}' for name in ('heading', 'intro', 'statement', 'documents_heading')),
+            *(': '.join(fact) for fact in found['facts']),
             *(f'{group}: {" ".join(row)}' for group, rows in found['documents'] for row in rows)}
 
 
 class Command(BaseCommand):
-    help = (f'Copy the registration details and documents from {documents.SOURCE} into {documents.FILE.name}, which the site shows. '
+    help = (f'Copy the registration details and the chosen documents from {documents.SOURCE} into {documents.FILE.name}, which the site shows. '
             'If they cannot be read, the file stays as it is.')
 
     def handle(self, **options):
@@ -30,4 +30,4 @@ class Command(BaseCommand):
         for sign, rows in [('-', before - lines(found)), ('+', lines(found) - before)]:
             for row in sorted(rows):
                 self.stdout.write(f'{sign} {row}')
-        self.stdout.write(f'{sum(len(rows) for _, rows in found["documents"])} documents and {len(found["reports"])} annual reports')
+        self.stdout.write(f'{sum(len(rows) for _, rows in found["documents"])} documents')

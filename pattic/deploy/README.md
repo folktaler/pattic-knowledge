@@ -74,6 +74,7 @@ This restores the code only. Before every deploy and load the database is saved 
 
 - **Memory on thinkpad.** The build waits for 4,000 MB available, the figure for a build whose peak is under 4 GB. Measured peak: about 377 MB, on 27 December 2026, for a full build with nothing from the cache, sampled every 5 seconds. `PATTIC_BUILD_MB=12000 pattic/deploy/deploy.sh` sets another figure for that run only. The script prints the peak of each build; a figure near 0 is not a measurement.
 - **Caddy serves every site on the box.** An error in `pattic-knowledge.caddy` would stop all of them at Caddy's next start. The script checks the whole configuration and puts the earlier file back if Caddy refuses it. Do not delete `pattic-knowledge.users.inc` before the first deploy without a password has passed: until then the file in use imports it.
+- **The newsletter box.** The home page links to pattic.org's own sign-up until `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY` are in `/opt/pattic-knowledge/.env`. They belong to a Cloudflare Turnstile widget that lists the site's host. The next deploy reads them.
 - **Do not delete `.env`.** The database keeps the first password it was given, and a new `.env` holds another one. A key saved in the admin also becomes unreadable without its `SECRETS_KEY`.
 - **Service names.** The site shares the network `directus_default` with other projects. A service called `web` or `postgres` would answer for theirs.
 - **Backups.** The nightly off-site backup of the box does not include this site.

@@ -121,7 +121,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     applies_to = models.TextField(blank=True, help_text='Who has to file.')
     portal = models.CharField(max_length=500, blank=True, help_text='Website where the filing is made.')
 
-    ends_on = models.DateField('last day', null=True, blank=True, help_text='Of a course or webinar. After this day the site marks it as over. '
+    ends_on = models.DateField('last day', null=True, blank=True, help_text='Of a course or webinar. After this day the site marks it as ended. '
                                                                           'Without a date it is never marked.')
 
     source = models.CharField(max_length=16, choices=c.Source.choices, blank=True)

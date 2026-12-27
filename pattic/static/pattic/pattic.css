@@ -145,8 +145,24 @@ button.link {
 .autocomp-item a > span:has(> .org-icon) { display: none; }
 .autocomp-item small { grid-column: 1; }
 
+/* The link to pattic.org's own sign-up takes the place of the form where a script or Cloudflare's check cannot run. */
+[data-newsletter]:not(.plain) > a, [data-newsletter].plain > form { display: none; }
+@media (scripting: none) {
+  [data-newsletter] > form { display: none; }
+  [data-newsletter]:not(.plain) > a { display: inline-flex; }
+}
+
 @media (min-width: 901px) {
   .site-menu.narrow-only { display: none; }
+}
+
+/* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
+@media (min-width: 901px) and (max-width: 1240px) {
+  .site-header {
+    > .hstack { padding-block: var(--space-2); row-gap: var(--space-2); }
+    search { min-width: 10rem; }
+    nav ul { gap: var(--space-4); }
+  }
 }
 
 @media (max-width: 900px) {
@@ -163,6 +179,7 @@ button.link {
     > span + span { padding-inline-start: 0; border: 0; }
   }
   .header-tools { order: 1; }
+  .header-tools .ask { display: none; }  /* It is in the menu here. */
   .site-menu { margin-inline-end: var(--quiet-button-shift); }  /* What lines up with the page is its edge, or without one its icon. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }

@@ -14,6 +14,9 @@ SECTION = '''<section id="not-for-profit"><h2>Proudly Not For Profit</h2><div cl
 <p class="nfp__stmt">T4G is registered.</p><dl class="facts"><dt>CIN</dt><dd>U1</dd><dt>PAN</dt><dd>A1</dd></dl>
 <h3 class="desk__stmt">Documents</h3><section class="desk__grp"><h4 class="desk__grp__h">Tax status</h4><ul>
 <li><a class="desk__row" href="https://drive.example/80g?a=1&amp;b=2"><span class="t">80G certificate</span></a></li></ul></section>
+<section class="desk__grp"><h4 class="desk__grp__h">CSR</h4><a class="desk__row" href="https://drive.example/c"><span class="t">CSR letter</span></a></section>
+<section class="desk__grp"><h4 class="desk__grp__h">Policies</h4><a class="desk__row" href="https://drive.example/p"><span class="t">HR</span></a></section>
+<section class="desk__grp"><h4 class="desk__grp__h">Company registration</h4><a class="desk__row" href="https://drive.example/a"><span class="t">Articles</span></a></section>
 <h3 class="sub-head">Annual Reports</h3><a class="record__row" href="https://drive.example/r"><span class="record__yr">FY2025–26</span>
 <span class="record__t">Report</span></a></section>'''
 
@@ -31,12 +34,12 @@ class UpdateDocumentsTests(SimpleTestCase):
         return out.getvalue()
 
     def test_the_section_is_copied_and_changes_are_named(self):
-        self.assertIn('1 documents and 1 annual reports', self.update(f'<main>{SECTION}</main>'))
+        self.assertIn('3 documents', self.update(f'<main>{SECTION}</main>'))
         self.assertEqual(json.loads(self.file.read_text()), {
             'heading': 'Proudly Not For Profit', 'intro': 'We are proud.', 'statement': 'T4G is registered.',
-            'facts': [['CIN', 'U1'], ['PAN', 'A1']], 'reports_heading': 'Annual Reports',
-            'reports': [['FY2025–26', 'Report', 'https://drive.example/r']], 'documents_heading': 'Documents',
-            'documents': [['Tax status', [['80G certificate', 'https://drive.example/80g?a=1&b=2']]]]})
+            'facts': [['CIN', 'U1'], ['PAN', 'A1']], 'documents_heading': 'Documents',
+            'documents': [['Tax status', [['80G certificate', 'https://drive.example/80g?a=1&b=2']]],
+                          ['Company registration', [['Articles', 'https://drive.example/a']]], ['CSR', [['CSR letter', 'https://drive.example/c']]]]})
         out = self.update(SECTION.replace('80G certificate', '80G renewal'))
         self.assertIn('- Tax status: 80G certificate', out)
         self.assertIn('+ Tax status: 80G renewal', out)
@@ -44,7 +47,7 @@ class UpdateDocumentsTests(SimpleTestCase):
     def test_a_page_that_cannot_be_read_changes_nothing(self):
         self.update(SECTION)
         before = self.file.read_text()
-        for page in [URLError('down'), '<p>Moved</p>', SECTION.replace('desk__row', 'row'), SECTION.replace('<dd>A1</dd>', '<dd></dd>'),
+        for page in [URLError('down'), '<p>Moved</p>', SECTION.replace('desk__row', 'row'), SECTION.replace('>CSR<', '>Other<'), SECTION.replace('<dd>A1</dd>', '<dd></dd>'),
                      SECTION.replace('https://drive.example/r', 'javascript:alert(1)'),
                      SECTION.replace('</section>', '<a href="https://drive.example/new">New</a></section>')]:
             with self.subTest(page=page), self.assertRaisesMessage(CommandError, 'nothing was changed'):
@@ -53,11 +56,13 @@ class UpdateDocumentsTests(SimpleTestCase):
 
 
 class PagesTests(TestCase):
-    def test_the_documents_page_shows_everything_in_the_copy(self):
+    def test_the_documents_page_shows_the_chosen_ones(self):
         page, about = self.client.get('/proudly-not-for-profit/'), documents.load()
         for text in [about['heading'], about['intro'], about['statement'], *(word for fact in about['facts'] for word in fact)]:
             self.assertContains(page, text)
-        for title, url in [*(row[1:] for row in about['reports']), *(row for _, rows in about['documents'] for row in rows)]:
+        self.assertEqual([(name, len(rows)) for name, rows in about['documents']], [('Tax status', 3), ('Company registration', 7), ('CSR', 1)])
+        self.assertContains(page, '<a href="https://aikyamhq.com/#not-for-profit">All documents</a>')
+        for title, url in [row for _, rows in about['documents'] for row in rows]:
             self.assertContains(page, title)
             self.assertContains(page, f'href="{url.replace("&", "&amp;")}"', 1)
 

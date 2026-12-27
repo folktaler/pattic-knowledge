@@ -10,7 +10,7 @@
         {% elif item.kind == 'qa' and item.source == 'forum' %}<span>Answered on the forum</span>
         {% elif item.source %}<span>{% if item.kind == 'qa' and item.source == 'library' %}Library FAQ{% else %}{{ item.get_source_display }}{% endif %}</span>{% endif %}
         {% if item.status == 'superseded' %}<span class="badge" data-variant="secondary">Superseded by a newer law</span>{% endif %}
-        {% if item.over %}<span class="badge" data-variant="secondary">Over</span>{% endif %}
+        {% if item.over %}<span class="badge" data-variant="secondary">Ended</span>{% endif %}
         {% if item.kind == 'deadline' %}{% if item.applies_to %}<span>{{ item.applies_to }}</span>{% endif %}
         {% elif item.sections_cited %}<span>{{ item.sections_cited.0 }}</span>{% endif %}
       </div>

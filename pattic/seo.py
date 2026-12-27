@@ -65,7 +65,7 @@ def record(request, item):
         if credited:
             data['provider'] = credited
         if item.over:
-            data['creativeWorkStatus'] = 'Over'
+            data['creativeWorkStatus'] = 'Ended'
         return data
     if item.kind == c.Kind.DEADLINE:
         return {**data, '@type': 'WebPage', 'name': item.title}
