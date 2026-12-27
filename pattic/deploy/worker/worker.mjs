@@ -22,7 +22,8 @@ export default {
 		let answer, problem;
 		try {
 			answer = await fetch(asked, { redirect: 'manual' });
-			if (isDown(answer.status)) problem = `status ${answer.status}`;
+			// A 503 for a PDF is the site's own page: only the PDF service is down.
+			if (isDown(answer.status) && !(answer.status === 503 && url.pathname.endsWith('.pdf'))) problem = `status ${answer.status}`;
 		} catch (error) {
 			answer = new Response('502 Bad Gateway\n', { status: 502, headers: { 'Cache-Control': 'no-store' } });
 			problem = String(error);
