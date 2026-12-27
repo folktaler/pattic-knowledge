@@ -162,7 +162,7 @@ for (const method of ['GET', 'HEAD']) {
 		const ask = (path) => worker.fetch(new Request(`https://pattic.org${path}`, { method }));
 		for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]) {
 			const calls = answering(() => new Response('down', { status, headers: { 'X-Robots-Tag': 'noindex, nofollow' } }));
-			for (const path of ['/', '/compliance-calendar/', '/law/fcra/']) await isBackSoon(await ask(path), method);
+			for (const path of ['/', '/compliance-calendar/', '/api-mcp/']) await isBackSoon(await ask(path), method);
 			assert.equal(calls.length, 3, 'Ghost is not asked');
 		}
 		answering(() => { throw new TypeError('no connection'); });
@@ -172,7 +172,7 @@ for (const method of ['GET', 'HEAD']) {
 }
 
 for (const method of ['GET', 'HEAD']) {
-	test(`${method} gets Ghost's robots.txt and a plain 503 for the sitemap when our site is down`, async (t) => {
+	test(`${method} gets Ghost's robots.txt, and a plain 503 for what no person opens, when our site is down`, async (t) => {
 		t.mock.method(console, 'error', () => {});
 		const down = [502, 503, 504, 522].map((status) => () => new Response('down', { status }));
 		for (const fail of [...down, () => { throw new TypeError('no connection'); }]) {
@@ -187,16 +187,64 @@ for (const method of ['GET', 'HEAD']) {
 			assert.equal(asked.length, 2);
 			assert.equal(asked[1], request);
 
-			const got = await worker.fetch(new Request('https://pattic.org/knowledge-sitemap.xml', { method }));
-			assert.equal(asked.length, 3, 'Ghost is not asked for the sitemap');
-			assert.equal(got.status, 503);
-			assert.equal(got.headers.get('Retry-After'), '300');
-			assert.equal(got.headers.get('Cache-Control'), 'no-store');
-			assert.match(got.headers.get('Content-Type'), /^text\/plain/);
-			assert.equal(await got.text(), method === 'HEAD' ? '' : '503 Service Unavailable\n');
+			for (const path of ['/knowledge-sitemap.xml', '/api', '/api/', '/api/knowledge/x/', '/mcp/', '/static/web/site.css', '/knowledge-feed/', '/knowledge-feed']) {
+				asked.length = 0;
+				const got = await worker.fetch(new Request(`https://pattic.org${path}`, { method }));
+				assert.equal(asked.length, 1, 'Ghost is not asked');
+				assert.equal(got.status, 503);
+				assert.equal(got.headers.get('Retry-After'), '300');
+				assert.equal(got.headers.get('Cache-Control'), 'no-store');
+				assert.match(got.headers.get('Content-Type'), /^text\/plain/);
+				assert.equal(await got.text(), method === 'HEAD' ? '' : '503 Service Unavailable\n');
+			}
 		}
 	});
 }
+
+// A site that takes the request and never answers. The clock is the test's own.
+function hanging(t) {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	t.mock.method(console, 'error', () => {});
+	const calls = [];
+	globalThis.fetch = (request, init) => {
+		calls.push(init);
+		return request.url.startsWith('https://pattic.org/') ? Promise.resolve(new Response('Ghost'))
+			: new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal.reason)));
+	};
+	return calls;
+}
+
+test('a page that does not answer in 20 seconds becomes the back-soon page', async (t) => {
+	hanging(t);
+	for (const [path, method] of [['/', 'GET'], ['/', 'HEAD'], ['/law/fcra/', 'GET'], ['/api-mcp/', 'GET']]) {
+		let got;
+		const asking = worker.fetch(new Request(`https://pattic.org${path}`, { method })).then((answer) => { got = answer; });
+		t.mock.timers.tick(19_999);
+		await new Promise(setImmediate);
+		assert.equal(got, undefined);
+		t.mock.timers.tick(1);
+		await asking;
+		await isBackSoon(got, method);
+	}
+	const robots = worker.fetch(new Request('https://pattic.org/robots.txt'));
+	t.mock.timers.tick(20_000);
+	assert.equal(await (await robots).text(), 'Ghost');
+});
+
+test('PDFs, the API, MCP and other methods have no time limit', (t) => {
+	const calls = hanging(t);
+	for (const path of ['/answers/x.pdf', '/api', '/api/knowledge/', '/mcp/']) void worker.fetch(new Request(`https://pattic.org${path}`));
+	for (const path of ['/newsletter/', '/ask/']) void worker.fetch(new Request(`https://pattic.org${path}`, { method: 'POST', body: 'a=1' }));
+	assert.deepEqual(calls, Array(6).fill({ redirect: 'manual' }));
+});
+
+test('the time limit ends when the answer starts', async (t) => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const calls = answering(() => new Response('ours'));
+	await worker.fetch(new Request('https://pattic.org/'));
+	t.mock.timers.tick(60_000);
+	assert.equal(calls[0].init.signal.aborted, false);
+});
 
 test('our robots.txt is used while our site is up', async () => {
 	const own = new Response('ours');

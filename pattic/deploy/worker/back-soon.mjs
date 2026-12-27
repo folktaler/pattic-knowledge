@@ -19,7 +19,9 @@ h1 { font-size: 1.75rem; line-height: 1.25; }
 `;
 
 export function backSoon(method, path) {
-	const [type, body] = path === '/knowledge-sitemap.xml' ? ['text/plain', '503 Service Unavailable\n'] : ['text/html', PAGE]; // No reader opens the sitemap.
+	// The page is for the addresses that a person opens.
+	const plain = /^\/(api|mcp|static|knowledge-feed)(\/|$)|^\/knowledge-sitemap\.xml$/.test(path);
+	const [type, body] = plain ? ['text/plain', '503 Service Unavailable\n'] : ['text/html', PAGE];
 	return new Response(method === 'HEAD' ? null : body, {
 		status: 503,
 		headers: { 'Content-Type': `${type}; charset=utf-8`, 'Retry-After': '300', 'Cache-Control': 'no-store' },

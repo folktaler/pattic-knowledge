@@ -21,20 +21,25 @@ It does not exist yet. Make it in the Cloudflare account that holds the zone `pa
 | Zone, `pattic.org` only | Workers Routes: Edit | the route, on and off |
 | Zone, `pattic.org` only | Zone: Read | finding the zone by its name |
 
-Give it to wrangler as `CLOUDFLARE_API_TOKEN`, with `CLOUDFLARE_ACCOUNT_ID`. Keep both out of this repository.
+It lives in `~/_work/cloudflare-pattic.json` on the mini, mode 600, with the keys `token`, `account_id` and `zone_id`. It is read at the moment of use, and never printed, exported or put in this repository.
 
-Run the commands below in this folder.
+Run the commands below in this folder. They use these two functions, so paste them into the shell first:
+
+```sh
+pattic_key() { jq -er ".$1" ~/_work/cloudflare-pattic.json; }
+pattic_wrangler() { CLOUDFLARE_API_TOKEN=$(pattic_key token) CLOUDFLARE_ACCOUNT_ID=$(pattic_key account_id) npx wrangler@4.177.0 "$@"; }
+```
 
 ## Preview
 
 ```sh
-npx wrangler@4.177.0 deploy --env preview
+pattic_wrangler deploy --env preview
 ```
 
 This makes a second Worker, `pattic-router-preview`, on a `workers.dev` address. It has no route, so pattic.org does not change. Our addresses show our pages, always with `noindex`. For any other address it says "Ghost answers this address." and does not ask Ghost. Remove it when you are done:
 
 ```sh
-npx wrangler@4.177.0 delete --env preview
+pattic_wrangler delete --env preview
 ```
 
 To see Ghost's pages come through as well, run the Worker on this computer. It reads the live sites and changes nothing at Cloudflare. Open https://localhost:8787:
@@ -48,7 +53,7 @@ npx wrangler@4.177.0 dev --env="" --host pattic.org --local-protocol https
 First do steps 1 to 3 under "Launch at pattic.org" in `../README.md`. Never start the Worker while `PATTIC_INDEXING` is off: search engines would be told to drop the home page.
 
 ```sh
-node --test worker.test.mjs && npx wrangler@4.177.0 deploy --env=""
+node --test worker.test.mjs && pattic_wrangler deploy --env=""
 ```
 
 Nothing else runs the tests, so run them before every deploy. The second command uploads the Worker and adds the route in one go. pattic.org changes at once.
@@ -60,18 +65,18 @@ On the Workers Free plan an account has 100,000 requests a day. Every request fo
 Take the route away. Everything is Ghost's again within seconds, and the Worker stays, unused.
 
 - In the Cloudflare dashboard: `pattic.org`, Workers Routes, the route `pattic.org/*`, Remove.
-- Or with the token. The first command shows the id of the zone, the second the id of the route:
+- Or with the token. The first request shows the id of the route:
 
 ```sh
-curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" 'https://api.cloudflare.com/client/v4/zones?name=pattic.org'
-curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/zones/$ZONE_ID/workers/routes
-curl -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/zones/$ZONE_ID/workers/routes/$ROUTE_ID
+pattic_routes() { curl -H @<(echo "Authorization: Bearer $(pattic_key token)") "https://api.cloudflare.com/client/v4/zones/$(pattic_key zone_id)/workers/routes$1" "${@:2}"; }
+pattic_routes ''
+pattic_routes /ID-OF-THE-ROUTE -X DELETE
 ```
 
 The next `deploy --env=""` puts the route back. To go back for good, continue with step 2 of "The way back" in `../README.md`.
 
 ## When this site is down
 
-The site is down when it does not answer, or answers 502, 503 or 504. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, on every address of ours but two: a short page, "PATTIC will be back shortly", with status 503. The owner approved its words. For `/robots.txt` it sends Ghost's own, because an error there would stop search engines on all of pattic.org. `/knowledge-sitemap.xml` gets a plain 503. Other methods get the failure as it is. The Worker logs each one.
+The site is down when it cannot be reached, answers 502, 503 or 504, or has not begun to answer after 20 seconds. PDFs, `/api/`, `/mcp/` and methods other than `GET` and `HEAD` have no such limit. Cloudflare's own 520 to 530, for a server it cannot reach, count too. The Worker then answers `GET` and `HEAD` itself, with status 503. A person gets a short page, "PATTIC will be back shortly". The owner approved its words. `/api/`, `/mcp/`, `/static/`, `/knowledge-feed/` and `/knowledge-sitemap.xml` get plain text. For `/robots.txt` it sends Ghost's own, because an error there would stop search engines on all of pattic.org. Other methods get the failure as it is. The Worker logs each one.
 
 A 404 or 500 is this site's own error page and is passed on. So is a 503 for an address that ends in `.pdf`: only the PDF service is down then. Ghost's failures are left alone.
