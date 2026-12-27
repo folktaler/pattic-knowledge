@@ -1,0 +1,134 @@
+from io import StringIO
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.core.management import CommandError, call_command
+from django.test import override_settings
+
+from . import extract, public
+from .models import Contributor, KnowledgeItem, PublishRun
+from .test_ingest import IngestTestCase, draft
+
+
+@override_settings(PATTIC_TYPST_KEY='', CACHES={
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-publish'}})
+class PublishDraftsTests(IngestTestCase):
+    """Drafts as ingest_source leaves them, published and put back."""
+    COMPLETE = {'posts': [2], 'short_answer': 'Apply under section 16.'}
+
+    def drafted(self, source_id='7', text='Apply under section 16, says Ravi.', **answer):
+        self.answers[extract.EXTRACT] = draft(**{**self.COMPLETE, **answer})
+        # Its own title, or the stored answer to an earlier topic would be used again.
+        self.run_items(self.topic(source_id=source_id, title=f'How to renew, {source_id}?', text=text))
+        return KnowledgeItem.objects.get(source_id=source_id)
+
+    def publish(self, *args):
+        out = StringIO()
+        call_command('publish_drafts', *args, stdout=out)
+        return out.getvalue()
+
+    def state(self):
+        fields = ('pk', 'live', 'live_revision', 'latest_revision', 'has_unpublished_changes', 'first_published_at', 'last_published_at',
+                  'title', 'status', 'summary', 'body', 'source_review_required')
+        return [list(KnowledgeItem.objects.order_by('pk').values_list(*fields, 'credits__contributor')),
+                list(Contributor.objects.order_by('pk').values_list(*fields[:7], 'needs_review'))]
+
+    def public_page(self, source_id='7', **answer):
+        """A public page with a later draft on top."""
+        self.drafted(source_id, title='First title?')
+        self.publish('--apply')
+        self.drafted(source_id, title='Second title?', text='Apply under section 16, says Ravi, again.', **answer)
+
+    def test_without_apply_it_counts_and_changes_nothing(self):
+        self.drafted()
+        before = self.state()
+        out = self.publish()
+        self.assertIn('New pages: 1\n  Q&A: 1\n', out)
+        self.assertIn('Contributors: 1\n  Person: 1\n', out)
+        self.assertIn('Nothing was changed', out)
+        self.assertEqual((self.state(), PublishRun.objects.count()), (before, 0))
+
+    def test_a_complete_draft_goes_public_as_current_and_comes_off_again(self):
+        self.drafted()
+        before = self.state()
+        cache.set('page', 'kept')
+        self.assertIn('--undo', self.publish('--apply'))
+        item, person = KnowledgeItem.objects.get(), Contributor.objects.get()
+        self.assertEqual((item.live, item.status, item.has_unpublished_changes, item.protected_fields), (True, 'current', False, []))
+        self.assertEqual((person.live, person.needs_review, cache.get('page')), (True, False, None))
+        self.assertContains(self.client.get(item.get_absolute_url()), 'Ravi')
+        self.publish('--undo', str(PublishRun.objects.get().pk))
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.client.get(item.get_absolute_url()).status_code, 404)
+        self.assertIn('New pages: 1\n', self.publish())  # And could be published again.
+        with self.assertRaisesMessage(CommandError, 'was undone on'):
+            self.publish('--undo', str(PublishRun.objects.get().pk))
+
+    def test_a_public_page_takes_its_draft_and_goes_back(self):
+        self.public_page(sections=[{'section': 'Section 99', 'quote': 'none'}])  # With a note, which holds back only a new page.
+        before = self.state()
+        self.assertIn('take their waiting draft: 1\n', self.publish('--apply'))
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.title, item.status, item.live), ('Second title?', 'current', True))
+        self.assertTrue(item.review_note)
+        self.publish('--undo', str(PublishRun.objects.last().pk))
+        self.assertEqual(self.state(), before)
+        self.assertEqual(KnowledgeItem.objects.get().title, 'First title?')
+
+    def test_what_is_held_back(self):
+        self.drafted('note', sections=[{'section': 'Section 99', 'quote': 'none'}])
+        self.drafted('summary', summary='')
+        self.drafted('answer', short_answer='')
+        self.drafted('waiting', posts=[])
+        self.answers[extract.CLASSIFY] = {'kind': 'none', 'reason': 'Unclear.'}
+        self.drafted('kind', text='Apply under section 16, says Ravi, or not.')
+        self.answers[extract.CLASSIFY] = {'kind': 'qa', 'reason': 'It asks.'}
+        KnowledgeItem.objects.filter(pk=self.drafted('changed').pk).update(source_review_required=True)
+        self.drafted('edited').get_latest_revision_as_object().save_revision(user=get_user_model().objects.create_user('editor'))
+        KnowledgeItem.objects.filter(pk=self.drafted('locked').pk).update(locked=True)
+        gone = self.drafted('gone')
+        gone.get_latest_revision().publish()
+        KnowledgeItem.objects.get(pk=gone.pk).unpublish()
+        out = self.publish('--apply')
+        self.assertIn('New pages: 0\n', out)
+        self.assertIn('Held back: 9\n', out)
+        for reason in ['an editor is working on it: 2', 'has a note: 1', 'no summary: 1', 'Q&A without a short answer: 1', 'awaiting an answer: 1',
+                       'no kind: 1', 'a change in the source to check: 1', 'was taken off the site: 1']:
+            self.assertIn(f'  {reason}\n', out)
+        self.assertFalse(public.items().exists())
+
+    def test_a_public_page_does_not_lose_its_answer(self):
+        for source_id, lost in [('summary', {'summary': ''}), ('answer', {'short_answer': ''}), ('waiting', {'posts': []})]:
+            with self.subTest(lost=lost):
+                self.public_page(source_id, **lost)
+                self.assertIn('take their waiting draft: 0\n', self.publish('--apply'))
+                self.assertEqual(KnowledgeItem.objects.get(source_id=source_id).title, 'First title?')
+
+    def test_an_undo_leaves_what_happened_since(self):
+        item, other = self.drafted('1'), self.drafted('2')
+        self.publish('--apply')
+        editor = get_user_model().objects.create_user('editor')
+        # One is published again by an editor; the other gets a new draft from its source.
+        changed = KnowledgeItem.objects.get(pk=item.pk).get_latest_revision_as_object()
+        changed.title = 'By an editor?'
+        changed.save_revision(user=editor).publish()
+        self.drafted('2', title='Newer?', text='Apply under section 16, says Ravi, again.')
+        out = self.publish('--undo', str(PublishRun.objects.get().pk))
+        self.assertIn('Left alone, because it was published again, taken off or deleted since: 1\n', out)
+        self.assertEqual(list(public.items().values_list('title', flat=True)), ['By an editor?'])
+        self.assertEqual(self.latest(pk=other.pk).title, 'Newer?')
+
+    def test_a_later_reading_waits_as_a_draft_on_a_published_record(self):
+        self.drafted(title='First title?')
+        self.publish('--apply')
+        self.assertEqual(self.run_items(self.topic(title='How to renew, 7?', text='Apply under section 16, says Ravi.')).counts['unchanged'], 1)
+        self.drafted(title='Second title?', text='Apply under section 16, says Ravi, again.')
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.live, item.title, item.status, item.has_unpublished_changes), (True, 'First title?', 'current', True))
+        self.assertEqual((self.latest().title, self.latest().status), ('Second title?', 'needs_review'))
+        self.publish('--apply')
+        with patch('pattic.ingest.VERSION', 'next'):  # The rules change: the same text is checked again.
+            self.run_items(self.topic(title='How to renew, 7?', text='Apply under section 16, says Ravi, again.'))
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.live, item.title, item.status, item.has_unpublished_changes), (True, 'Second title?', 'current', True))

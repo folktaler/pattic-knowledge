@@ -345,6 +345,18 @@ class SourceRecord(models.Model):
         return f'{self.source} {self.source_id}'
 
 
+
+class PublishRun(models.Model):
+    """What one run of publish_drafts published, so that the run can be undone."""
+    created_at = models.DateTimeField(auto_now_add=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    # For each record: its model and ID, its live and latest revision and its dates before, and the revision published.
+    records = models.JSONField()
+
+    def __str__(self):
+        return f'{self.pk} on {self.created_at:%d %B %Y}'
+
+
 @receiver(post_delete, sender=KnowledgeItem)
 @receiver(post_delete, sender=JobListing)
 def remember_deleted(sender, instance, **kwargs):

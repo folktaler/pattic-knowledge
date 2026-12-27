@@ -213,7 +213,7 @@ def draft(**values):
 
 
 @override_settings(ANTHROPIC_API_KEY='llm-secret')
-class IngestTests(TestCase):
+class IngestTestCase(TestCase):
     def setUp(self):
         self.area = LawArea.objects.create(name='FCRA', slug='fcra')
         self.answers = {extract.CLASSIFY: {'kind': 'qa', 'reason': 'It asks.'}, extract.EXTRACT: draft(),
@@ -249,6 +249,8 @@ class IngestTests(TestCase):
     def latest(self, **query):
         return KnowledgeItem.objects.get(**query).get_latest_revision_as_object()
 
+
+class IngestTests(IngestTestCase):
     def test_a_question_becomes_an_unpublished_draft_credited_to_those_who_answered(self):
         self.answers[extract.EXTRACT] = draft(posts=[1, 2, 3, 9], sections=[{'section': 'Section 16', 'quote': 'Apply under section 16'}],
                                               contributors=[{'name': 'Ravi', 'kind': 'organisation', 'quote': 'says Ravi'}])
