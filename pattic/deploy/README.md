@@ -55,7 +55,7 @@ This restores the code only. Before every deploy and load the database is saved 
 
 ## Traps
 
-- **Memory on thinkpad.** The build waits for 12,000 MB available, because no build of this image has been measured. `PATTIC_BUILD_MB=10300 pattic/deploy/deploy.sh` sets another figure for that run only; the owner allowed 10,300 MB for the first build (27 December 2026). The script prints the peak. Measured peak: none yet, write it here after the first build. If it is under 4 GB, change the 12000 in `deploy.sh` to 4000.
+- **Memory on thinkpad.** The build waits for 4,000 MB available, the figure for a build whose peak is under 4 GB. Measured peak: about 377 MB, on 27 December 2026, for a full build with nothing from the cache, sampled every 5 seconds. `PATTIC_BUILD_MB=12000 pattic/deploy/deploy.sh` sets another figure for that run only. The script prints the peak of each build; a figure near 0 is not a measurement.
 - **Caddy serves every site on the box.** An error in `pattic-knowledge.caddy`, or a missing `pattic-knowledge.users.inc` beside it, would stop all of them at Caddy's next start. The script checks the whole configuration and puts the earlier file back if Caddy refuses it. Remove both files together, the `.caddy` file first.
 - **Do not delete `.env`.** The database keeps the first password it was given, and a new `.env` holds another one. A key saved in the admin also becomes unreadable without its `SECRETS_KEY`.
 - **Service names.** The site shares the network `directus_default` with other projects. A service called `web` or `postgres` would answer for theirs.

@@ -100,7 +100,7 @@ class ScriptTests(SimpleTestCase):
         self.assertIn('pattic-knowledge:live', self.script('deploy.sh', '--dry-run')[1].split('12. Verify')[1])
 
     def test_a_deploy_stops_at_the_first_failure(self):
-        for answers, never in [({'ADDRESS': ''}, 'git'), ({'FREE': '8000'}, ' build '), ({'FREE': ''}, ' build '),
+        for answers, never in [({'ADDRESS': ''}, 'git'), ({'FREE': '3999'}, ' build '), ({'FREE': ''}, ' build '),
                                ({'BUILD_EXIT': '1'}, ' push '), ({'VISIBILITY': 'public'}, ' pull ')]:
             code, output, calls = self.script('deploy.sh', **answers)
             self.assertNotEqual(code, 0)
@@ -110,7 +110,7 @@ class ScriptTests(SimpleTestCase):
 
     def test_the_memory_a_build_needs_can_be_set_for_one_run(self):
         for free, setting, built in [('10300', {'PATTIC_BUILD_MB': '10300'}, True), ('10299', {'PATTIC_BUILD_MB': '10300'}, False),
-                                     ('10300', {}, False), ('12000', {}, True)]:
+                                     ('3999', {}, False), ('4000', {}, True)]:
             with self.subTest(free=free, setting=setting):
                 # The build itself fails, so that nothing after it runs.
                 self.assertEqual(' build ' in self.script('deploy.sh', FREE=free, BUILD_EXIT='1', **setting)[2], built)
