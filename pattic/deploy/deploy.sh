@@ -48,7 +48,7 @@ build() {
 }
 
 verify() {
-    local styles code
+    local styles code path
     get / home
     if has_password; then
         code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' "https://$SITE/")
@@ -60,25 +60,29 @@ verify() {
     get "$styles" styles
     get /sitemap.xml sitemap
     grep -q "<loc>https://$PUBLIC/</loc>" "$WORK/sitemap" || stop "The sitemap does not use https://$PUBLIC"
+    echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
     if [ "$INDEXING" ]; then
         get /robots.txt robots
         grep -qx "Sitemap: https://$PUBLIC/knowledge-sitemap.xml" "$WORK/robots" || stop "robots.txt does not name the sitemap"
-        echo "200 for the home page with the link to its source code, its styles, the sitemap and robots.txt, with X-Robots-Tag on none"
-    else
-        echo "200 for the home page with the link to its source code, its styles and the sitemap, with X-Robots-Tag on each"
+        for path in / "$styles" /knowledge-sitemap.xml /robots.txt; do get_for_worker "$path"; done
+        echo "200 for the same with /robots.txt when asked for $PUBLIC, as the Worker does, with X-Robots-Tag on none"
     fi
 }
-# get PATH FILE: it must answer 200 with one X-Robots-Tag, or with none once search engines are let in. A new certificate can take
-# a minute, so a failure is tried again.
-get() {
+# fetch PATH FILE [HEADER]: it must answer 200. A new certificate can take a minute, so a failure is tried again.
+fetch() {
     local code
-    code=$(site -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors "https://$SITE$1")
+    code=$(site -o "$WORK/$2" -D "$WORK/headers" -w '%{http_code}' --retry 12 --retry-delay 5 --retry-all-errors ${3:+-H "$3"} "https://$SITE$1")
     [ "$code" = 200 ] || stop "$1 answered $code, not 200"
+}
+# As the Worker asks: no answer may keep search engines out of the official host.
+get_for_worker() {
+    fetch "$1" worker "X-Pattic-Host: $PUBLIC"
     # The file holds the headers of every try. Only those of the last one count.
-    if [ "$INDEXING" ]; then
-        [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $1"
-        return 0
-    fi
+    [ "$(awk '/^HTTP\// {n = 0} tolower($0) ~ /^x-robots-tag:/ {n++} END {print n + 0}' "$WORK/headers")" = 0 ] || stop "X-Robots-Tag on $1 for $PUBLIC"
+}
+# get PATH FILE: it must answer 200 with one X-Robots-Tag.
+get() {
+    fetch "$1" "$2"
     [ "$(tr -d '\r' <"$WORK/headers" | awk '/^HTTP\// {n = 0} tolower($0) == "x-robots-tag: noindex, nofollow" {n++} END {print n}')" = 1 ] ||
         stop "No X-Robots-Tag on $1"
 }
@@ -174,7 +178,7 @@ fi
 box "cd $CADDY
 rm -f $DIR/earlier.caddy
 [ ! -e pattic-knowledge.caddy ] || cp pattic-knowledge.caddy $DIR/earlier.caddy
-${INDEXING:+sed -i '/^[[:space:]]*header X-Robots-Tag /d' $DIR/pattic-knowledge.caddy}
+${INDEXING:+sed -i 's/header X-Robots-Tag/header @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy}
 cp $DIR/pattic-knowledge.caddy pattic-knowledge.caddy
 if ! { docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; }; then
@@ -185,7 +189,15 @@ fi"
 
 step "12. Verify https://$SITE"
 if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
-else verify; fi
+else
+    UNDO="cd $CADDY
+[ -e $DIR/earlier.caddy ] || exit 0
+cp $DIR/earlier.caddy pattic-knowledge.caddy
+docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+echo 'Caddy has the file from before this run again'"
+    verify
+    UNDO=
+fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
 # Only now, so that after a failed run the live image is still the last one that passed every check.

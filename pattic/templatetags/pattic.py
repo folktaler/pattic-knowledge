@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlsplit
 
 from django import template
 from django.conf import settings
@@ -68,8 +69,11 @@ def kind_class(kind):
 def new_tab(html, host):
     """Every link of a finished page that leaves this site opens in a new tab and says so: those in the templates, in the menus
     that editors fill, and in the text of records, which India Grants' markdown and Django's urlize turn into links."""
+    from pattic.urls import is_ours  # The views that it lists load these filters.
+
     def leaving(link):
-        if link['host'].lower() == host.lower():
+        # The official host is also Ghost's.
+        if link['host'].lower() == host.lower() and (not settings.PATTIC_PUBLIC_HOST or is_ours(urlsplit(link['url']).path)):
             return link[0]
         attributes = (link['before'] or '') + link['after']
         rel = [word for found in REL.findall(attributes) for word in found.split() if word != 'noopener']

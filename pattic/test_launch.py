@@ -1,5 +1,7 @@
 """PATTIC_PUBLIC_HOST and PATTIC_INDEXING, which take the site from its test address to pattic.org. Both are off by default."""
 import re
+import shutil
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -8,9 +10,10 @@ from wagtail.models import Site
 
 from catalog.models import InformationPage
 
+from .templatetags.pattic import new_tab
 from .test_deploy import DEPLOY
-from .test_site import SiteTestCase
-from .urls import urlpatterns
+from .test_site import SiteTestCase, browser_page
+from .urls import OURS
 
 LAUNCHED = override_settings(PATTIC_PUBLIC_HOST='pattic.org', ALLOWED_HOSTS=['testserver', 'pattic.org'],
                              SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'))
@@ -42,7 +45,7 @@ class LaunchTests(SiteTestCase):
                            ('/answers/answer/', '<meta property="og:url" content="https://pattic.org/answers/answer/">'),
                            ('/answers/answer/', '"url": "https://pattic.org/answers/answer/"'),
                            ('/law/fcra/', '<link rel="canonical" href="https://pattic.org/law/fcra/">'),
-                           ('/feed/', '<link>https://pattic.org/answers/answer/</link>'),
+                           ('/knowledge-feed/', '<link>https://pattic.org/answers/answer/</link>'),
                            ('/sitemap.xml', '<loc>https://pattic.org/answers/answer/</loc>'),
                            ('/knowledge-sitemap.xml', '<loc>https://pattic.org/answers/answer/</loc>'),
                            ('/api/knowledge/', 'https://pattic.org/'), ('/api-mcp/?txt', 'Base URL: https://pattic.org\n')]:
@@ -94,6 +97,40 @@ class LaunchTests(SiteTestCase):
     def test_the_readme_lists_every_address_that_the_worker_has_to_send_here(self):
         listed = (DEPLOY / 'README.md').read_text().split('## Launch at pattic.org')[1]
         call_command('setup_pattic')
-        ours = {str(pattern.pattern).split('/')[0] for pattern in urlpatterns} - {'', 'sitemap.xml'}
-        for name in [*ours, 'static', *InformationPage.objects.values_list('slug', flat=True)]:
-            self.assertRegex(listed, rf'(?m)^\| `/{re.escape(name)}[/`]', name)
+        self.assertLessEqual(set(InformationPage.objects.values_list('slug', flat=True)), OURS)
+        self.assertEqual({name.strip('/').split('/')[0] for name in re.findall(r'(?m)^\| `(/.*?)`', listed)}, OURS | {'newsletter'})
+
+    @LAUNCHED
+    def test_the_site_is_given_back_after_a_launch(self):
+        call_command('setup_pattic')
+        with override_settings(PATTIC_PUBLIC_HOST=''):
+            call_command('setup_pattic')
+            self.assertEqual(Site.objects.get(is_default_site=True).root_url, 'http://localhost')
+            Site.objects.update(hostname='by-an-editor.example', port=443)
+            call_command('setup_pattic')
+            self.assertEqual(Site.objects.get(is_default_site=True).root_url, 'https://by-an-editor.example')
+
+    @LAUNCHED
+    def test_ghosts_pages_at_the_official_host_open_in_a_new_tab(self):
+        for path, outward in [('/topic/newsletters/', True), ('/newsletter/', True), ('/feedback/', True), ('/lawyers/', True), ('/feed/', True),
+                              ('/', False), ('', False), ('/law/fcra/', False), ('/ask/', False), ('/answers/a.pdf', False), ('/api-mcp/?txt', False)]:
+            link = f'<a href="https://pattic.org{path}">x</a>'
+            self.assertEqual('target="_blank"' in new_tab(link, 'pattic.org'), outward, path)
+        with override_settings(PATTIC_PUBLIC_HOST=''):
+            self.assertNotIn('target', new_tab('<a href="https://pattic.org/topic/newsletters/">x</a>', 'pattic.org'))
+        self.assertRegex(self.text('/'), '<a [^>]*href="https://pattic.org/topic/newsletters/"[^>]*target="_blank"')
+
+    def test_only_a_launched_home_page_passes_ghosts_windows_on(self):
+        self.assertNotIn('data-portal', self.text('/'))
+
+    @skipUnless(shutil.which('chromium'), 'Chromium is needed')
+    @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
+    @LAUNCHED
+    def test_the_home_page_passes_links_to_ghosts_windows_on(self):
+        ghost = lambda route: route.fulfill(body='Ghost', content_type='text/html')
+        with browser_page(self.text('/'), answers={'https://pattic.org/topic/newsletters/': ghost}) as page:
+            for hash, there in [('#/portal/account', 'https://pattic.org/topic/newsletters/#/portal/account'), ('#type-heading', 'http://testserver/#type-heading')]:
+                page.goto('about:blank')
+                page.goto(f'http://testserver/{hash}')
+                page.wait_for_timeout(500)
+                self.assertEqual(page.url, there)

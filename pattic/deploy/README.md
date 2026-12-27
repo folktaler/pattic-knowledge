@@ -43,22 +43,22 @@ pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addr
 | Setting | Value | What it does |
 | --- | --- | --- |
 | `PATTIC_PUBLIC_HOST` | `pattic.org` | Canonical links, `og:url`, the sitemap, the feed, structured data, the API and PDFs give `https://pattic.org` addresses, whichever address was asked for. Forms sent from pattic.org are accepted. "Subscribe" opens Ghost's sign-up on `/topic/newsletters/`, because the home page is no longer Ghost's. `/knowledge-sitemap.xml` answers. |
-| `PATTIC_INDEXING` | `on` | `deploy.sh` leaves the `X-Robots-Tag` header out of the Caddy file, and `/robots.txt` answers. It has no effect without `PATTIC_PUBLIC_HOST`. |
+| `PATTIC_INDEXING` | `on` | `deploy.sh` changes the Caddy file: a request that carries `X-Pattic-Host: pattic.org`, which only the Worker sends, is answered without the `X-Robots-Tag` header. Without it, pattic.folktaler.com keeps `noindex, nofollow`. `/robots.txt` answers. It has no effect without `PATTIC_PUBLIC_HOST`. |
 | `PATTIC_PLAUSIBLE_DOMAIN` | `pattic.org, pattic.universe` | Visits are counted, under the two names that Ghost's pages use. `pattic.org` alone leaves the second one out. |
 
 In this order:
 
 1. If the newsletter box is on, add `pattic.org` to the hosts of its Turnstile widget.
 2. Add the three settings to `.env` on the box.
-3. Run `deploy.sh`. It says "Official host: pattic.org. Open to search engines: True", and checks the sitemap, `/robots.txt` and that no page has the header.
+3. Run `deploy.sh`. It says "Official host: pattic.org. Open to search engines: True", and checks the sitemap, `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none.
 4. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
-5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
+5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
 The way back, in this order:
 
 1. Take the Worker's route away. pattic.org is Ghost's again at once, its own `/robots.txt` included.
 2. Remove the three settings from `.env`.
-3. Run `deploy.sh`. The header is back, and the addresses name the host that was asked for. The site's name in Wagtail's settings stays pattic.org, which changes no page.
+3. Run `deploy.sh`. The header is back on every answer, and the addresses name the host that was asked for. `setup_pattic`, which it runs, also gives the site in Wagtail's settings its earlier host and port back: `localhost` and 80.
 
 ### What the Worker sends here
 
@@ -84,17 +84,19 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 | `/proudly-not-for-profit/` | exact, with and without the last `/` |
 | `/saved/` | exact, with and without the last `/` |
 | `/api-mcp/` | exact, with and without the last `/` |
-| `/feed/` | exact, with and without the last `/` |
+| `/knowledge-feed/` | exact, with and without the last `/` |
 | `/newsletter/` | exact, and only `POST`: Ghost has a page there |
 | `/knowledge-sitemap.xml` | exact |
 | `/robots.txt` | exact |
 
 - **The home page with `?action=`** is Ghost's. Its unsubscribe links lead to `/?action=unsubscribe`, and its sign-in and sign-up links come back to the home page the same way. Ghost's script has to be there to finish them.
-- **The Worker** fetches `https://pattic.folktaler.com` with the same path, query, method, headers and body, and passes redirects on instead of following them (`redirect: 'manual'`).
+- **Links to Ghost's windows for members**, such as `/#/portal/account`, open the home page, because no server sees what follows the `#`. The home page sends them on to `/topic/newsletters/`, where Ghost opens them.
+- **`/feed/`** stays Ghost's, which redirects it to `/rss/`.
+- **The Worker** fetches `https://pattic.folktaler.com` with the same path, query, method, headers and body, adds the header `X-Pattic-Host: pattic.org`, and passes redirects on instead of following them (`redirect: 'manual'`).
 - **PDFs** are below `/answers/` and the other record paths.
 - **`/media/` and `/documents/`** serve uploaded files. The site has none now. Add both, "and below", with the first upload.
 - **The admin** stays at `https://pattic.folktaler.com/admin/`. Cloudflare already redirects `pattic.org/admin/` to the forum, before any Worker runs.
-- **Ghost** can no longer show a page or post whose address is one of these words.
+- **Ghost** can no longer show a page or post whose address is one of these words. Its page `/compliance-calendar/` is the only one today, and the owner decided that this site's calendar replaces it.
 
 ## Put the password back
 
@@ -126,7 +128,17 @@ docker tag pattic-knowledge:rollback-<date-time> pattic-knowledge:live
 cd /opt/pattic-knowledge && docker compose up -d --no-build --wait
 ```
 
-A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back.
+A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back. If the deploy stopped at its checks, it has put the Caddy file back itself.
+
+The Caddy file from before the last deploy is `/opt/pattic-knowledge/earlier.caddy`. Put it back too when you go back past a change of that file or of `PATTIC_INDEXING`:
+
+```sh
+cp /opt/pattic-knowledge/earlier.caddy /opt/scribe/caddy.d/pattic-knowledge.caddy
+docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+```
+
+Reload only if `validate` accepts the configuration. After a launch, take the Worker's route away before you go back to an image from before it.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 

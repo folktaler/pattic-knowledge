@@ -7,6 +7,7 @@ DIR=/opt/pattic-knowledge
 STAMP=$(date +%Y%m%d-%H%M)
 DRY=
 STEP=
+UNDO=  # A script for the box, for when the run stops from here on.
 WORK=$(mktemp -d)
 
 finish() {
@@ -15,6 +16,7 @@ finish() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null || true
     rm -rf "$WORK"
+    [ -z "$UNDO" ] || box "$UNDO" || echo "The box did not put back what it had before this run" >&2
     [ "$code" = 0 ] || echo "STOPPED (exit $code) at: ${STEP:-start}" >&2
     exit "$code"
 }

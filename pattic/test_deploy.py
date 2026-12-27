@@ -34,6 +34,7 @@ case "$name $*" in
             shift
         done
         case $url in *"$BAD_PATH") code=$CODE robots=$ROBOTS text=$PAGE ;; *) code=200 robots='x-robots-tag: noindex, nofollow' text= ;; esac
+        case "$args" in *'-H X-Pattic-Host: pattic.org '*) robots=$WORKER_ROBOTS ;; esac
         # As after a second try: curl keeps the headers of both answers.
         printf 'HTTP/2 502\\r\\nx-robots-tag: noindex, nofollow\\r\\n\\r\\nHTTP/2 %s\\r\\n%s\\r\\n\\r\\n' "$code" "$robots" >"$headers"
         echo "${text:-PATTIC <link href=\\"/static/a.css\\"> <loc>https://pattic.folktaler.com/</loc> <a href=\\"https://github.com/folktaler/pattic-knowledge\\">}" >"$page"
@@ -63,7 +64,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', **answers}
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -124,17 +125,28 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
 
-    def test_the_noindex_header_goes_only_once_the_site_says_so(self):
+    def test_a_deploy_that_fails_its_checks_puts_the_earlier_caddy_file_back(self):
+        back = 'cp /opt/pattic-knowledge/earlier.caddy pattic-knowledge.caddy\ndocker exec directus-caddy-1 caddy reload'
+        code, output, calls = self.script('deploy.sh', BAD_PATH='/sitemap.xml', CODE='500')
+        self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
+        self.assertGreater(calls.index(back), calls.index('/sitemap.xml'))
+        for answers in [{}, {'SAYS': ''}]:  # All is well, or the file was not in place yet.
+            self.assertNotIn(back, self.script('deploy.sh', **answers)[2])
+
+    def test_the_noindex_header_goes_only_for_the_official_host_and_once_the_site_says_so(self):
         live, takes_out = 'docker tag .*pattic-knowledge:live', re.compile(r"(?m)^sed -i ('.*?X-Robots-Tag.*?') ")
         page = 'PATTIC <link href="/static/a.css"> <a href="https://github.com/folktaler/pattic-knowledge">\n<loc>https://pattic.org/</loc>\n'
-        on = {'SAYS': 'pattic.org True', 'BAD_PATH': '', 'ROBOTS': '', 'PAGE': f'{page}Sitemap: https://pattic.org/knowledge-sitemap.xml'}
+        on = {'SAYS': 'pattic.org True', 'BAD_PATH': '', 'PAGE': f'{page}Sitemap: https://pattic.org/knowledge-sitemap.xml'}
         code, output, calls = self.script('deploy.sh', **on)
         self.assertEqual(code, 0, output)
         self.assertRegex(calls, live)
         self.assertIn('/robots.txt', calls)
         done = subprocess.run(['sed', takes_out.search(calls)[1].strip("'"), DEPLOY / 'pattic-knowledge.caddy'], capture_output=True, text=True, check=True)
-        self.assertEqual([line.strip() for line in done.stdout.splitlines() if 'X-Robots-Tag' in line], ['header_down -X-Robots-Tag'])
-        for wrong in [{'ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, {'PAGE': page}, {'SAYS': 'pattic.example True'}, {'SAYS': ''}, {'SAYS': 'pattic.org'}]:
+        self.assertEqual([line.strip() for line in done.stdout.splitlines() if 'X-Robots-Tag' in line and '#' not in line],
+                         ['header @elsewhere X-Robots-Tag "noindex, nofollow"', 'header_down -X-Robots-Tag'])
+        self.assertIn('\n\t@elsewhere not header X-Pattic-Host pattic.org\n', done.stdout)
+        # The test address without the header, or the official host with it.
+        for wrong in [{'ROBOTS': ''}, {'WORKER_ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, {'PAGE': page}, {'SAYS': 'pattic.example True'}, {'SAYS': ''}, {'SAYS': 'pattic.org'}]:
             with self.subTest(wrong=wrong):
                 code, _, calls = self.script('deploy.sh', **{**on, **wrong})
                 self.assertEqual(code, 1)

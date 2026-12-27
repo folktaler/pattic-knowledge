@@ -41,6 +41,7 @@ SITE = {
                         'in one place. Built from the PATTIC forum, library and newsletters.',
 }
 NAVIGATION = ['Q&A', 'Announcements', 'Deadlines', 'Courses', 'Concepts']  # In the order of KIND_PATHS.
+LAUNCH_HOST = 'pattic.org'
 API_PAGE = Path(__file__).resolve().parents[2] / 'api_mcp.md'
 
 
@@ -95,6 +96,9 @@ class Command(BaseCommand):
         site = Site.objects.get(is_default_site=True)
         if host := django_settings.PATTIC_PUBLIC_HOST:
             site.hostname, site.port = host, 443
+            site.save()
+        elif site.hostname == LAUNCH_HOST:  # Taken back from there: as Wagtail made it.
+            site.hostname, site.port = 'localhost', 80
             site.save()
         root = site.root_page
         if not root.get_children().filter(slug='api-mcp').exists():

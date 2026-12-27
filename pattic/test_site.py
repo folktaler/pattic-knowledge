@@ -413,7 +413,7 @@ class OtherPageTests(SiteTestCase):
         self.assertNotContains(self.client.get('/updates/news/'), 'Full text')
 
     def test_no_list_loads_the_text_of_whole_books(self):
-        for url in ['/', '/courses/', '/browse/?q=gst', '/law/', '/law/fcra/', '/contributors/helpful-trust/', '/feed/', '/sitemap.xml',
+        for url in ['/', '/courses/', '/browse/?q=gst', '/law/', '/law/fcra/', '/contributors/helpful-trust/', '/knowledge-feed/', '/sitemap.xml',
                     '/compliance-calendar/', '/api/knowledge/', '/api/deadlines/', '/api/law-areas/fcra/', '/api/contributors/helpful-trust/']:
             with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
                 self.assertEqual(self.client.get(url).status_code, 200)

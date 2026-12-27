@@ -27,7 +27,7 @@ urlpatterns = [
     path('contact/', views.contact, name='contact'),
     path('ask/', views.ask, name='ask'),
     path('newsletter/', views.newsletter_sign_up, name='newsletter'),
-    path('feed/', LatestFeed(), name='feed'),
+    path('knowledge-feed/', LatestFeed(), name='feed'),
     path('sitemap.xml', sitemap, {'sitemaps': SITEMAPS}, name='sitemap'),
     path('knowledge-sitemap.xml', knowledge_sitemap, name='knowledge-sitemap'),
     path('robots.txt', robots, name='robots'),
@@ -42,3 +42,10 @@ urlpatterns = [
     path('mcp/knowledge/', mcp.mcp, name='mcp-knowledge'),
     path('', include('grants.urls')),
 ]
+
+# The first part of each address that is this site's at the official host, where every other one is Ghost's. deploy/README.md has the whole list.
+OURS = {str(pattern.pattern).split('/')[0] for pattern in urlpatterns} - {'newsletter', 'sitemap.xml'} | {'static', 'api-mcp'}
+
+
+def is_ours(path):
+    return path.lstrip('/').split('/')[0] in OURS

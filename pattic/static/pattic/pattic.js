@@ -1,6 +1,10 @@
 // Beside the India Grants site.js: the AI prompt, a Share fallback and the language list.
 const toast = (text, variant) => ot.toast(text, '', {variant, placement: 'top-center'});
 
+// Links to Ghost's windows for members, eg: pattic.org/#/portal/account, lead to the home page. Once that is this site's, Ghost has them elsewhere.
+const portal = document.querySelector('[data-portal]');
+if (portal && location.hash.startsWith('#/portal')) location.replace(portal.dataset.portal + location.hash);
+
 const agentUrl = document.querySelector('[data-agent-url]');
 agentUrl?.addEventListener('focus', () => agentUrl.select());
 document.querySelector('[data-copy-agent]')?.addEventListener('click', async () => {

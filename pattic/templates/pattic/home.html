@@ -4,7 +4,7 @@
 {% block head %}{{ ld|ld_json }}{% endblock %}
 
 {% block content %}
-<section class="stage home-stage">
+<section class="stage home-stage"{% if portal %} data-portal="{{ portal }}"{% endif %}>
   <div class="container">
     <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
     <p class="lede text-light">{{ settings.catalog.PipelineSettings.hero_description }}</p>

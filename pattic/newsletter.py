@@ -23,9 +23,13 @@ def site_key():
     return settings.PATTIC_TURNSTILE_SITE_KEY if settings.PATTIC_TURNSTILE_SECRET_KEY else ''
 
 
+def portal():
+    """A page that stays Ghost's once this site's home page is pattic.org's. Ghost's windows for members open there."""
+    return 'https://pattic.org/topic/newsletters/' if settings.PATTIC_PUBLIC_HOST else ''
+
+
 def sign_up_page():
-    """Where Ghost's own sign-up opens. Once this site's home page is pattic.org's, that has to be one of the pages that stay Ghost's."""
-    return f'https://pattic.org/{"topic/newsletters/" if settings.PATTIC_PUBLIC_HOST else ""}#/portal/signup'
+    return f'{portal() or "https://pattic.org/"}#/portal/signup'
 
 
 def call(url, data=None):
