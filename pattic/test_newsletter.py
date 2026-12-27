@@ -71,6 +71,7 @@ class SignUpTests(SiteTestCase):
                 page = self.client.get('/', {'keys': ''.join(keys)})
                 self.assertContains(page, LINK, 1, html=True)
                 self.assertNotContains(page, 'newsletter-email')
+                self.assertNotContains(page, 'By subscribing')
                 self.assertEqual(self.client.post('/newsletter/', {'email': 'asha@example.org', 'token': 'x'}).status_code, 404)
         self.assertEqual(self.calls, [])
 
@@ -79,6 +80,8 @@ class SignUpTests(SiteTestCase):
         page = self.client.get('/', {'both': 1})
         self.assertContains(page, 'data-newsletter="1x00000000000000000000AA"')
         self.assertNotContains(page, '1x0000000000000000000000000000000AA')
+        self.assertContains(page, 'By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.', 1)
+        self.assertNotContains(page, 'type="checkbox"')
         self.assertEqual(self.client.get('/newsletter/').status_code, 405)
 
 

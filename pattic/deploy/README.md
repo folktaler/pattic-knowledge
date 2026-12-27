@@ -48,11 +48,10 @@ pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addr
 
 In this order:
 
-1. If the newsletter box is on, add `pattic.org` to the hosts of its Turnstile widget.
-2. Add the three settings to `.env` on the box.
-3. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
-4. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
-5. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
+1. Add the three settings to `.env` on the box. The newsletter box needs nothing more: its Turnstile widget lists `pattic.org` too.
+2. Run `deploy.sh`. It first checks the site with the header on every answer. Then step 14 lets search engines in, and checks `/robots.txt`, that the test address still has the header, and that what the Worker asks for has none. If that step fails or is interrupted, the script puts the header back on every answer. Its last lines say whether that worked.
+3. Start the Worker straight after. Never start it while `PATTIC_INDEXING` is off: search engines would be told to drop the home page of pattic.org.
+4. Open the home page, a record, its PDF and a Ghost post on pattic.org, and `https://pattic.org/robots.txt`. None of our pages there may have an `X-Robots-Tag` header. Then add `https://pattic.org/knowledge-sitemap.xml` in Search Console.
 
 Later deploys leave search engines let in from start to end. Step 11 then installs the new Caddy file with the change already made, step 12 also checks what the Worker asks for, and step 14 has nothing to do. If step 12 fails or the run is interrupted before it has passed, the script puts back the Caddy file from the start of the run. Its last lines say whether that worked. If step 12 fails on a commit that changes the Caddy file and the image together, roll it back as a whole: also go back to the earlier image, with the steps in "Roll back".
 
@@ -106,6 +105,25 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 - **`/media/` and `/documents/`** serve uploaded files. The site has none now. Add both, "and below", with the first upload.
 - **The admin** stays at `https://pattic.folktaler.com/admin/`. Cloudflare already redirects `pattic.org/admin/` to the forum, before any Worker runs.
 - **Ghost** can no longer show a page or post whose address is one of these words. Its page `/compliance-calendar/` is the only one today, and the owner decided that this site's calendar replaces it.
+
+## Switch the newsletter box on
+
+It is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. This, run on the mini, puts them in `.env`, starts the site again and empties the page cache. It prints no key:
+
+```sh
+python3 -c 'import json, pathlib
+keys = json.loads((pathlib.Path.home() / "_work/pattic-turnstile.json").read_text())
+print("PATTIC_TURNSTILE_SITE_KEY=" + keys["site_key"] + "\nPATTIC_TURNSTILE_SECRET_KEY=" + keys["secret"])' |
+    ssh root@178.105.172.243 'set -e; umask 077; cd /opt/pattic-knowledge
+        { grep -v "^PATTIC_TURNSTILE_" .env; cat; } >.env.new
+        [ "$(grep -c "^PATTIC_TURNSTILE_[A-Z_]*KEY=." .env.new)" = 2 ] || { rm .env.new; echo "The keys did not arrive. Nothing was changed."; exit 1; }
+        mv .env.new .env
+        docker compose up -d --no-build --wait
+        docker compose exec -T pattic-knowledge python manage.py shell -v0 -c "from django.core.cache import cache; cache.clear()"
+        echo "The newsletter box is on."'
+```
+
+A sign-up is a real one, on the test address too: Ghost emails the person a link to confirm it. To switch the box off, remove the two lines from `.env` and run the last two `docker compose` commands.
 
 ## Put the password back
 
@@ -167,7 +185,6 @@ This restores the code only. Before every deploy and load the database is saved 
 
 - **Memory on thinkpad.** The build waits for 4,000 MB available, the figure for a build whose peak is under 4 GB. Measured peak: about 377 MB, on 27 December 2026, for a full build with nothing from the cache, sampled every 5 seconds. `PATTIC_BUILD_MB=12000 pattic/deploy/deploy.sh` sets another figure for that run only. The script prints the peak of each build; a figure near 0 is not a measurement.
 - **Caddy serves every site on the box.** An error in `pattic-knowledge.caddy` would stop all of them at Caddy's next start. The script checks the whole configuration and puts the earlier file back if Caddy refuses it. Do not delete `pattic-knowledge.users.inc` before the first deploy without a password has passed: until then the file in use imports it.
-- **The newsletter box.** The home page links to pattic.org's own sign-up until `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY` are in `/opt/pattic-knowledge/.env`. They belong to a Cloudflare Turnstile widget that lists the site's host. The next deploy reads them.
 - **Do not delete `.env`.** The database keeps the first password it was given, and a new `.env` holds another one. A key saved in the admin also becomes unreadable without its `SECRETS_KEY`.
 - **Service names.** The site shares the network `directus_default` with other projects. A service called `web` or `postgres` would answer for theirs.
 - **Backups.** The nightly off-site backup of the box does not include this site.
