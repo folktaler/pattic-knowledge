@@ -3,6 +3,7 @@ from collections import Counter
 
 from django.core.cache import cache
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from pattic import searchwords
 from pattic.choices import Kind
@@ -16,7 +17,8 @@ COLUMNS = ('page', 'group', 'title', 'title before', 'title after', 'description
 
 class Command(BaseCommand):
     help = ('Write the search title and description of records and pages that have neither, one LLM call each. Never publishes: a record gets '
-            'them in its draft. A record whose original already ranks at the top for a search is left without.')
+            'them in its draft. The other pages have no drafts, so theirs show at once. A question without an answer is left without, and so is '
+            'a record whose original already ranks at the top for a search.')
 
     def add_arguments(self, parser):
         parser.add_argument('--searches', required=True, metavar='FILE', help='What "gsc.py page-query sc-domain:pattic.org 90" prints.')
@@ -24,7 +26,8 @@ class Command(BaseCommand):
                                                               'columns page, phrase and volume, separated by tabs, eg: /law/fcra/.')
         parser.add_argument('--include', nargs='+', action='extend', default=[], metavar='SOURCE_ID',
                             help='Also these drafts, which publish_drafts holds back unless they are named, eg: book-5.')
-        parser.add_argument('--only', choices=['records', 'pages'], help='pages: the deadlines and the pages that are not records.')
+        parser.add_argument('--only', choices=['records', 'pages'], help='pages: those that are not records, eg: a law area. They '
+                                                                              'are written from published records, so publish those first.')
         parser.add_argument('--limit', type=int, help='Stop after this many.')
         parser.add_argument('--report', metavar='FILE', help='Write the text before and after of each one to this file, separated by tabs.')
         parser.add_argument('--preview', action='store_true', help='Write the texts to the report only. The LLM is asked, and its answers are kept '
@@ -35,7 +38,7 @@ class Command(BaseCommand):
         self.searches = searchwords.Searches(searches)
         self.phrases = searchwords.keywords(keywords) if keywords else {}
         self.counts, self.usage, self.preview = Counter(), Counter(), preview
-        work = [each for each in self.work(set(include)) if only is None or (each['group'] == 'records') == (only == 'records')]
+        work = [each for each in self.work(set(include)) if only is None or (each['group'] == 'pages') == (only == 'pages')]
         calls = [each for each in work if not each['result']][:limit]
         self.stdout.write(f'{len(calls):,} to write, with one LLM call each')
         for group, count in Counter(each['group'] for each in calls).items():
@@ -57,13 +60,13 @@ class Command(BaseCommand):
                     table.writerows([each[name] for name in COLUMNS] for each in work)
 
     def work(self, include):
-        shown, waiting = [], {}
+        shown, waiting, sources = [], {}, Counter()
         for item in KnowledgeItem.objects.exclude(latest_revision=None).select_related('latest_revision').order_by('pk'):
             draft = item.get_latest_revision_as_object()
+            sources[searchwords.address(draft.source_url)] += 1  # Also of a record that is held back: its page has searches for it.
             if draft.kind and (item.live or not held(item, draft, item.source_id in include)):
                 shown.append(draft)
                 waiting[item.pk] = EDITOR if with_editor(item) or item.latest_revision.user_id else ''
-        sources = Counter(searchwords.address(draft.source_url) for draft in shown if draft.source_url)
         shared = {page for page, count in sources.items() if count > 1}
         for draft in shown:
             url, group = draft.get_absolute_url(), 'deadlines' if draft.kind == Kind.DEADLINE else 'records'
@@ -71,13 +74,14 @@ class Command(BaseCommand):
             top = sorted(found, key=lambda query: -found[query][0])[:10]
             taken = searchwords.won(found)
             yield self.entry(url, group, draft.title, draft.seo_title, draft.search_description,
-                             waiting[draft.pk] or (f'left empty, the original ranks at the top: {"; ".join(taken)}' if taken else ''),
+                             waiting[draft.pk] or ('left empty, no answer yet' if searchwords.unanswered(draft) else
+                                                   f'left empty, the original ranks at the top: {"; ".join(taken)}' if taken else ''),
                              top if group == 'records' else self.phrases.get(url, [])[:30], draft=draft, revision=draft.latest_revision_id)
         known = {row.path: row for row in SearchText.objects.all()}
-        for path, text in searchwords.pages(sorted(shown, key=lambda draft: str(draft.shown_date and draft.shown_date['at']), reverse=True)):
+        for path, text in searchwords.pages():
             row = known.get(path) or SearchText(path=path)
             yield self.entry(path, 'pages', text.partition('\n')[0], row.seo_title, row.search_description, '', self.phrases.get(path, [])[:30],
-                             row=row, text=text)
+                             text=text)
 
     @staticmethod
     def entry(page, group, title, before, described, result, searches, **values):
@@ -91,7 +95,7 @@ class Command(BaseCommand):
             draft = each.get('draft')
             try:
                 title, description, reason, usage = searchwords.write(
-                    searchwords.RECORD if each['group'] == 'records' else searchwords.PAGE,
+                    searchwords.PROMPTS.get(draft.kind, searchwords.RECORD) if draft else searchwords.PAGE,
                     searchwords.record_text(draft) if draft else each['text'], each['phrases'],
                     *([searchwords.named(draft)] if draft else []))
             except Exception as error:
@@ -111,16 +115,17 @@ class Command(BaseCommand):
     def save(self, each, title, description):
         if self.preview:
             return 'not saved'
-        target = each.get('row')
-        if draft := each.get('draft'):
-            # Read again: an editor may have saved it since the run began.
-            item = KnowledgeItem.objects.select_related('latest_revision').get(pk=draft.pk)
+        # Read again: an editor may have saved it since the run began.
+        if not (draft := each.get('draft')):
+            texts = {'seo_title': title, 'search_description': description}
+            row, created = SearchText.objects.get_or_create(path=each['page'], defaults=texts)
+            empty = SearchText.objects.filter(pk=row.pk, seo_title='', search_description='')
+            return 'written' if created or empty.update(**texts) else 'changed during the run'
+        with transaction.atomic():
+            item = KnowledgeItem.objects.select_for_update().get(pk=draft.pk)
             if item.latest_revision_id != each['revision']:
                 return 'changed during the run'
-            target = draft
-        target.seo_title, target.search_description = title, description
-        if draft:
+            draft.seo_title, draft.search_description = title, description
             draft.save_revision(automated=True, clean=False)
-        else:
-            target.save()
+            KnowledgeItem.objects.filter(pk=item.pk).update(source_values={**item.source_values, 'search': searchwords.mark(draft)})
         return 'written'

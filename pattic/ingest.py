@@ -17,7 +17,7 @@ from django.utils.text import slugify
 from catalog import llm
 from catalog.evidence import canonical
 
-from . import extract, privacy, questions
+from . import extract, privacy, questions, searchwords
 from .choices import NO_KIND, ContributorKind, Kind, Outcome, Source, Status
 from .evidence import VERSION, Checker
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord, value
@@ -469,6 +469,9 @@ class Ingest:
                 review = review or (seen[name] or None) != (last.get(name) or None)
                 continue
             assign(record, name, new)
+            changed = True
+        if searchwords.outdated(record):  # write_search_fields then writes them again, from the new wording.
+            record.seo_title = record.search_description = ''
             changed = True
         address = {}
         if identity:

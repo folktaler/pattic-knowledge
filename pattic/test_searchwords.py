@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from catalog.llm import LLMError
-from catalog.models import PipelineSettings
+from catalog.models import LLMRequest, PipelineSettings
 
 from . import searchwords
 from .models import KnowledgeItem, LawArea, SearchText, SourceRecord
@@ -44,6 +44,8 @@ class WriteSearchFieldsTests(TestCase):
         answer = next((answer for part, answer in self.answers.items() if part in text), GOOD)
         if isinstance(answer, Exception):
             raise answer
+        if callable(answer):
+            answer = answer()
         return answer, {'input_tokens': 5}
 
     def record(self, title, kind='qa', source='forum', source_url=FORUM, status='needs_review', **values):
@@ -114,11 +116,14 @@ class WriteSearchFieldsTests(TestCase):
         self.renewal = self.record('How to renew?', body='Sunrise can apply in Form FC-3C under section 16.')
         SourceRecord.objects.filter(source_id='How to renew?').update(evidence={'details': [{'detail': 'Sunrise', 'type': 'organisation'}]})
         self.assertTrue(SourceRecord.objects.exists())
-        self.answers['Sunrise'] = {'title': 'How can Sunrise renew?', 'description': 'Apply in Form FC-3C.'}
-        out, report = self.run_command('--only', 'records')
-        self.assertEqual(self.fields(self.renewal), ('', ''))
-        self.assertIn('could identify the member', report['/answers/how-to-renew/']['result'])
-        self.assertNotIn('Sunrise', report['/answers/how-to-renew/']['result'])
+        for title in ('How can Sunrise renew?', 'How can Sunrise renew under section 16 in Form FC-3C again?'):  # The second is too long as well.
+            with self.subTest(title=title):
+                LLMRequest.objects.all().delete()
+                self.answers['Sunrise'] = {'title': title, 'description': 'Apply in Form FC-3C.'}
+                out, report = self.run_command('--only', 'records')
+                self.assertEqual(self.fields(self.renewal), ('', ''))
+                self.assertIn('could identify the member', report['/answers/how-to-renew/']['result'])
+                self.assertNotIn('Sunrise', report['/answers/how-to-renew/']['result'])
 
     def test_a_record_is_left_without_where_its_original_wins(self):
         faq = f'{LIBRARY}/page/faq'
@@ -134,6 +139,36 @@ class WriteSearchFieldsTests(TestCase):
         _, report = self.run_command('--dry-run', searches=[(f'{LIBRARY}/page/wages', 'wage rules', 10, 1, 0.1, 1.0)])
         self.assertTrue(report[book.get_absolute_url()]['result'].startswith('left empty'))
         self.assertFalse(self.asked or any(filter(any, map(self.fields, [bonus, book]))))
+
+    def test_a_question_without_an_answer_is_left_without(self):
+        rows = [dict(status='awaiting_answer', body='', live=True), dict(status='needs_review', body='', live=True)]
+        waiting = [self.record(f'Who knows {n}?', **values) for n, values in enumerate(rows)]
+        out, report = self.run_command('--only', 'records')
+        for item in waiting:
+            self.assertEqual((self.fields(item), report[item.get_absolute_url()]['result']), (('', ''), 'left empty, no answer yet'))
+        self.assertEqual(len(self.asked), 1)
+        self.assertIn('left empty, no answer yet: 2', out)
+
+    def test_a_course_that_has_ended_is_not_told_as_one_to_come(self):
+        KnowledgeItem.objects.all().delete()
+        said = 'A webinar by Pacta on wages. It will be on 26 November 2026, 4:00 pm.'
+        for n, day in enumerate(['2026-11-26', None]):
+            self.record(f'Wages {n}', kind='course', body='', summary=f'{said} {n}', ends_on=day)
+        good = {'title': 'Wages webinar', 'description': 'A webinar by Pacta on wages.'}
+        for change in ({'description': 'It will be on wages.'}, {'description': 'A webinar on wages on 26 November 2026.'},
+                       {'title': 'Wages, 4:00 pm'}, {}):
+            with self.subTest(change=change):
+                LLMRequest.objects.all().delete()  # Or the stored answer to the last one would be used again.
+                self.asked, self.answers = [], {'Wages': {**good, **change}}
+                _, report = self.run_command('--only', 'records', '--preview')
+                self.assertEqual({row['result'].partition(':')[0] for row in report.values()}, {'refused' if change else 'not saved'})
+        self.assertEqual([('This has ended.' in text, prompt == searchwords.COURSE) for prompt, text in self.asked], [(True, True), (False, True)])
+
+    def test_each_kind_has_its_own_wording(self):
+        self.record('New rules', kind='announcement', body='', summary='New rules on FCRA.')
+        self.answers = {'New rules': {'title': 'New rules on FCRA', 'description': 'New rules on FCRA.'}}
+        self.run_command('--only', 'records', '--preview')
+        self.assertEqual([prompt for prompt, _ in self.asked], [searchwords.RECORD, searchwords.NEWS])
 
     def test_what_an_editor_wrote_or_is_working_on_stays(self):
         draft = self.latest()
@@ -158,16 +193,18 @@ class WriteSearchFieldsTests(TestCase):
 
     def test_law_areas_lists_and_deadlines_are_written_from_keywords(self):
         PipelineSettings.objects.update_or_create(pk=PipelineSettings.load().pk, defaults={'site_name': 'PATTIC', 'hero_title': 'Compliance'})
-        deadline = self.record('FC-4 annual return', kind='deadline', source='library', source_url=f'{LIBRARY}/page/calendar', body='')
+        deadline = self.record('FC-4 annual return', kind='deadline', source='library', source_url=f'{LIBRARY}/page/calendar', body='', status='current', live=True)
         self.answers = {'FC-4 annual return\n\nA summary': {'title': 'FC-4 annual return', 'description': 'A summary of the return.'},
                         'FCRA\n\nQ&A': {'title': 'FCRA for non-profits', 'description': 'Deadlines on FCRA for non-profits.'},
                         '': {'title': 'Compliance', 'description': ''}}
-        _, report = self.run_command('--only', 'pages', keywords=[('/law/fcra/', 'fcra rules', 90), ('/law/fcra/', 'fcra registration', 5400),
-                                                                  (deadline.get_absolute_url(), 'fc 4 due date', 880)])
+        keywords = [('/law/fcra/', 'fcra rules', 90), ('/law/fcra/', 'fcra registration', 5400), (deadline.get_absolute_url(), 'fc 4 due date', 880)]
+        self.record('Which form?', kind='qa', live=True, status='current')
+        self.run_command('--only', 'records', keywords=keywords)
+        self.assertIn('fc 4 due date', next(text for _, text in self.asked if 'FC-4 annual return\n\nA summary' in text))
+        _, report = self.run_command('--only', 'pages', keywords=keywords)
         self.assertEqual(self.fields(deadline), ('FC-4 annual return', 'A summary of the return.'))
         self.assertEqual(report['/law/fcra/']['searches'], 'fcra registration; fcra rules')
-        self.assertEqual(set(report) - {deadline.get_absolute_url()}, {'/', '/answers/', '/deadlines/', '/compliance-calendar/', '/law/', '/law/fcra/', '/contributors/'}
-                         | {self.renewal.get_absolute_url()} & set(report))
+        self.assertEqual(set(report), {'/', '/answers/', '/deadlines/', '/compliance-calendar/', '/law/', '/law/fcra/', '/contributors/'})
         self.assertEqual(SearchText.objects.get().path, '/law/fcra/')
 
         def head(url):
@@ -176,6 +213,43 @@ class WriteSearchFieldsTests(TestCase):
         self.assertEqual(head('/law/fcra/'), ('FCRA for non-profits · PATTIC', 'Deadlines on FCRA for non-profits.', 'FCRA for non-profits', 'FCRA'))
         self.assertEqual(head('/law/fcra/?q=renewal')[2], 'FCRA')
         self.assertEqual(head('/law/')[0], 'Laws · PATTIC')
+
+    def test_a_page_is_written_from_what_visitors_can_read(self):
+        # Its text shows at once, so nothing of a draft may be in it.
+        self.record('Published question?', live=True, status='current')
+        self.record('Secret course', kind='course')
+        self.record('Public title', kind='announcement', status='current').latest_revision.publish()
+        waiting = KnowledgeItem.objects.get(title='Public title').get_latest_revision_as_object()
+        waiting.title = 'Secret new title'
+        waiting.save_revision(automated=True)
+        self.run_command('--only', 'pages')
+        law = next(text for _, text in self.asked if text.startswith('Text of the page:\nFCRA\n'))
+        self.assertIn('Q&A, Announcements\n', law)
+        self.assertIn('Published question?', law)
+        for _, text in self.asked:
+            self.assertNotIn('Secret', text)
+            self.assertNotIn('How to renew?', text)
+
+    def test_what_an_editor_gives_a_page_during_the_run_stays(self):
+        self.record('Published question?', live=True, status='current')
+        SearchText.objects.create(path='/law/fcra/')
+
+        def fill():
+            SearchText.objects.filter(path='/law/fcra/').update(seo_title='By an editor')
+            SearchText.objects.update_or_create(path='/law/', defaults={'seo_title': 'By an editor'})
+            return {'title': 'FCRA', 'description': 'FCRA'}
+        self.answers = {'': fill}
+        _, report = self.run_command('--only', 'pages')
+        for path in ('/law/', '/law/fcra/'):
+            self.assertEqual((SearchText.objects.get(path=path).seo_title, report[path]['result']), ('By an editor', 'changed during the run'))
+
+    def test_a_question_does_not_get_the_searches_for_one_that_is_held_back(self):
+        faq = f'{LIBRARY}/page/faq'
+        shown = self.record('Is overtime paid double?', source='library', source_url=f'{faq}#1')
+        self.record('Who gets a bonus?', source='library', source_url=f'{faq}#2', review_note='Check this.')
+        _, report = self.run_command('--only', 'records', '--dry-run', searches=[(faq, 'bonus eligibility', 90, 1, 0.1, 1.0), (faq, 'overtime', 90, 1, 0.1, 5.0)])
+        row = report[shown.get_absolute_url()]
+        self.assertEqual((row['result'], row['searches']), ('', 'overtime'))
 
     def test_the_admin_has_the_pages(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))

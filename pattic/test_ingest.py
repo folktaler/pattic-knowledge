@@ -10,7 +10,7 @@ from catalog.llm import LLMError
 from catalog.models import LLMRequest
 from web.templatetags.web import markdown
 
-from . import extract, privacy, questions
+from . import extract, privacy, questions, searchwords
 from .evidence import Checker, cites
 from .ingest import Ingest, is_government, name_key
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea, SourceRecord
@@ -383,6 +383,29 @@ class IngestTests(IngestTestCase):
         self.assertEqual(self.latest().title, 'Second title?')
         self.latest().save_revision(automated=True).publish()
         self.assertEqual(KnowledgeItem.objects.get().seo_title, 'For searches')
+
+    def test_a_search_title_and_description_that_the_model_wrote_go_once_the_text_changes(self):
+        for editor, left in [(False, ('', '')), (True, ('For searches', 'By an editor.'))]:
+            with self.subTest(editor=editor):
+                KnowledgeItem.objects.all().delete()
+                SourceRecord.objects.all().delete()
+                self.answers[extract.EXTRACT] = draft(title='How do we renew?', posts=[2])
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {editor}'))
+                item = self.latest()
+                item.seo_title, item.search_description = 'For searches', 'What it says.'
+                item.save_revision(automated=True)
+                KnowledgeItem.objects.update(source_values={**item.source_values, 'search': searchwords.mark(item)})
+                if editor:
+                    item = self.latest()
+                    item.search_description = 'By an editor.'
+                    item.save_revision(user=get_user_model().objects.create_user('editor'))
+                fields = lambda: (self.latest().seo_title, self.latest().search_description)
+                before = fields()
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi. {editor}', updated_at=NOW + timedelta(days=1)), force=True)
+                self.assertEqual(fields(), before)  # Read again, with the same result.
+                self.answers[extract.EXTRACT] = draft(title='How do we renew in time?', posts=[2])
+                self.run_items(self.topic(text=f'Apply under section 16, says Ravi, again. {editor}'))
+                self.assertEqual((self.latest().title, fields()), ('How do we renew in time?', left))
 
     def test_the_title_of_a_question_is_a_question(self):
         noted = 'title to check: it should be one question of up to 90 characters'
