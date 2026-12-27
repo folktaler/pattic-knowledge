@@ -546,15 +546,19 @@ class SetupTests(TestCase):
         with override_settings(PATTIC_SOURCE_URL='https://code.example/pattic'):
             self.assertContains(self.client.get('/api-mcp/'), '<a href="https://code.example/pattic">Source code</a>')
             # In the footer of every page, also of those that India Grants serves.
-            link = ('<p><a href="https://code.example/pattic">Source code</a> (AGPL-3.0). Built on '
-                    '<a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</p>')
+            link = ('<p class="text-light"><small><a href="https://code.example/pattic">Source code</a> (AGPL-3.0). Built on '
+                    '<a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</small></p>')
             for path in ['/', '/browse/', '/law/', '/saved/', '/api-mcp/', '/grants/', '/institutions/', '/calendar/', '/fields/']:
                 with self.subTest(path=path):
-                    self.assertInHTML(link, self.client.get(path).content.decode(), 1)
+                    page = self.client.get(path).content.decode()
+                    self.assertInHTML(link, page, 1)
+                    # The last two lines, below the columns: this one, then the credit.
+                    self.assertRegex(page, r'(?s)</nav>\s*</div>\s*<div class="container mt-8">\s*<p[^>]*><small><a href="https://code.example/pattic">.*?</p>'
+                                           r'\s*<p[^>]*><small><a[^>]*>A Proudly Not for profit [^<]*</a></small></p>\s*</div>\s*</footer>')
 
     def test_the_india_grants_layout_is_theirs_with_one_line_more(self):
         theirs, ours = [(settings.BASE_DIR / app / 'templates/web/base.html').read_text() for app in ('web', 'pattic')]
-        self.assertEqual(ours.replace("          {% include 'pattic/includes/source-code.html' %}\n", ''), theirs)
+        self.assertEqual(ours.replace("    {% include 'pattic/includes/source-code.html' %}\n", ''), theirs)
         self.assertNotEqual(ours, theirs)
 
 

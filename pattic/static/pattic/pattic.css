@@ -125,7 +125,6 @@ button.link {
 .home-sections > aside + div { margin-top: calc(var(--space-14) - var(--grid-gap)); }
 .index-columns { column-gap: var(--space-16); }
 .index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
-.site-footer a + p { margin-top: var(--space-4); }
 
 .details {
   margin: 0;

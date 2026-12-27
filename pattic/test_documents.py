@@ -63,8 +63,8 @@ class PagesTests(TestCase):
 
     def test_contact_and_the_footer(self):
         self.assertContains(self.client.get('/contact/'), '<a class="button" href="https://aikyamhq.com/#contact">Write to aikyam hq</a>')
-        credit = ('<p><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani '
-                  'Philanthropies</a></p>')
+        credit = ('<p class="text-light"><small><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani '
+                  'Philanthropies</a></small></p>')
         for path in ['/', '/browse/', '/contact/', '/proudly-not-for-profit/', '/grants/']:
             with self.subTest(path=path):
                 page = self.client.get(path).content.decode()

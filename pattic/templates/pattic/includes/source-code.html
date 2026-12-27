@@ -1,2 +1,5 @@
-{% load pattic %}{% source_code_url as source %}{% if source %}<p><a href="{{ source }}">Source code</a> (AGPL-3.0). Built on <a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</p>{% endif %}
-<p><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani Philanthropies</a></p>
+{# The last lines of every page's footer, full width below its columns: the source code, then the credit. #}
+{% load pattic %}<div class="container mt-8">
+  {% source_code_url as source %}{% if source %}<p class="text-light"><small><a href="{{ source }}">Source code</a> (AGPL-3.0). Built on <a href="https://git.samagata.org/mosaic/india-grants">India Grants</a> by <a href="https://mosaichq.org">Mosaic</a>.</small></p>{% endif %}
+  <p class="text-light"><small><a href="https://pattic.org/resources/">A Proudly Not for profit initiative by aikyam, Saathi &amp; Rohini Nilekani Philanthropies</a></small></p>
+</div>
