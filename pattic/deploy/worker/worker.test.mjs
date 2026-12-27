@@ -15,7 +15,7 @@ test('the lists are the table in the README, row by row', () => {
 	assert.deepEqual(paths('and below'), BELOW.map((word) => `/${word}/`));
 	assert.deepEqual(paths('exact, with and without the last `/`'), PAGES.map((word) => `/${word}/`));
 	assert.deepEqual(paths('exact'), FILES);
-	assert.deepEqual(paths('exact, unless the query has `action` or `stripe`'), ['/']);
+	assert.deepEqual(paths('exact, only `GET` and `HEAD`, unless the query has `action` or `stripe`, or a `v` that starts with `modal-portal`'), ['/']);
 	assert.deepEqual(paths('exact, and only `POST`: Ghost has a page there'), ['/newsletter/']);
 	assert.equal(TABLE.length, BELOW.length + PAGES.length + FILES.length + 2, 'a row with a match this test does not know');
 });
@@ -63,6 +63,13 @@ test('the home page is Ghost\'s only with action or stripe in the query', () => 
 		assert.equal(ours(`/browse/${query}`), true, query);
 	}
 	for (const query of ['', '?', '?utm_source=x', '?ref=action', '?actions=1', '?transaction=1', '?q=stripe']) assert.equal(ours(`/${query}`), true, query);
+});
+
+test('the previews of Ghost\'s admin get Ghost\'s home page', () => {
+	for (const method of ['POST', 'PUT', 'OPTIONS']) assert.equal(ours('/', method), false, method);
+	assert.equal(ours('/', 'HEAD'), true);
+	for (const query of ['?v=modal-portal-settings', '?v=modal-portal-offer&x=1', '?x=1&v=modal-portal-settings']) assert.equal(ours(`/${query}`), false, query);
+	for (const query of ['?v=1', '?v=', '?v=x-modal-portal', '?w=modal-portal-settings']) assert.equal(ours(`/${query}`), true, query);
 });
 
 test('/newsletter/ is ours only for POST', () => {
@@ -129,17 +136,65 @@ test('the site gives its cookies no domain, so none has to be rewritten', () => 
 	for (const name of ['../../settings.py', '../../../grants/settings.py']) assert.doesNotMatch(read(name), /COOKIE_DOMAIN/);
 });
 
-test('an error of our site is passed on, and no answer at all is a 502', async (t) => {
-	for (const path of ['/', '/compliance-calendar/', '/law/']) {
-		const failed = new Response('down', { status: 503 });
-		const calls = answering(() => failed);
-		assert.equal(await worker.fetch(new Request(`https://pattic.org${path}`)), failed);
-		assert.equal(calls.length, 1);
+const WORDS = 'We are fixing a problem. Please try again in a few minutes. The forum and the library are open.';
+
+async function isBackSoon(got, method) {
+	assert.equal(got.status, 503);
+	assert.equal(got.headers.get('Retry-After'), '300');
+	assert.equal(got.headers.get('Cache-Control'), 'no-store');
+	assert.match(got.headers.get('Content-Type'), /^text\/html/);
+	assert.equal(got.headers.has('X-Robots-Tag'), false);
+	const page = await got.text();
+	if (method === 'HEAD') return assert.equal(page, '');
+	assert.match(page, /<html lang="en">/);
+	assert.match(page, /<meta name="viewport"/);
+	assert.equal(page.match(/<title>(.*?)<\/title>/)[1], 'PATTIC will be back shortly');
+	assert.equal(page.match(/<h1>(.*?)<\/h1>/)[1], 'PATTIC will be back shortly');
+	assert.equal(page.match(/<p>(.*?)<\/p>/)[1].replace(/<.*?>/g, ''), WORDS);
+	assert.match(page, /<a href="https:\/\/forum\.pattic\.org\/">forum<\/a>/);
+	assert.match(page, /<a href="https:\/\/library\.pattic\.org\/">library<\/a>/);
+	assert.doesNotMatch(page, /<script|<link|<img|src=|url\(|@import/);
+}
+
+for (const method of ['GET', 'HEAD']) {
+	test(`${method} gets the page that says we will be back when our site is down`, async (t) => {
+		t.mock.method(console, 'error', () => {});
+		const ask = (path) => worker.fetch(new Request(`https://pattic.org${path}`, { method }));
+		for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]) {
+			const calls = answering(() => new Response('down', { status, headers: { 'X-Robots-Tag': 'noindex, nofollow' } }));
+			for (const path of ['/', '/compliance-calendar/', '/law/fcra/']) await isBackSoon(await ask(path), method);
+			assert.equal(calls.length, 3, 'Ghost is not asked');
+		}
+		answering(() => { throw new TypeError('no connection'); });
+		await isBackSoon(await ask('/'), method);
+		assert.equal(console.error.mock.callCount(), 11 * 3 + 1);
+	});
+}
+
+test('our own error pages are passed on', async () => {
+	for (const status of [400, 403, 404, 405, 500, 501]) {
+		const own = new Response('our own page', { status });
+		answering(() => own);
+		assert.equal(await worker.fetch(new Request('https://pattic.org/law/x/')), own);
 	}
+});
+
+test('other methods get the failure as it is, and a 502 when there is no answer', async (t) => {
 	t.mock.method(console, 'error', () => {});
+	const post = () => worker.fetch(new Request('https://pattic.org/newsletter/', { method: 'POST', body: 'a=1' }));
+	for (const status of [500, 502, 503, 504, 522]) {
+		const failed = new Response('down', { status });
+		answering(() => failed);
+		assert.equal(await post(), failed);
+	}
 	answering(() => { throw new TypeError('no connection'); });
-	assert.equal((await worker.fetch(new Request('https://pattic.org/'))).status, 502);
-	assert.equal(console.error.mock.callCount(), 1);
+	assert.equal((await post()).status, 502);
+});
+
+test('a failure of Ghost is left alone', async () => {
+	const failed = new Response('Ghost is down', { status: 503 });
+	answering(() => failed);
+	assert.equal(await worker.fetch(new Request('https://pattic.org/lawyers/')), failed);
 });
 
 test('a preview shows our pages with noindex, and never asks Ghost', async () => {
@@ -150,4 +205,6 @@ test('a preview shows our pages with noindex, and never asks Ghost', async () =>
 	const ghosts = await worker.fetch(new Request('https://pattic-router-preview.example.workers.dev/lawyers/'));
 	assert.equal(await ghosts.text(), 'Ghost answers this address.\n');
 	assert.equal(calls.length, 1);
+	answering(() => new Response(null, { status: 302, headers: { Location: 'https://pattic.folktaler.com/law/' } }));
+	assert.equal((await worker.fetch(new Request('http://localhost:8787/x/../law'))).headers.get('Location'), 'http://localhost:8787/law/');
 });
