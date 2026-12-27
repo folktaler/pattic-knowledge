@@ -11,14 +11,20 @@ from pattic.models import Contributor, KnowledgeItem, PublishRun
 
 NEW, WAITING, CONTRIBUTORS = GROUPS = 'New pages', 'Public pages that take their waiting draft', 'Contributors'
 MODELS = {model.__name__: model for model in (KnowledgeItem, Contributor)}
+EDITOR = 'an editor is working on it'
+LEFT = f'Left alone for now, because {EDITOR}'
 # Publishing sets these and a revision does not hold them, so an undo gives them back.
 DATES = ('first_published_at', 'last_published_at')
 
 
+def with_editor(record):
+    return bool(record.locked or record.current_workflow_state)
+
+
 def held(item, draft):
     """Why this record waits for an editor, or ''. draft is its latest one."""
-    if item.locked or item.current_workflow_state or item.latest_revision.user_id:
-        return 'an editor is working on it'
+    if with_editor(item) or item.latest_revision.user_id:
+        return EDITOR
     if not item.live and item.first_published_at:
         return 'was taken off the site'
     if item.live and not item.live_revision_id:
@@ -81,9 +87,12 @@ class Command(BaseCommand):
                 holding[reason] += 1
             else:
                 chosen[WAITING if item.live else NEW].append((item, draft))
-        for contributor in Contributor.objects.filter(live=False, needs_review=True, first_published_at=None, locked=False).exclude(
-                latest_revision=None).select_for_update().order_by('pk'):
-            chosen[CONTRIBUTORS].append((contributor, contributor.get_latest_revision_as_object()))
+        for contributor in Contributor.objects.filter(live=False, needs_review=True, first_published_at=None).exclude(
+                latest_revision=None).select_for_update(of=('self',)).select_related('latest_revision').order_by('pk'):
+            if with_editor(contributor) or contributor.latest_revision.user_id:
+                holding[EDITOR] += 1
+            else:
+                chosen[CONTRIBUTORS].append((contributor, contributor.get_latest_revision_as_object()))
         return chosen, holding
 
     def release(self, record, draft):
@@ -106,13 +115,21 @@ class Command(BaseCommand):
             raise CommandError(f'There is no run {number}.')
         if run.undone_at:
             raise CommandError(f'Run {number} was undone on {timezone.localtime(run.undone_at):%d %B %Y at %H:%M}.')
+        # The later run published on top of this one. Undone first, it gives back the pages that this one then takes back.
+        ours = {(row['model'], row['id']) for row in run.records}
+        for later in PublishRun.objects.filter(pk__gt=number, undone_at=None).order_by('-pk'):
+            if ours & {(row['model'], row['id']) for row in later.records}:
+                raise CommandError(f'Undo run {later.pk} first: it published some of the same records after run {number}. Nothing was changed.')
         done = Counter()
         for row in run.records:
             done[self.put_back(row)] += 1
-        run.undone_at = timezone.now()
-        run.save(update_fields=['undone_at'])
         for result, count in done.items():
             self.stdout.write(f'{result}: {count:,}')
+        if done[LEFT]:
+            self.stdout.write(f'Run {number} can be undone again once the editor has finished.')
+        else:
+            run.undone_at = timezone.now()
+            run.save(update_fields=['undone_at'])
         return run
 
     @staticmethod
@@ -122,17 +139,23 @@ class Command(BaseCommand):
         earlier = Revision.objects.filter(pk=row['live']).first()
         if record is None or record.live_revision_id != row['published'] or row['live'] and not earlier:
             return 'Left alone, because it was published again, taken off or deleted since'
-        latest = record.latest_revision_id
+        if with_editor(record):  # Publishing would end the editor's request for review.
+            return LEFT
+        latest, draft = record.latest_revision_id, Revision.objects.filter(pk=row['latest']).first()
+        if latest == row['published'] and not draft:
+            return 'Left alone, because the draft it was published from is gone'
+        flags = {'source_review_required': record.source_review_required} if isinstance(record, KnowledgeItem) else {}
         if earlier:
             earlier.publish()
         else:
             record.unpublish()
         if latest == row['published']:
-            draft = Revision.objects.get(pk=row['latest'])
             if not earlier:  # Lists of drafts read the table, which publishing had updated.
                 draft.as_object().save()
             Revision.objects.filter(pk=latest).delete()
             rows.filter(pk=record.pk).update(latest_revision=draft)
-        # Otherwise a later draft waits on top of the one that was published, and both stay.
-        rows.filter(pk=record.pk).update(**{name: row[name] or None for name in DATES})
+        elif not earlier and flags:  # A later draft waits on top of the one that was published. Both stay, and the lists show the later one.
+            record.get_latest_revision_as_object().save(update_fields=['kind', 'title', 'status', 'law_area'])
+        # What the source has changed since is still to check.
+        rows.filter(pk=record.pk).update(**flags, **{name: row[name] or None for name in DATES})
         return 'Back to the earlier page' if earlier else 'Off the site again'

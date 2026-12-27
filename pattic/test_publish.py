@@ -119,6 +119,73 @@ class PublishDraftsTests(IngestTestCase):
         self.assertEqual(list(public.items().values_list('title', flat=True)), ['By an editor?'])
         self.assertEqual(self.latest(pk=other.pk).title, 'Newer?')
 
+    def test_an_undo_keeps_a_change_in_the_source_to_check(self):
+        self.public_page()
+        self.publish('--apply')
+        KnowledgeItem.objects.update(source_review_required=True)
+        self.publish('--undo', str(PublishRun.objects.last().pk))
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.title, item.source_review_required), ('First title?', True))
+
+    def test_a_contributor_that_an_editor_is_working_on_waits(self):
+        self.drafted()
+        person = Contributor.objects.get()
+        draft = person.get_latest_revision_as_object()
+        draft.description = 'Half a sent'
+        draft.save_revision(user=get_user_model().objects.create_user('editor'))
+        out = self.publish('--apply')
+        self.assertIn('Contributors: 0\n', out)
+        self.assertIn('  an editor is working on it: 1\n', out)
+        self.assertFalse(Contributor.objects.get().live)
+
+    def test_a_record_off_the_site_again_is_listed_by_its_later_draft(self):
+        self.drafted(title='First title?')
+        self.publish('--apply')
+        self.drafted(title='Second title?', text='Apply under section 16, says Ravi, again.')
+        self.publish('--undo', str(PublishRun.objects.get().pk))
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.live, item.title, item.status, item.first_published_at), (False, 'Second title?', 'needs_review', None))
+
+    def test_runs_on_the_same_records_are_undone_from_the_last(self):
+        self.public_page()
+        self.publish('--apply')
+        first, second = PublishRun.objects.order_by('pk')
+        with self.assertRaisesMessage(CommandError, f'Undo run {second.pk} first'):
+            self.publish('--undo', str(first.pk))
+        self.publish('--undo', str(second.pk))
+        self.assertEqual(KnowledgeItem.objects.get().title, 'First title?')
+        self.publish('--undo', str(first.pk))
+        self.assertFalse(KnowledgeItem.objects.get().live)
+
+    def test_an_undo_waits_for_an_open_review(self):
+        call_command('setup_catalog', stdout=StringIO())
+        call_command('setup_pattic', stdout=StringIO())
+        self.public_page()
+        self.publish('--apply')
+        editor, number = get_user_model().objects.create_user('editor'), str(PublishRun.objects.last().pk)
+        changed = self.latest()
+        changed.title = 'By an editor?'
+        changed.save_revision(user=editor)
+        item = KnowledgeItem.objects.get()
+        state = item.get_workflow().start(item, editor)
+        out = self.publish('--undo', number)
+        self.assertIn('because an editor is working on it: 1\n', out)
+        self.assertIn(f'Run {number} can be undone again', out)
+        state.refresh_from_db()
+        self.assertEqual((state.status, KnowledgeItem.objects.get().title), ('in_progress', 'Second title?'))
+        state.cancel(user=editor)
+        self.assertIn('Back to the earlier page: 1\n', self.publish('--undo', number))
+        self.assertEqual((KnowledgeItem.objects.get().title, self.latest().title), ('First title?', 'By an editor?'))
+
+    def test_a_missing_draft_does_not_stop_the_undo_of_the_rest(self):
+        gone, other = self.drafted('1'), self.drafted('2')
+        self.publish('--apply')
+        gone.revisions.exclude(pk=KnowledgeItem.objects.get(pk=gone.pk).live_revision_id).delete()
+        out = self.publish('--undo', str(PublishRun.objects.get().pk))
+        self.assertIn('Left alone, because the draft it was published from is gone: 1\n', out)
+        self.assertEqual(list(public.items().values_list('pk', flat=True)), [gone.pk])
+        self.assertFalse(KnowledgeItem.objects.get(pk=other.pk).live)
+
     def test_a_later_reading_waits_as_a_draft_on_a_published_record(self):
         self.drafted(title='First title?')
         self.publish('--apply')

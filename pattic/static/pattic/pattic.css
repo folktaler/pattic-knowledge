@@ -137,7 +137,7 @@ button.link {
 /* Days gone by are grey rather than half see-through, so that they can still be read. */
 .calendar .day {
   &.outside > *, &.past time { opacity: 1; }
-  &:is(.outside, .past) time { color: var(--muted-foreground); }
+  &:is(.outside, .past):not([aria-current]) time { color: var(--muted-foreground); }
 }
 
 /* Suggestions have no institution logo to show. */

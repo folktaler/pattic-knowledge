@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from catalog import evidence
 from catalog.evidence import MONTHS, TENS, WORDS, canonical, locate
 
-VERSION = '5'  # Bump when a check or a crediting rule changes: the next run then reads every item anew, from stored answers.
+VERSION = '6'  # Bump when a check or a crediting rule changes: the next run then reads every item anew, from stored answers.
 
 # "One" that counts nothing: "one of them", "the one that applies", "a different one", "if it has one". Not "one month"
 # or "one director".
@@ -48,6 +48,8 @@ AND = r'(?:\s*(?:,|&|-|–|\band\b|\bor\b|\bto\b))+\s*'
 VERB = (r'(?=\s+(?!(?:to|and|or(?!\s+may)|for|is|was|in|by|of|if|with|on|at|as|from|until|till|before|after|when|each|every|it|the|this)\b)'
         r'[A-Za-z])')
 MAY = re.compile(rf'(?<![A-Za-z])may{VERB}|(?i:\b(?:{LAW_WORDS}|forms?|types?|category|table)\s+\d+(?:\s?\(\w+\))*\s+)May{VERB}')
+# "January 10-14, 2026": catalog.evidence takes only the day beside the month.
+DAY_RANGE = re.compile(rf'\b{MONTHS}\s*(\d{{1,2}})(?:st|nd|rd|th)?(\s*(?:[-–—&]|to|and)\s*)(\d{{1,2}})(?:st|nd|rd|th)?\b(?!\s*(?:[ap]\.?m\b|[:.]\d))', re.I)
 
 
 def months_only(text):
@@ -219,7 +221,8 @@ class Checker:
             return self.reject(name, value, 'not a date')
         if not self.has(quote):
             return self.reject(name, value, f'quote not found in the source: {quote!r}')
-        stated = {(y, d) for y, m, d in dates(quote) if m == found.month}
+        range_ends = DAY_RANGE.sub(lambda span: f'{span[1]} {span[4]}' if int(span[2]) < int(span[4]) else span[0], quote)
+        stated = {(y, d) for y, m, d in dates(quote) | dates(range_ends) if m == found.month}
         if (found.year, found.day) in stated or (None, found.day) in stated and abs(found - posted) <= timedelta(days=183):
             return found
         return self.reject(name, value, f'date not stated in the quote: {quote!r}')
@@ -232,7 +235,9 @@ class Checker:
         first, length = self.day('first day', found['first_day'], found['first_day_quote'], posted), found['length']
         if not first or length < 1 or not found['length_unit']:
             return None
-        if not self.has(found['length_quote']) or length not in figures(found['length_quote']):
+        # "A week-long course" states one week without a figure.
+        lengths = figures(found['length_quote']) | ({1} if re.search(rf'\b{found["length_unit"]}[\s-]?long\b', found['length_quote'], re.I) else set())
+        if not self.has(found['length_quote']) or length not in lengths:
             return self.reject('length', f'{length} {found["length_unit"]}', f'not stated in the quote: {found["length_quote"]!r}')
         # The longest it can take, so that nothing is called over too early.
         return first + timedelta(days=length * {'day': 1, 'week': 7, 'month': 31}[found['length_unit']] - 1)

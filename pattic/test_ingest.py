@@ -163,6 +163,24 @@ class EvidenceTests(SimpleTestCase):
         self.assertEqual(check(**weekly | {'length': 0}), ('None', 0))  # Only the start is known: no date is made up.
         self.assertEqual(check(), ('None', 0))
 
+    def test_a_range_of_days_and_a_length_in_words(self):
+        def last(quote, posted=date(2025, 12, 20), **found):
+            checker = Checker(quote)
+            empty = {name: '' for name in ('last_day', 'last_day_quote', 'first_day', 'first_day_quote', 'length_unit', 'length_quote')}
+            return str(checker.last_day({**empty, 'length': 0, **{name: quote for name in empty if name.endswith('quote')}, **found}, posted))
+        for quote in ['January 10-14, 2026', 'January 10th to 14th', 'Jan 10 – 14, 2026', 'January 10 and 14, 2026']:
+            self.assertEqual(last(quote, last_day='2026-01-14'), '2026-01-14', quote)
+            self.assertEqual(last(quote, last_day='2026-01-12'), 'None', quote)
+        self.assertEqual(last('January 10, 2026', last_day='2026-01-20'), 'None')
+        self.assertEqual(last('January 10 to 11 pm', last_day='2026-01-11'), 'None')
+        for unit, end in [('week', '2026-01-11'), ('month', '2026-02-04')]:
+            words = {'first_day': '2026-01-05', 'length': 1, 'length_unit': unit}
+            self.assertEqual(last(f'A {unit}-long course from 5 January 2026', **words), end)
+            self.assertEqual(last(f'A course from 5 January 2026, this {unit}', **words), 'None')
+
+    def test_the_model_is_asked_for_the_year_that_the_check_accepts(self):
+        self.assertIn('take the year that puts it nearest to the day the text was posted', extract.COURSE_DATES)
+
     def test_contributors_and_portals_have_to_be_named(self):
         checker = Checker('Prepared by Pacta. File on the GST portal or https://incometax.gov.in/.')
         entry = lambda name, quote='Prepared by Pacta': {'name': name, 'kind': 'organisation', 'quote': quote}

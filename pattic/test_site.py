@@ -4,7 +4,8 @@ import os
 import re
 import shutil
 import tempfile
-from datetime import timedelta
+from contextlib import contextmanager
+from datetime import date, timedelta
 from io import StringIO
 from unittest import skipUnless
 from unittest.mock import patch
@@ -24,6 +25,32 @@ from . import pdf, public
 from .choices import KIND_PATHS, Kind
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
 from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED
+
+
+@contextmanager
+def browser_page(html, device=None, answers=()):
+    """A page of the site in a real browser, with its styles and scripts and no way out. answers: {URL without its query: function(route)}."""
+    from playwright.sync_api import sync_playwright
+
+    def answer(route):
+        url = urlsplit(route.request.url)
+        if found := dict(answers).get(f'{url.scheme}://{url.netloc}{url.path}'):
+            found(route)
+        elif url.netloc != 'testserver':
+            route.abort()
+        elif url.path.startswith('/static/'):
+            route.fulfill(path=finders.find(url.path.removeprefix('/static/')))
+        else:
+            route.fulfill(body=html, content_type='text/html')
+
+    with tempfile.TemporaryDirectory() as home, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=shutil.which('chromium'), args=['--no-sandbox'], env={
+            **os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'XDG_CACHE_HOME': home})
+        page = browser.new_context(color_scheme='light', **(playwright.devices[device] if device else {})).new_page()
+        page.route('**/*', answer)
+        page.goto('http://testserver/')
+        yield page
+        browser.close()
 
 
 class SiteTestCase(TestCase):
@@ -419,39 +446,30 @@ class OtherPageTests(SiteTestCase):
 
 
 @skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
-class PhoneTests(SiteTestCase):
-    @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
+@override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
+class BrowserTests(SiteTestCase):
     def test_language_list_opens_on_screen_from_the_card(self):
-        from playwright.sync_api import sync_playwright
-
         html = self.client.get('/answers/answer/').content.decode()
-
-        def answer(route):
-            url = urlsplit(route.request.url)
-            if url.netloc != 'testserver':
-                route.abort()
-            elif url.path.startswith('/static/'):
-                route.fulfill(path=finders.find(url.path.removeprefix('/static/')))
-            else:
-                route.fulfill(body=html, content_type='text/html')
-
-        with tempfile.TemporaryDirectory() as home, sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path=shutil.which('chromium'), args=['--no-sandbox'], env={
-                **os.environ, 'HOME': home, 'XDG_CONFIG_HOME': home, 'XDG_CACHE_HOME': home})
-            page = browser.new_context(**playwright.devices['Pixel 7']).new_page()
-            page.route('**/*', answer)
-            page.goto('http://testserver/answers/answer/')
+        with browser_page(html, 'Pixel 7') as page:
             page.locator('[aria-labelledby=lang-card] [popovertarget]').tap()
             page.locator('#languages:popover-open').wait_for()
             page.wait_for_timeout(500)  # The opening animation.
             menu, header, screen = page.evaluate('''() => [...['#languages', '.site-header'].map((selector) =>
                 document.querySelector(selector).getBoundingClientRect().toJSON()), {width: innerWidth, height: innerHeight}]''')
-            browser.close()
         self.assertLess(header['bottom'], 0)  # Scrolled away, as it is for a reader at the card.
         self.assertGreater(menu['height'], 100)
         self.assertGreaterEqual(min(menu['top'], menu['left']), 0)
         self.assertLessEqual(menu['bottom'], screen['height'])
         self.assertLessEqual(menu['right'], screen['width'])
+
+    def test_today_can_be_read_among_the_days_of_the_month_before(self):
+        with patch('pattic.views.timezone.localdate', return_value=date(2026, 12, 27)):
+            html = self.client.get('/compliance-calendar/', {'month': '2027-01'}).content.decode()
+        self.assertRegex(html, r'class="day outside" aria-current="date"')
+        with browser_page(html) as page:
+            ink, paper = page.locator('.calendar .day[aria-current] time').first.evaluate(
+                '(today) => [getComputedStyle(today).color, getComputedStyle(today).backgroundColor]')
+        self.assertEqual((ink, paper), ('rgb(248, 247, 244)', 'rgb(22, 22, 22)'))
 
 
 class LookTests(SiteTestCase):
