@@ -163,14 +163,14 @@ def browse(request, kind=''):
 def home(request):
     items = public.items()
     current = public.with_details(items.filter(status=c.Status.CURRENT))
-    sources = {source: len({source_id.split('#')[0] for source_id in ids}) for source, ids in {
-        source: items.filter(source=source, status__in=DEFAULT_STATUSES).values_list('source_id', flat=True) for source in c.Source.values}.items()}
+    counts = value_counts('kind')(items.filter(status__in=DEFAULT_STATUSES))  # As the Type filter of /browse/.
     return render(request, 'pattic/home.html', {
         'due': public.by_due_date(current.filter(kind=c.Kind.DEADLINE, next_due__isnull=False))[:5],
         'answers': public.newest(current.filter(kind=c.Kind.QA, answered_at__isnull=False))[:4],
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
-        'counts': sources, 'languages': len(LANGUAGES),
-        'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
+        'languages': len(LANGUAGES),
+        'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'noun': plural if k == c.Kind.QA else plural.lower(), 'text': text, 'count': counts[k]}
+                  for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'jobs': JobListing.open_now()[:6],
         'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(), 'portal': newsletter.portal(),
