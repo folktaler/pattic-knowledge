@@ -3,6 +3,8 @@ import hashlib
 import json
 import re
 from collections import Counter
+from datetime import date
+from functools import cache
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -53,8 +55,8 @@ def digest(*parts):
 
 
 def fingerprint(item):
-    """Changes with anything the draft is made from, and with the source's own update time."""
-    return digest(item.updated_at, item.title, item.source_url, item.published_at, item.category, item.tags, item.text, item.kind,
+    """Changes with anything the draft is made from, with the source's own update time, and with the rules for reading it."""
+    return digest(VERSION, item.updated_at, item.title, item.source_url, item.published_at, item.category, item.tags, item.text, item.kind,
                   item.options, item.review, item.data)
 
 
@@ -205,9 +207,10 @@ class Ingest:
         answer['contributors'] = without_government(answer['contributors'])
         fallback, identity, askers = item.title, None, set()
         if anonymous:
-            # What an earlier reading found still identifies the asker, whether or not this one lists it.
-            earlier = SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
-            identity = privacy.Identity(item, [*answer['identifying'], *(earlier.evidence.get('details', []) if earlier else [])])
+            # What an earlier reading found still identifies the asker, whether or not this one lists it. A forced run starts
+            # without it: that is how a wrong detail is cleared.
+            earlier = None if self.force else SourceRecord.objects.filter(source=item.source, source_id=item.source_id).first()
+            identity = privacy.Identity(item, answer['identifying'], earlier.evidence.get('details', []) if earlier else [])
             fallback = self.anonymise(answer, item, identity, checker)
             # The member who asked may join the topic later under their own name; crediting them would name them.
             askers = {post.username for post in item.posts.values() if identity.is_asker(post.author, post.username)}
@@ -236,11 +239,15 @@ class Ingest:
             checker.evidence['identifying'] = identity.types()
             checker.evidence['details'] = [{'detail': detail, 'type': each} for detail, each in identity.details.items()]
             checker.notes, reason = [identity.redact(note) for note in checker.notes], identity.redact(reason)
+        # An anonymous topic always takes its new reading, so that nothing which names the asker stays.
+        reading = '' if identity else digest(VERSION, item.kind, item.options, item.review, text, item.posts, item.answered_at, item.data.get('page'))
         with transaction.atomic():
             people = {post.username: post.author for post in posts if kind and post.username not in UNCREDITED | askers}
             credits, hidden = [], any(post.username in askers for post in posts)
-            for name, each, username in [*((name, ContributorKind.PERSON, username) for username, name in people.items()),
-                                         *((entry['name'], entry['kind'], '') for entry in [*item.data.get('credits', []), *named])]:
+            wanted = [*((name, ContributorKind.PERSON, username) for username, name in people.items()),
+                      *((entry['name'], entry['kind'], '') for entry in [*item.data.get('credits', []), *named])]
+            # Nobody is added to the contributors for a reading that is not taken.
+            for name, each, username in [] if self.holds(item.source, item.source_id, reading) else wanted:
                 unsure = []
                 known = contributor(name, each, username, unsure)
                 if identity and identity.is_asker(known.name, *known.aliases):
@@ -251,9 +258,8 @@ class Ingest:
             if hidden:
                 checker.notes.append('a reply is not credited: its author could be the member who asked')
             values['credits'] = authors(item, credits, item.data.get('found') or answer['contributors']) if kind else credits
-            # An anonymous topic always takes its new reading, so that nothing which names the asker stays.
-            reading = digest(VERSION, kind, values['status'], text, item.data, item.posts, item.answered_at) if not identity else ''
-            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], reading, bool(title), identity)
+            self.save(item, item.source_id, values, [*([reason] if reason else []), *checker.notes], reading,
+                      bool(title) and not item.data.get('refused'), identity)
             self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
 
@@ -287,8 +293,11 @@ class Ingest:
         if not found:
             return self.draft(page, '', spent, reason='No questions were found on this FAQ page.')
         named = without_government(answer['contributors'])
-        # The contributors of the whole page, and whether it named any: not with their quotes, which can differ each time.
-        data = {'credits': [{'name': entry['name'], 'kind': entry['kind']} for entry in checker.contributors(named)], 'found': bool(named)}
+        credits = checker.contributors(named)
+        # The contributors of the whole page, whether it named any and whether one was refused. An author can be named anywhere on
+        # the page, so its whole text counts as what a question is read from.
+        data = {'credits': [{'name': entry['name'], 'kind': entry['kind']} for entry in credits], 'found': bool(named),
+                'refused': len(credits) < len(named), 'page': digest(source_text(page))}
         kept, locked = [], False
         for number in found:
             heading = headings[number]
@@ -326,10 +335,10 @@ class Ingest:
         answer = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.DEADLINES, extract.deadlines_schema(areas),
                           f'{text}\n\nNames used before:\n{names}' if names else text, spent)
         named = without_government(answer['contributors'])
-        credits = checker.contributors(named)
+        supported, reading = checker.contributors(named), digest(VERSION, text)
+        # Only once a deadline takes this reading: nobody is added to the contributors for one that is not taken.
+        credits = cache(lambda: authors(item, [contributor(entry['name'], entry['kind']) for entry in supported], named))
         with transaction.atomic():
-            credits = authors(item, [contributor(entry['name'], entry['kind']) for entry in credits], named)
-            reading = digest(VERSION, text, [each.pk for each in credits])
             kept = set()
             for filing in answer['filings']:
                 before, name = len(checker.notes), filing['name'].strip()
@@ -345,11 +354,13 @@ class Ingest:
                     'law_area': next((area for area in areas if area.slug == filing['law_area']), None),
                     'sections_cited': checker.sections(filing['sections'], name), 'status': Status.NEEDS_REVIEW,
                     'applies_to': checker.quoted('applies_to', filing['applies_to'], filing['applies_to_quote']),
-                    'portal': checker.portal(filing['portal'])[:500], 'due_dates': due_dates, 'credits': credits,
+                    'portal': checker.portal(filing['portal'])[:500], 'due_dates': due_dates,
+                    'credits': [] if self.holds(item.source, source_id, reading) else credits(),
                     'source_url': item.source_url, 'published_at': item.published_at}
                 kept.add(source_id)
                 try:
-                    self.save(item, source_id, values, checker.notes[before:], reading, bool(title))
+                    self.save(item, source_id, values, checker.notes[before:], reading,
+                              bool(title) and len(supported) == len(named))
                 except Locked:
                     self.counts['locked by an editor'] += 1
                     locked = True
@@ -368,15 +379,22 @@ class Ingest:
                     source_review_required=True, source_values={**record.source_values, 'missing': True})
                 self.counts['no longer on the page'] += 1
 
+    def holds(self, source, source_id, reading):
+        """Whether the record keeps its last reading, because the source and the rules are what they were then."""
+        return not self.force and bool(reading) and KnowledgeItem.objects.filter(
+            source=source, source_id=source_id, source_values__reading=reading).exists()
+
     def save(self, item, source_id, values, notes, reading='', complete=True, identity=None):
         """Write a draft on top of the latest one, leaving protected fields alone.
 
-        reading: a digest of everything the record is read from. The last reading stays as a whole, wording, credits, dates and
-        notes, while this is the same, unless the run is forced: a new prompt or law area is no news from the source. Only a
-        reading that is complete and left nothing for an editor to check is remembered, so any other one is replaced as a whole."""
+        reading: a digest of everything in the source that the record is read from, and nothing that the model returned. The last
+        reading stays as a whole, wording, credits, dates and notes, while this is the same, unless the run is forced: a new
+        prompt or law area is no news from the source. Only a reading that is complete and left nothing for an editor to check is
+        remembered, so any other one is replaced as a whole."""
         note, values = '\n'.join(notes), {**values, 'credits': list(dict.fromkeys(values['credits']))}
-        answered = (values['kind'], values['status']) == (Kind.QA, Status.NEEDS_REVIEW)
-        settled = reading if complete and not notes and values['summary'] and (values['body'] if answered else True) else ''
+        # Without an answer a question is not complete: a later reading may find one.
+        complete = complete and not notes and values['kind'] and values['summary'] and (values['kind'] != Kind.QA or values['body'])
+        settled = reading if complete else ''
         existing = KnowledgeItem.objects.select_for_update().filter(source=item.source, source_id=source_id).first()
         if existing is None:
             record = KnowledgeItem(source=item.source, source_id=source_id, live=False, review_note=note,
@@ -395,8 +413,11 @@ class Ingest:
             raise Locked
         record = existing.get_latest_revision_as_object()
         candidate, last = KnowledgeItem(), existing.source_values
-        if not self.force and reading and last.get('reading') == reading:
-            values, note, settled = {name: values[name] for name in SOURCE_FACTS if name in values}, record.review_note, reading
+        if self.holds(item.source, source_id, reading):
+            # A field that an editor changed and then gave back takes its value from the last reading again.
+            given_back = [name for name in values if name in last and name not in record.protected_fields and plain(value(record, name)) != last[name]]
+            values = {**{name: restored(name, last[name]) for name in given_back}, **{name: values[name] for name in SOURCE_FACTS if name in values}}
+            note, settled = record.review_note, reading
         # Without protected fields, a flag can only mean that the source had dropped this record, and here it is again.
         review, seen, changed = existing.source_review_required and bool(record.protected_fields), {}, False
         for name, new in values.items():
@@ -482,6 +503,18 @@ def closed(item):
 def plain(new):
     """As a JSON field gives it back."""
     return json.loads(json.dumps(new, cls=DjangoJSONEncoder))
+
+
+def restored(name, saved):
+    """A value for assign, from what plain made of it."""
+    if name == 'credits':
+        found = Contributor.objects.in_bulk(saved)
+        return [found[pk] for pk in saved if pk in found]
+    if name == 'due_dates':
+        return [(date.fromisoformat(due), label) for due, label in saved]
+    if name == 'law_area':
+        return LawArea.objects.filter(pk=saved).first()
+    return KnowledgeItem._meta.get_field(name).to_python(saved)
 
 
 def assign(record, name, new):

@@ -35,7 +35,10 @@ class Command(BaseCommand):
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
                                                                  'still answered from the stored responses, but after a change to the '
-                                                                 'prompts or law areas the drafts are worded anew.')
+                                                                 'prompts or law areas the drafts are worded anew. Also forgets which details '
+                                                                 'identified an anonymous asker in earlier readings: use it with --ids when one of '
+                                                                 'them was wrong. A record that still names an asker whom the topic no longer names '
+                                                                 'is then not found.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. No LLM calls or database writes.')
 
     def handle(self, source, limit, ids, force, dry_run, **options):

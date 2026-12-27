@@ -35,14 +35,17 @@ def is_anonymous(item):
 
 
 class Identity:
-    """What would identify the asker: details the LLM step found, and numbers and addresses the asker wrote."""
-    def __init__(self, item, found):
+    """What would identify the asker: details the LLM step found, and numbers and addresses the asker wrote.
+
+    earlier: the details of an earlier reading. They still count once the topic no longer has them, as a record may."""
+    def __init__(self, item, found, earlier=()):
         parts = POST.split(item.text)
         asked = '\n'.join([item.title, *(text for number, text in zip(parts[1::2], parts[2::2])
                                          if int(number) in item.posts and item.posts[int(number)].username == RELAY)])
         source = f' {canonical(f"{item.title} {item.text}")} '
         details = {entry['detail'].strip(): entry['type'] for entry in found
                    if canonical(entry['detail']) not in ('', canonical(RELAY)) and f' {canonical(entry["detail"])} ' in source}
+        details = {**{entry['detail']: entry['type'] for entry in earlier}, **details}
         details.update((detail, 'number_or_contact') for detail in CONTACT.findall(asked)
                        if detail not in details and not YEARS.fullmatch(detail) and not dates(detail))
         # "CA Mina Shah" is also Mina Shah. One word alone, the Rao of "Mr Rao", could be anyone's: see is_asker.

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from catalog import evidence
 from catalog.evidence import MONTHS, TENS, WORDS, canonical, locate
 
-VERSION = '1'  # Bump when a check or a crediting rule changes: pattic.ingest then takes every item's new reading.
+VERSION = '2'  # Bump when a check or a crediting rule changes: the next run then reads every item anew, from stored answers.
 
 # "One" that counts nothing: "one of them", "the one that applies", "a different one", "if it has one". Not "one month"
 # or "one director".
@@ -33,7 +33,7 @@ SPELLINGS = {'govt': 'government', 'labor': 'labour'}
 TABLE = re.compile(r'(?:^[ \t]*\|.*(?:\n|\Z))+', re.M)
 LAW_COLUMN = re.compile(r'\b(?:sections?|rules?|act)\b', re.I)
 RUPEES = re.compile(r'\b(?:Rs\.?|INR)\s*(?=\d)')  # Another way to write the source's ₹.
-RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b|\brs(?=\d)', re.I)
+RUPEE = re.compile(r'₹|\brs\b|\binr(?![a-z])|\brupees?\b|\brs(?=\d)|\d/-(?!\w)', re.I)
 RUPEES_STATED = re.compile(rf"{evidence.CURRENCIES['INR']}|\brs(?=\d)|\d/-(?!\w)", re.I)  # Also "Rs500" and "5,000/-".
 LIST_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+', re.M)
 LAW_WORDS = r'(?:sections?|sec|s|ss|u[ /]s|rules?|schedules?|articles?|regulations?|clauses?|chapters?|paras?|paragraphs?|parts?)'
