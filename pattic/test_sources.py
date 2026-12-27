@@ -10,10 +10,11 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, override_settings
 
-from .sources import SOURCES
+from .sources import SOURCES, fulltext
 from .sources.jobs import JOB
 from .sources.base import Item, NoRedirect
 from .sources.ghost import CALENDAR_TITLE, token
@@ -212,12 +213,42 @@ class BookStackTests(SourceTestCase):
         _, items = self.library([{'id': 1, 'name': 'A & B', 'html': html}, {'id': 2, 'name': 'FAQ'}, {'id': 3}])
         url = 'https://library.example.org/books/book/page/page-'
         self.assertEqual(items['library-book-1'].data, {'full_text': (
-            f'<h3><a href="{url}1">A &amp; B</a></h3>\n<h4>Part</h4><h5>Step</h5><p>See <strong>this</strong> <a href="{url}1#bkmrk-a">part</a>, '
+            f'<h3><a href="{url}1">A &amp; B</a></h3>\n<h4>Part</h4><h5>Step</h5> <p>See <strong>this</strong> <a href="{url}1#bkmrk-a">part</a>, '
             '<a href="https://library.example.org/books/x">that</a> or <a>it</a> &lt;b&gt;</p>'
             '<ol start="3" type="a"><li>Three<ul><li>Inner</li></ul></li></ol>'
-            '<div class="table"><table><tbody><tr><td colspan="2"></td><td>Cell</td></tr></tbody></table></div><hr/>\n'
+            '<div class="table"><table><tbody><tr><td colspan="2"></td><td>Cell</td></tr></tbody></table></div> <hr/>\n'
             f'<h3><a href="{url}3">Lesson 3</a></h3>\n<p>Text 3</p>')})
         self.assertEqual(items['library-page-2'].data, {})
+
+    def test_a_page_cannot_put_a_script_in_the_full_text(self):
+        attack = '><img src=x onerror=alert(1)>'
+        for html in [f'<![CDATA[{attack}]]>', f'<!--{attack}-->', f'<!DOCTYPE {attack}>', f'<!ELEMENT {attack}>', f'<?php {attack}?>', f'<![if x]{attack}<![endif]>',
+                     f'<![CDATA[<![CDATA[{attack}]]>', f'<svg><![CDATA[{attack}]]></svg>', '<img src=x onerror=alert(1)>',
+                     '<p onclick="alert(1)">x</p>', '<noscript><p title="</noscript><img src=x onerror=alert(1)>"></noscript>',
+                     '<a href="java&#9;script:alert(1)">x</a>', '<a href="data:text/html,<script>alert(1)</script>">x</a>']:
+            with self.subTest(html=html):
+                text = fulltext.page('Lesson', 'https://library.example.org/x', f'<p>Before</p>{html}<p>After</p>')
+                tags = BeautifulSoup(text, 'html.parser').find_all(True)
+                self.assertLessEqual({tag.name for tag in tags}, {'h3', 'a', 'p'})
+                self.assertLessEqual({name for tag in tags for name in tag.attrs}, {'href'})
+                self.assertNotRegex(text, r'<[!?]|<img|(?i:href="(?!https://library))')
+                self.assertTrue('Before' in text and 'After' in text)
+
+    def test_the_words_of_the_full_text_stay_apart(self):
+        for html, expected in [
+                ('<p>Section<strong>&nbsp;</strong>12A</p>', '<p>Section\xa012A</p>'),
+                ('<p>file<span> </span>Form<em><b> </b></em>10B</p>', '<p>file Form 10B</p>'),
+                ('<p>Sec<span></span>tion</p>', '<p>Section</p>'),
+                ('<p>one<img src="x.png">two</p>', '<p>one two</p>'),
+                ('One<p> </p>two', 'One two'),
+                ('<section>One</section><section>Two</section>', '<div>One</div><div>Two</div>'),
+                ('<details><summary>One</summary>Two</details>', '<div><div>One</div>Two</div>'),
+                ('<dl><dt>FCRA</dt><dd>Foreign</dd></dl>', '<dl><dt>FCRA</dt><dd>Foreign</dd></dl>'),
+                ('<p><s>1</s> <del datetime="x">2</del> <strike>3</strike> 4</p>', '<p><s>1</s> <del>2</del> <strike>3</strike> 4</p>'),
+                ('<p>By <span style="text-decoration: line-through;">30 <b>June</b></span> 31 July</p>', '<p>By <s>30 </s><b><s>June</s></b> 31 July</p>'),
+                ('<ul style="text-decoration:line-through"><li>Old</li></ul>', '<ul><li><s>Old</s></li></ul>')]:
+            with self.subTest(html=html):
+                self.assertEqual(fulltext.page('L', 'https://x.example/', html).split('</h3>\n')[1], expected)
 
     def test_drafts_and_templates_are_left_out(self):
         adapter, items = self.library([{'id': 1, 'draft': True}, {'id': 2, 'template': True}])

@@ -104,7 +104,7 @@ def _day(request, key, default=None):
 def deadlines(request):
     """One result per due date, soonest first, from today unless `from` says otherwise."""
     rows, _ = filtered(request, public.items().filter(kind=c.Kind.DEADLINE), skip=['kind'])
-    dates = public.DueDate.objects.filter(item__in=rows, due_on__gte=_day(request, 'from', timezone.localdate()))
+    dates = public.due_dates(rows).filter(due_on__gte=_day(request, 'from', timezone.localdate()))
     if until := _day(request, 'to'):
         dates = dates.filter(due_on__lte=until)
 
@@ -112,7 +112,7 @@ def deadlines(request):
         area = due.item.public_law_area
         return {'due_on': due.due_on, 'label': due.label, 'applies_to': due.item.applies_to, 'portal': due.item.portal,
                 'law_area': ref(request, area, 'law-areas') if area else None, 'record': record_ref(request, due.item)}
-    return paginate(request, dates.select_related('item__law_area').order_by('due_on', 'item__title', 'pk'), serialize)
+    return paginate(request, dates.order_by('due_on', 'item__title', 'pk'), serialize)
 
 
 def _named(request, rows):

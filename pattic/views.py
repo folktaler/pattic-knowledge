@@ -309,8 +309,7 @@ def calendar(request):
     if search.wants_suggestions(request):
         return search.respond(item_suggestions(rows, context['query']) if context['query'] else [])
     events = {}
-    for due in public.DueDate.objects.filter(item__in=rows, due_on__range=(weeks[0][0], weeks[-1][-1])).select_related(
-            'item__law_area').order_by('item__title'):
+    for due in public.due_dates(rows).filter(due_on__range=(weeks[0][0], weeks[-1][-1])).order_by('item__title'):
         # The India Grants grid prints a scheme and its organization; here they are the deadline and its law.
         area = due.item.public_law_area
         events.setdefault(due.due_on, []).append(('due', SimpleNamespace(

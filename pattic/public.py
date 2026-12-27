@@ -11,6 +11,9 @@ STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER, c.Status.SUPERSEDED]
 # What a page lists until the reader chooses other statuses.
 DEFAULT_STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER]
 
+# Only a record's own page prints the full text, which can be as long as a book. source_values holds another copy of it.
+LONG = ('full_text', 'source_values')
+
 
 def contributors():
     return Contributor.objects.filter(live=True, needs_review=False)
@@ -21,8 +24,12 @@ def law_areas():
 
 
 def items():
-    # Only a record's own page prints the full text, which can be as long as a book.
-    return KnowledgeItem.objects.filter(live=True, kind__in=c.Kind.values, status__in=STATUSES).defer('full_text')
+    return KnowledgeItem.objects.filter(live=True, kind__in=c.Kind.values, status__in=STATUSES).defer(*LONG)
+
+
+def due_dates(rows):
+    """The due dates of rows, each with its record and the record's law area."""
+    return DueDate.objects.filter(item__in=rows).select_related('item__law_area').defer(*(f'item__{name}' for name in LONG))
 
 
 def with_details(rows):

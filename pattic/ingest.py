@@ -410,10 +410,24 @@ class Ingest:
         """Records from an earlier reading that the page no longer yields wait for an editor's decision."""
         for record in KnowledgeItem.objects.filter(
                 Q(source_id=item.source_id) | Q(source_id__startswith=f'{item.source_id}#'), source=item.source).exclude(source_id__in=kept):
-            if not record.source_values.get('missing'):  # Once: an editor may have decided to keep it.
-                KnowledgeItem.objects.filter(pk=record.pk).update(
-                    source_review_required=True, source_values={**record.source_values, 'missing': True})
-                self.counts['no longer on the page'] += 1
+            self.flag(record, 'no longer on the page')
+
+    def flag_gone(self, source, read):
+        """Records whose page, book, topic or newsletter a complete run no longer found, because it was deleted or hidden."""
+        for record in KnowledgeItem.objects.filter(source=source).exclude(source_id='').defer('full_text'):
+            source_id = record.source_id.split('#')[0]  # A question or deadline goes with its page.
+            if source_id not in read and self.flag(record, 'no longer public in the source'):
+                self.notes.append((record.source_id, record.title, 'no longer public in the source'))
+                # If it comes back it is read again, also when nothing in it changed, and that takes the flag away.
+                SourceRecord.objects.filter(source=source, source_id__in=[source_id, record.source_id]).update(fingerprint='')
+
+    def flag(self, record, reason):
+        if record.source_values.get('missing'):  # Once: an editor may have decided to keep it.
+            return False
+        KnowledgeItem.objects.filter(pk=record.pk).update(
+            source_review_required=True, source_values={**record.source_values, 'missing': True})
+        self.counts[reason] += 1
+        return True
 
     def holds(self, source, source_id, reading):
         """Whether the record keeps its last reading, because the source and the rules are what they were then."""

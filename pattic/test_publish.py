@@ -106,6 +106,7 @@ class PublishDraftsTests(IngestTestCase):
         before = self.state()
         out = self.publish('--include', 'note', 'summary')
         self.assertIn('New pages: 2\n', out)
+        self.assertEqual(self.publish('--include', 'note', '--include', 'summary'), out)
         self.assertIn('Included: note, ', out)
         self.assertIn('Held back: 2\n', out)
         for name, reason in [('answer', 'answer: Q&A without a short answer'), ('unknown', 'unknown: no draft with this source ID')]:

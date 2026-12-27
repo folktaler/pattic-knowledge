@@ -52,7 +52,7 @@ class Command(BaseCommand):
             'nothing without --apply.')
 
     def add_arguments(self, parser):
-        parser.add_argument('--include', nargs='+', default=[], metavar='SOURCE_ID',
+        parser.add_argument('--include', nargs='+', action='extend', default=[], metavar='SOURCE_ID',
                             help='Also publish these records, eg: book-5, although they have a note or no summary.')
         action = parser.add_mutually_exclusive_group()
         action.add_argument('--apply', action='store_true', help='Publish them, and record the run so that it can be undone.')

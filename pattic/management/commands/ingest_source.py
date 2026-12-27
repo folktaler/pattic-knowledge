@@ -62,11 +62,13 @@ class Command(BaseCommand):
             records.filter(source_id__in=ids).update(fingerprint='')
         adapter.only = set(ids)
         ingest = Ingest(adapter, force=force or bool(not_asker or asker), not_asker=not_asker, asker=asker)
-        done, failed, in_a_row, expected = 0, [], 0, Counter()
+        done, failed, in_a_row, expected, read, complete = 0, [], 0, Counter(), set(), False
         items = adapter.calls()
         while limit is None or done < limit:
             if (item := next(items, None)) is None:
+                complete = not ids
                 break
+            read.add(item.source_id)
             if dry_run:
                 done += self.count(ingest, item, expected)
                 continue
@@ -82,6 +84,8 @@ class Command(BaseCommand):
                     break
         if hasattr(adapter, 'listed') and not dry_run:
             ingest.follow_feed(adapter.listed)
+        elif complete and not dry_run:
+            ingest.flag_gone(source, read)
         self.report(ingest, adapter, done, expected, dry_run)
         if failed:
             raise CommandError(f'Items that failed: {", ".join(failed)}')

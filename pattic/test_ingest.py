@@ -1255,6 +1255,37 @@ class IngestTests(IngestTestCase):
         for line in ('2 new or changed items', 'unchanged: 1', 'LLM calls made: 4', 'input_tokens: 40'):
             self.assertIn(line, out)
 
+    def test_a_record_waits_for_an_editor_once_its_source_is_deleted_or_hidden(self):
+        book, faq, topic = self.topic(source='library', source_id='book-5', kind='course', options=(), posts={}), self.faq(), self.topic(source_id='8')
+        self.answers[extract.SPLIT] = {'questions': [2, 4], 'contributors': []}
+        self.answers[extract.COURSE_DATES] = {'last_day': '', 'last_day_quote': '', 'first_day': '', 'first_day_quote': '', 'length': 0,
+                                              'length_unit': '', 'length_quote': ''}
+        self.run_items(topic)
+        self.command(book, faq, source='library')
+        KnowledgeItem.objects.get(source_id='book-5').latest_revision.publish()
+        flags = lambda: {item.source_id: item.source_review_required for item in KnowledgeItem.objects.all()}
+        before = flags()
+        self.assertFalse(any(before.values()))
+        children = {source_id for source_id in before if source_id.startswith(faq.source_id)}
+        self.assertTrue(children)
+        # Nobody can tell from part of the source.
+        self.command(faq, source='library', options=['--ids', faq.source_id])
+        self.command(self.topic(source='library', source_id='book-6', kind='course', options=(), posts={}), source='library', options=['--limit', '1'])
+        self.command(source='library', options=['--dry-run'])
+        self.assertFalse(any(flags().values()))
+        out, _ = self.command(source='library')
+        self.assertEqual({source_id for source_id, flag in flags().items() if flag}, children | {'book-5', 'book-6'})  # Not the forum's.
+        self.assertIn('no longer public in the source', out)
+        item = KnowledgeItem.objects.get(source_id='book-5')
+        self.assertTrue(item.live)  # Taking it off is an editor's decision.
+        item.latest_revision.publish()  # Kept on purpose, so not asked again.
+        self.command(source='library')
+        self.assertFalse(flags()['book-5'])
+        self.command(book, faq, source='library')
+        self.assertEqual({source_id for source_id, flag in flags().items() if flag}, {'book-6'})
+        self.command(faq, source='library')
+        self.assertTrue(flags()['book-5'])
+
     def test_a_failing_item_is_reported_and_tried_again_and_three_in_a_row_stop_the_run(self):
         self.answers[extract.CLASSIFY] = LLMError('HTTP 500', USAGE)
         items = [self.topic(source_id=str(n), text=str(n)) for n in range(5)]

@@ -18,7 +18,9 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
 from django.core.management import call_command
+from django.db import connection
 from django.test import RequestFactory, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -410,6 +412,13 @@ class OtherPageTests(SiteTestCase):
         self.assertNotIn('Zebra', json.dumps(pdf.card(RequestFactory().get('/'), item, 'Current', [])))
         self.assertNotContains(self.client.get('/updates/news/'), 'Full text')
 
+    def test_no_list_loads_the_text_of_whole_books(self):
+        for url in ['/', '/courses/', '/browse/?q=gst', '/law/', '/law/fcra/', '/contributors/helpful-trust/', '/feed/', '/sitemap.xml',
+                    '/compliance-calendar/', '/api/knowledge/', '/api/deadlines/', '/api/law-areas/fcra/', '/api/contributors/helpful-trust/']:
+            with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
+                self.assertEqual(self.client.get(url).status_code, 200)
+                self.assertFalse([query['sql'][:300] for query in queries if '"full_text"' in query['sql'] or '"source_values"' in query['sql']])
+
     def test_the_feed_has_the_latest_answers_and_announcements(self):
         self.item('qa', 'Waiting & open?', 'waiting', status='awaiting_answer', asked_at=timezone.now())
         self.item('qa', 'Library question?', 'library-question', source='library', source_updated_at=timezone.now())
@@ -572,6 +581,20 @@ class BrowserTests(SiteTestCase):
                 page.wait_for_load_state('networkidle')
                 self.assertEqual([page.locator(f'[data-ask] > {each}').is_visible() for each in ('iframe', 'a')],
                                  [shown == 'iframe', shown == 'a'])
+
+    def test_the_question_form_gets_the_height_that_tally_gives_it(self):
+        html = self.client.get('/ask/').content.decode()
+        tally = {'https://tally.so/widgets/embed.js': lambda route: route.fulfill(content_type='text/javascript', body='window.Tally = {loadEmbeds() {'
+                     'const frame = document.querySelector("iframe[data-tally-src]"); frame.src = frame.dataset.tallySrc; frame.style.height = "900px"; }}'),
+                 'https://tally.so/embed/nGNbap': lambda route: route.fulfill(content_type='text/html', body='<script>parent.postMessage('
+                     'JSON.stringify({event: "Tally.FormLoaded", payload: {formId: "nGNbap"}}), "*")</script>A form')}
+        for device in [None, 'Pixel 7']:
+            with self.subTest(device=device), browser_page(html, device=device, answers=tally) as page:
+                page.locator('[data-ask] > iframe').wait_for()
+                page.wait_for_load_state('networkidle')
+                self.assertEqual(page.frames[1].evaluate('innerHeight'), 900)
+                self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+                self.assertEqual(*page.evaluate('[...document.querySelectorAll("[data-ask], [data-ask] > iframe")].map((each) => Math.round(each.getBoundingClientRect().width))'))
 
     def test_what_is_under_the_pointer_can_be_read_on_paper(self):
         with browser_page(self.client.get('/').content.decode()) as page:

@@ -178,7 +178,8 @@ button.link {
   max-width: 48rem;
   margin-block-end: var(--space-14);
 
-  iframe { display: block; width: 100%; padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-large); background: #f8f7f4; color-scheme: light; }
+  /* Tally sets the height to that of the form, so the padding comes on top of it. */
+  iframe { display: block; box-sizing: content-box; width: calc(100% - 2 * var(--space-6) - 2px); padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-large); background: #f8f7f4; color-scheme: light; }
   &:not(.plain) > a { display: none; }
   &.plain > iframe { position: absolute; visibility: hidden; }  /* With its size, so that a form that comes late is laid out. */
 }
