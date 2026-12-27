@@ -65,9 +65,10 @@ class Command(BaseCommand):
         shown, waiting, sources = [], {}, Counter()
         for item in KnowledgeItem.objects.exclude(latest_revision=None).select_related('latest_revision').order_by('pk'):
             draft = item.get_latest_revision_as_object()
-            if not item.source_values.get('missing'):  # Also of a record that is held back: its page has searches for it.
+            public = item.live or not held(item, draft, item.source_id in include)
+            if public or not item.source_values.get('missing'):  # Also of a record that is held back: its page has searches for it.
                 sources[searchwords.address(draft.source_url)] += 1
-            if draft.kind and (item.live or not held(item, draft, item.source_id in include)):
+            if draft.kind and public:
                 shown.append(draft)
                 waiting[item.pk] = EDITOR if with_editor(item) or item.latest_revision.user_id else ''
         shared = {page for page, count in sources.items() if count > 1}

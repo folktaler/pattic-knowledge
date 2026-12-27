@@ -168,9 +168,10 @@ class WriteSearchFieldsTests(TestCase):
     def test_what_says_when_a_course_is(self):
         says = lambda text: bool(searchwords.WHEN.search(text) or dates(text))
         for text in ['26 Nov', 'Nov 2026', 'on Thu', 'Thurs, 4 pm', '26/11/2026', '26-11-26', '26.11.2026', '2026-11-26', '26 november', '8 May 2026',
-                     'in May', 'at 16:00', 'tomorrow', 'Register today', 'next week', 'Sign up']:
+                     'in May', 'Thu 26', '26 Nov 2026', 'on 3rd Dec', 'Sat, 26th', 'on Sat for trusts', 'at 16:00', 'tomorrow', 'Register today', 'next week', 'Sign up']:
             self.assertTrue(says(text), text)
-        for text in ['What a trust may file', 'Section 8 may apply', 'The 80:20 rule', 'Form 10B for 2025-26', 'Sundry debtors', 'Marketing', 'Decide on wages']:
+        for text in ['What a trust may file', 'Section 8 may apply', 'The 80:20 rule', 'Form 10B for 2025-26', 'Sundry debtors', 'Marketing', 'Decide on wages',
+                     'Jan Vishwas Act for non-profits', 'A webinar on Jan Vishwas Act 2023']:
             self.assertFalse(says(text), text)
 
     def test_each_kind_has_its_own_wording(self):
@@ -277,6 +278,15 @@ class WriteSearchFieldsTests(TestCase):
         _, report = self.run_command('--only', 'records', '--dry-run', searches=[(page, 'gratuity rules', 90, 1, 0.1, 1.0)])
         self.assertEqual(report[shown.get_absolute_url()]['searches'], 'gratuity rules')
         self.assertIn('rank', report[shown.get_absolute_url()]['result'])
+
+    def test_a_dropped_record_that_is_still_public_does_share_the_page(self):
+        page = f'{LIBRARY}/page/faq'
+        shown = self.record('Is overtime paid double?', source='library', source_url=page)
+        left = self.record('Who gets a bonus?', source='library', source_url=page, review_note='Check this.')
+        left.latest_revision.publish()
+        KnowledgeItem.objects.filter(pk=left.pk).update(source_values={'missing': True})
+        _, report = self.run_command('--only', 'records', '--dry-run', searches=[(page, 'bonus eligibility', 90, 1, 0.1, 1.0)])
+        self.assertEqual([report[shown.get_absolute_url()][name] for name in ('result', 'searches')], ['', ''])
 
     def test_the_admin_has_the_pages(self):
         self.client.force_login(get_user_model().objects.create_superuser('editor', 'editor@example.org', 'unused'))
