@@ -1,6 +1,6 @@
 # pattic.folktaler.com: the PATTIC test site, open to anyone who has the address and closed to search engines.
 # OWNED BY /opt/pattic-knowledge on this box; source in folktaler/pattic-knowledge, pattic/deploy/.
-# Once PATTIC_INDEXING is on, the last step of deploy.sh puts @elsewhere into the "header X-Robots-Tag" line. What the Worker asks for
+# Once PATTIC_INDEXING is on, deploy.sh puts @elsewhere into the "header X-Robots-Tag" line: as its last step the first time, in step 11 later. What the Worker asks for
 # pattic.org then goes without the header, and this address keeps it. See "Launch at pattic.org" in pattic/deploy/README.md.
 # It had a password until 27 December 2026. pattic/deploy/README.md says how to put it back.
 pattic.folktaler.com {

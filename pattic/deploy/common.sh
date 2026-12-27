@@ -7,7 +7,7 @@ DIR=/opt/pattic-knowledge
 STAMP=$(date +%Y%m%d-%H%M)
 DRY=
 STEP=
-UNCHECKED=  # Set by deploy.sh while Caddy has a file that has not passed its checks. put_back then takes it away.
+UNCHECKED=  # While Caddy has a file that has not passed its checks: the file on the box that deploy.sh's put_back then puts back.
 WORK=$(mktemp -d)
 
 finish() {

@@ -91,17 +91,31 @@ verify_let_in() {
 RELOAD="docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
 docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile"
 LAUNCH_FILE="sed 's/^\([[:space:]]*header\) X-Robots-Tag/\1 @elsewhere X-Robots-Tag/' $DIR/pattic-knowledge.caddy >$DIR/launch.caddy"
+# unchecked FILE: from here until passed, put_back puts FILE back when the script ends. A signal is only noted: if it ended the script itself,
+# that could come in the middle of put_back's start and skip it. It still ends ssh and curl, and so the step.
+unchecked() {
+    INTERRUPTED=
+    trap 'INTERRUPTED=1' HUP INT PIPE TERM
+    UNCHECKED=$1
+}
+passed() {
+    [ -z "$INTERRUPTED" ] || stop "Interrupted"
+    UNCHECKED=
+    trap - HUP INT PIPE TERM
+}
 # However the run ends, also with Ctrl-C or a lost session. So nothing here needs a terminal until the file is back.
 put_back() {
     trap '' HUP INT PIPE TERM
-    if box "cp $DIR/pattic-knowledge.caddy $CADDY/pattic-knowledge.caddy
+    if ! box "cp $UNCHECKED $CADDY/pattic-knowledge.caddy
 $RELOAD" >"$WORK/back" 2>&1; then
-        echo "Search engines are not let in. Caddy has the file from step 11 again, which sends noindex on every answer." >&2
-    else
         cat "$WORK/back" >&2
-        echo "Caddy did NOT take the checked file back. On the box, copy $DIR/pattic-knowledge.caddy to $CADDY/, then validate and reload Caddy." >&2
+        echo "Caddy did NOT take the earlier file back. On the box, copy $UNCHECKED to $CADDY/pattic-knowledge.caddy, then validate and reload Caddy." >&2
+    elif [ "$LAUNCHED" ]; then
+        echo "Caddy has the file from the start of this run again. Search engines are still let in at $PUBLIC." >&2
+    else
+        echo "Search engines are not let in. Caddy has the file from step 11 again, which sends noindex on every answer." >&2
     fi
-    echo "The new image is already the live one. The one before it is rollback-$STAMP." >&2
+    [ "$LAUNCHED" ] || echo "The new image is already the live one. The one before it is rollback-$STAMP." >&2
 }
 
 # Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
@@ -191,12 +205,19 @@ print(settings.PATTIC_PUBLIC_HOST or \"-\", settings.PATTIC_INDEXING)'")
     [[ $said =~ ^([a-z0-9.-]+)\ (True|False)$ ]] || stop "The site did not say whether search engines are let in"
     [ "${BASH_REMATCH[1]}" = - ] || PUBLIC=${BASH_REMATCH[1]}
     [ "${BASH_REMATCH[2]}" = False ] || INDEXING=1
-    # A launched site stays open to search engines during a deploy. A first launch waits for step 14.
+    # A launched site stays open to search engines during a deploy, and keeps the file it has now unless step 12 passes. A first launch
+    # waits for step 14.
     if [ "$INDEXING" ]; then
-        LAUNCHED=$(box "if grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag' $CADDY/pattic-knowledge.caddy 2>/dev/null; then echo 1; fi")
+        LAUNCHED=$(box "if grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag' $CADDY/pattic-knowledge.caddy 2>/dev/null; then
+    cp $CADDY/pattic-knowledge.caddy $DIR/start.caddy
+    echo 1
+fi")
     fi
 fi
-[ -z "$LAUNCHED" ] || FILE=launch.caddy
+if [ "$LAUNCHED" ]; then
+    FILE=launch.caddy
+    unchecked $DIR/start.caddy
+fi
 # An error in this file would stop Caddy for every site on the box at its next start. So the earlier file goes back, or this
 # one is taken away, unless Caddy accepts it.
 box "${LAUNCHED:+$LAUNCH_FILE
@@ -215,7 +236,10 @@ step "12. Verify https://$SITE"
 if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else
     verify
-    [ -z "$LAUNCHED" ] || verify_let_in
+    if [ "$LAUNCHED" ]; then
+        verify_let_in
+        passed
+    fi
 fi
 
 step "13. Keep the earlier live image as rollback-$STAMP, and make $SHA the live one"
@@ -238,16 +262,10 @@ elif [ "$LAUNCHED" ]; then
     echo "Nothing to do: they were let in before this run, and stayed so."
 elif [ "$INDEXING" ]; then
     step "14. Let search engines in at $PUBLIC"
-    # Until every check has passed, put_back runs when the script ends. A signal is only noted: if it ended the script itself, that could
-    # come in the middle of put_back's start and skip it. It still ends ssh and curl, and so the step.
-    INTERRUPTED=
-    trap 'INTERRUPTED=1' HUP INT PIPE TERM
-    UNCHECKED=1
+    unchecked $DIR/pattic-knowledge.caddy
     box "$LET_IN"
     verify_let_in
-    [ -z "$INTERRUPTED" ] || stop "Interrupted"
-    UNCHECKED=
-    trap - HUP INT PIPE TERM
+    passed
 fi
 
 step "Done"

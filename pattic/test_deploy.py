@@ -85,12 +85,12 @@ class ScriptTests(SimpleTestCase):
         return box
 
     def script(self, name, *options, folder=DEPLOY, dotenv=None, live='before', **answers):
-        """Exit code, output and the commands that ran."""
+        """Exit code, output and the commands that ran. live: the Caddy file in use at the start, or None for what the run before left."""
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
                'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '',
-               'TEST_BOX': str(self.box(live=live, dotenv=dotenv)), **answers}
+               'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
             'PATTIC_DUMP': str(self.folder / 'load.dump')})
@@ -202,8 +202,8 @@ class ScriptTests(SimpleTestCase):
 
     def test_a_launched_site_never_closes_during_a_deploy(self):
         before = self.LET_IN.replace('encode zstd gzip', 'encode gzip')
-        for wrong, code, stopped, left in [({}, 0, None, self.LET_IN), ({'ROBOTS': ''}, 1, 12, self.LET_IN), ({'BAD_PATH': '/sitemap.xml', 'CODE': '500'}, 1, 12, self.LET_IN),
-                                           ({'WORKER_ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, 1, 12, self.LET_IN), ({'INTERRUPT': 'INT'}, None, 12, self.LET_IN),
+        for wrong, code, stopped, left in [({}, 0, None, self.LET_IN), ({'ROBOTS': ''}, 1, 12, before), ({'BAD_PATH': '/sitemap.xml', 'CODE': '500'}, 1, 12, before),
+                                           ({'WORKER_ROBOTS': 'X-Robots-Tag: noindex, nofollow'}, 1, 12, before), ({'INTERRUPT': 'INT'}, None, 12, before),
                                            ({'SAYS': ''}, 1, 11, before)]:
             with self.subTest(wrong=wrong):
                 done, output, calls = self.script('deploy.sh', live=before, **{**self.LAUNCHED, **wrong})
@@ -213,6 +213,12 @@ class ScriptTests(SimpleTestCase):
                 if stopped:
                     self.assertIn(f'== {stopped}.', output)
                     self.assertNotIn(f'== {stopped + 1}.', output)
+                    self.assertEqual('Caddy has the file from the start of this run again.' in output, stopped == 12, output)
+        # A second failed run saves the good file again, not the one that failed.
+        for live in [before, None]:
+            code, _, calls = self.script('deploy.sh', live=live, **{**self.LAUNCHED, 'ROBOTS': ''})
+            self.assertEqual((code, self.live(), (self.folder / 'box/kept/earlier.caddy').read_text()), (1, before, before))
+            self.assertIn('launch.caddy pattic-knowledge.caddy', calls)
         # Refused by Caddy: the earlier file is back.
         self.assertEqual((self.script('deploy.sh', live=before, REFUSED='validate', **self.LAUNCHED)[0], self.live()), (1, before))
         # The setting is off again: the closed file.
