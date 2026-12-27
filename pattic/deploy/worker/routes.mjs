@@ -8,8 +8,12 @@ export const PAGES = ['compliance-calendar', 'ask', 'contact', 'proudly-not-for-
 export const FILES = ['/knowledge-sitemap.xml', '/robots.txt'];
 
 export function isOurs(method, { pathname, searchParams }) {
-	// Ghost's unsubscribe, sign-in and payment links come back to the home page, and Ghost's script has to finish them.
-	if (pathname === '/') return !searchParams.has('action') && !searchParams.has('stripe');
+	if (pathname === '/') {
+		// Ghost's unsubscribe, sign-in and payment links come back to the home page, and Ghost's script has to finish them.
+		// Ghost's admin makes its previews from the home page: with POST, or with ?v=modal-portal-….
+		return ['GET', 'HEAD'].includes(method) && !searchParams.has('action') && !searchParams.has('stripe')
+			&& !searchParams.get('v')?.startsWith('modal-portal');
+	}
 	if (pathname === '/newsletter/') return method === 'POST'; // Ghost has a page there.
 	if (FILES.includes(pathname)) return true;
 	const [, word, ...rest] = pathname.split('/');
