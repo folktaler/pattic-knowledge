@@ -20,6 +20,7 @@ export default {
 		const asked = new Request(new URL(url.pathname + url.search, ORIGIN), request);
 		asked.headers.set('X-Pattic-Host', PUBLIC_HOST); // Without it the site answers with noindex.
 		const reads = ['GET', 'HEAD'].includes(request.method);
+		const robots = reads && url.pathname === '/robots.txt';
 		const init = { redirect: 'manual' };
 		let answer, problem, timer;
 		// PDFs, the API and MCP may take longer.
@@ -31,7 +32,7 @@ export default {
 		try {
 			answer = await fetch(asked, init);
 			// A 503 for a PDF is the site's own page: only the PDF service is down.
-			if (isDown(answer.status) && !(answer.status === 503 && url.pathname.endsWith('.pdf'))) problem = `status ${answer.status}`;
+			if (robots ? answer.status !== 200 : isDown(answer.status) && !(answer.status === 503 && url.pathname.endsWith('.pdf'))) problem = `status ${answer.status}`;
 		} catch (error) {
 			answer = new Response('502 Bad Gateway\n', { status: 502, headers: { 'Cache-Control': 'no-store' } });
 			problem = String(error);
@@ -39,11 +40,11 @@ export default {
 			clearTimeout(timer); // The signal would also cut off a page that is still on its way to a slow reader.
 		}
 		if (problem) {
-			console.error(JSON.stringify({ message: 'The knowledge site is down', path: url.pathname, problem }));
+			console.error(JSON.stringify({ message: 'The knowledge site failed', path: url.pathname, problem }));
 			if (reads) {
 				// An error here would stop search engines on all of pattic.org, and Ghost has a robots.txt of its own.
-				if (url.pathname === '/robots.txt') return askGhost();
-				answer = backSoon(request.method, url.pathname);
+				if (robots) return askGhost();
+				answer = backSoon(request.method, url);
 			}
 		}
 
