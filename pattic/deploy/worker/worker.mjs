@@ -1,6 +1,6 @@
 // Sends the addresses of the knowledge site to it, and leaves every other address of pattic.org with Ghost. See README.md.
 import { backSoon } from './back-soon.mjs';
-import { isOurs } from './routes.mjs';
+import { isForums, isOurs } from './routes.mjs';
 
 const PUBLIC_HOST = 'pattic.org';
 const ORIGIN = 'https://pattic.folktaler.com';
@@ -12,6 +12,8 @@ const isDown = (status) => [502, 503, 504].includes(status) || (status >= 520 &&
 export default {
 	async fetch(request) {
 		const url = new URL(request.url);
+		if (isForums(url)) return Response.redirect(`https://forum.pattic.org${url.pathname}`, 301); // Without the query, as before.
+
 		// Only a preview has another host: the route is pattic.org/*.
 		const preview = url.hostname !== PUBLIC_HOST;
 		const askGhost = () => preview ? new Response('Ghost answers this address.\n', { headers: { 'X-Robots-Tag': 'noindex, nofollow' } }) : fetch(request);

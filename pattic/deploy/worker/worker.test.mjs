@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
-import { BELOW, FILES, PAGES, isOurs } from './routes.mjs';
+import { BELOW, FILES, FORUM, PAGES, isForums, isOurs } from './routes.mjs';
 import worker from './worker.mjs';
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
@@ -77,6 +77,15 @@ test('/newsletter/ is ours only for POST', () => {
 	assert.equal(ours('/newsletter/', 'POST'), true);
 });
 
+test('the forum list is the one of the Worker before, and none of our addresses begins with one of them', () => {
+	const list = read('legacy/pattic-org-forum.js').match(/discoursePaths = \[(.*?)\]/s)[1];
+	assert.deepEqual(FORUM, [...list.matchAll(/'(.*?)'/g)].map(([, start]) => start));
+	for (const path of ['/', '/newsletter/', ...FILES, ...[...BELOW, ...PAGES].flatMap((word) => [`/${word}`, `/${word}/`, `/${word}/t/x/`])]) {
+		assert.equal(isForums({ pathname: path }), false, path);
+		for (const start of FORUM) assert.equal(start.startsWith(path) && path !== '/', false, `${start} is below ${path}`);
+	}
+});
+
 // The Worker itself, with fetch replaced.
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -88,6 +97,30 @@ function answering(answer) {
 		return answer();
 	};
 	return calls;
+}
+
+for (const start of FORUM) {
+	test(`${start} goes to the forum as before`, async () => {
+		const calls = answering(() => new Response('x'));
+		// The Worker before, run as it is, says what is right.
+		let handler;
+		new Function('addEventListener', read('legacy/pattic-org-forum.js'))((_, listener) => { handler = listener; });
+		const before = (request) => new Promise((resolve) => handler({ request, respondWith: resolve }));
+		for (const path of [start, `${start}x/12?page=2&q=a`, `${start}%20a//b`]) {
+			for (const method of ['GET', 'HEAD', 'POST']) {
+				const ask = () => new Request(`https://pattic.org${path}`, { method });
+				const [got, old] = [await worker.fetch(ask()), await before(ask())];
+				assert.equal(got.status, 301);
+				assert.equal(got.headers.get('Location'), `https://forum.pattic.org${path.split('?')[0]}`);
+				assert.deepEqual([got.status, [...got.headers]], [old.status, [...old.headers]]);
+			}
+		}
+		assert.equal(calls.length, 0);
+		for (const path of [`/x${start}`, start.slice(0, -1)]) {
+			await worker.fetch(new Request(`https://pattic.org${path}`));
+			assert.equal(calls.at(-1).request.url, `https://pattic.org${path}`, 'Ghost is asked');
+		}
+	});
 }
 
 test('a request for Ghost goes on as the same object, and its answer comes back as the same object', async () => {

@@ -7,6 +7,10 @@ export const BELOW = ['answers', 'updates', 'deadlines', 'courses', 'concepts', 
 export const PAGES = ['compliance-calendar', 'ask', 'contact', 'proudly-not-for-profit', 'saved', 'api-mcp', 'knowledge-feed'];
 export const FILES = ['/knowledge-sitemap.xml', '/robots.txt'];
 
+// The old addresses of the forum. The list and the rule are the ones of the Worker that held the route before: legacy/pattic-org-forum.js.
+export const FORUM = ['/t/', '/c/', '/u/', '/g/', '/tags/', '/login', '/signup', '/search', '/latest/', '/top/', '/badges/', '/admin/'];
+export const isForums = ({ pathname }) => FORUM.some((start) => pathname.startsWith(start));
+
 export function isOurs(method, { pathname, searchParams }) {
 	if (pathname === '/') {
 		// Ghost's unsubscribe, sign-in and payment links come back to the home page, and Ghost's script has to finish them.
