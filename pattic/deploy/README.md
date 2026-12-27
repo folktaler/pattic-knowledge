@@ -34,7 +34,7 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## Verify
 
-`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each, or on none once `PATTIC_INDEXING` is on. By hand, also open a record and use "Download PDF".
+`deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. Once `PATTIC_INDEXING` is on, also `/robots.txt`, and no such header on what the Worker asks for. By hand, also open a record and use "Download PDF".
 
 ## Launch at pattic.org
 
@@ -128,17 +128,25 @@ docker tag pattic-knowledge:rollback-<date-time> pattic-knowledge:live
 cd /opt/pattic-knowledge && docker compose up -d --no-build --wait
 ```
 
-A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back. If the deploy stopped at its checks, it has put the Caddy file back itself.
+A deploy that stops before its last step leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back. If the deploy that turned `PATTIC_INDEXING` on stopped at its checks, it has put the earlier Caddy file back itself. After any other one Caddy keeps the new file. The last lines of the output say which file Caddy has and whether the site sends noindex.
 
-The Caddy file from before the last deploy is `/opt/pattic-knowledge/earlier.caddy`. Put it back too when you go back past a change of that file or of `PATTIC_INDEXING`:
+The Caddy file from before the last deploy is `/opt/pattic-knowledge/earlier.caddy`. Put it back too when you go back past a change of that file or of `PATTIC_INDEXING`. If that deploy put the password back, this takes it off again.
 
 ```sh
-cp /opt/pattic-knowledge/earlier.caddy /opt/scribe/caddy.d/pattic-knowledge.caddy
-docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile
-docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+cd /opt/scribe/caddy.d
+cp pattic-knowledge.caddy /opt/pattic-knowledge/current.caddy
+cp /opt/pattic-knowledge/earlier.caddy pattic-knowledge.caddy
+if docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
+        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; then
+    echo 'Caddy has the earlier file.'
+else
+    cp /opt/pattic-knowledge/current.caddy pattic-knowledge.caddy
+    echo 'Caddy refused the earlier file. The current one is back.'
+fi
+grep 'header.* X-Robots-Tag' pattic-knowledge.caddy
 ```
 
-Reload only if `validate` accepts the configuration. After a launch, take the Worker's route away before you go back to an image from before it.
+The last command shows `header X-Robots-Tag "noindex, nofollow"` when the site sends noindex on every answer, and `header @elsewhere …` when the Worker's requests go without it. After a launch, take the Worker's route away before you go back to an image from before it.
 
 This restores the code only. Before every deploy and load the database is saved in `/opt/pattic-knowledge/backups/`. To put one back, copy it to the mini and run `PATTIC_DUMP=<file> pattic/deploy/load-data.sh --force`.
 

@@ -12,8 +12,8 @@ PATTIC_PUBLIC_HOST = os.getenv('PATTIC_PUBLIC_HOST', '')
 if PATTIC_PUBLIC_HOST:
     ALLOWED_HOSTS = [*ALLOWED_HOSTS, PATTIC_PUBLIC_HOST]  # noqa: F405
     CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, f'https://{PATTIC_PUBLIC_HOST}']  # noqa: F405
-# "on" opens the site to search engines: /robots.txt answers, and deploy.sh leaves the noindex header out of the Caddy file. It has no
-# effect without the official host, or search engines would list the test address.
+# "on" opens the official host to search engines: /robots.txt answers, and deploy.sh changes the Caddy file so that what the Worker asks for
+# goes without the noindex header. The test address keeps it. It has no effect without the official host.
 PATTIC_INDEXING = bool(PATTIC_PUBLIC_HOST) and os.getenv('PATTIC_INDEXING', '') == 'on'
 
 # Where the source of this deployment can be downloaded. The AGPL asks for it once a changed version is public. The

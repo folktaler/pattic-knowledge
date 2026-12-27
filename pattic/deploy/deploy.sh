@@ -190,11 +190,28 @@ fi"
 step "12. Verify https://$SITE"
 if [ "$DRY" ]; then echo "  200, PATTIC and the link to the source code on the home page, its styles, the sitemap. X-Robots-Tag on each"
 else
+    # For one case only: this run let search engines in, and the file before it did not. Never over a file that asks for a password.
     UNDO="cd $CADDY
-[ -e $DIR/earlier.caddy ] || exit 0
+says() {
+    if grep -q '^[[:space:]]*header X-Robots-Tag ' pattic-knowledge.caddy; then echo \"\$1 The site sends noindex on every answer.\"
+    elif grep -q '^[[:space:]]*header @elsewhere X-Robots-Tag ' pattic-knowledge.caddy; then
+        echo \"\$1 The site sends noindex on every answer, except to the Worker for pattic.org.\"
+    else echo \"\$1 The site does not send noindex.\"; fi
+}
+if [ ! -e $DIR/earlier.caddy ] || ! grep -q '^[[:space:]]*header X-Robots-Tag ' $DIR/earlier.caddy ||
+        grep -qE '^[[:space:]]*(header X-Robots-Tag |basic_auth)' pattic-knowledge.caddy; then
+    says 'Caddy keeps the file of this run.'
+    exit 0
+fi
+cp pattic-knowledge.caddy $DIR/current.caddy
 cp $DIR/earlier.caddy pattic-knowledge.caddy
-docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile
-echo 'Caddy has the file from before this run again'"
+if docker exec directus-caddy-1 caddy validate --config /etc/caddy/Caddyfile &&
+        docker exec directus-caddy-1 caddy reload --config /etc/caddy/Caddyfile; then
+    says 'Caddy has the file from before this run again.'
+else
+    cp $DIR/current.caddy pattic-knowledge.caddy
+    says 'Caddy refused the file from before this run and keeps the file of this run.'
+fi"
     verify
     UNDO=
 fi

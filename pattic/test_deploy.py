@@ -125,13 +125,58 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
 
-    def test_a_deploy_that_fails_its_checks_puts_the_earlier_caddy_file_back(self):
-        back = 'cp /opt/pattic-knowledge/earlier.caddy pattic-knowledge.caddy\ndocker exec directus-caddy-1 caddy reload'
+    def after_failed_checks(self, new, earlier, refuses=False):
+        """What the box says and which file Caddy then has, once a deploy has failed its checks. It runs what the box was sent."""
+        calls = self.script('deploy.sh', BAD_PATH='/sitemap.xml', CODE='500')[2]
+        box = Path(tempfile.mkdtemp(dir=self.folder))
+        script = calls.split('set -euo pipefail\n')[-1].replace('/opt/scribe/caddy.d', str(box)).replace('/opt/pattic-knowledge', str(box))
+        live = box / 'pattic-knowledge.caddy'
+        live.write_text(new)
+        if earlier:
+            (box / 'earlier.caddy').write_text(earlier)
+        (box / 'docker').write_text(f'#!/bin/bash\necho "$*" >>{box}/calls\ncase "$*" in *validate*) exit {int(refuses)} ;; esac\n')
+        (box / 'docker').chmod(0o755)
+        done = subprocess.run(['bash', '-c', f'set -euo pipefail\n{script}'], capture_output=True, text=True, check=True, env={
+            'PATH': f'{box}:{os.environ["PATH"]}'})
+        asked = (box / 'calls').read_text() if (box / 'calls').exists() else ''
+        return done.stdout.strip(), live.read_text(), [word for word in ('validate', 'reload') if word in asked]
+
+    def test_failed_checks_take_back_only_a_file_that_let_search_engines_in(self):
+        closed = (DEPLOY / 'pattic-knowledge.caddy').read_text()
+        let_in = closed.replace('\theader X-Robots-Tag', '\theader @elsewhere X-Robots-Tag')
+        password = '\tbasic_auth {\n\t\timport users.inc\n\t}\n'
+        everywhere, but_the_worker = 'The site sends noindex on every answer.', 'The site sends noindex on every answer, except to the Worker for pattic.org.'
+        for name, new, earlier, refuses, said, left, asked in [
+                ('let in', let_in, closed, False, f'Caddy has the file from before this run again. {everywhere}', closed, ['validate', 'reload']),
+                ('refused', let_in, closed, True, f'Caddy refused the file from before this run and keeps the file of this run. {but_the_worker}', let_in, ['validate']),
+                ('password', closed + password, closed, False, f'Caddy keeps the file of this run. {everywhere}', closed + password, []),
+                ('password and let in', let_in + password, closed, False, f'Caddy keeps the file of this run. {but_the_worker}', let_in + password, []),
+                ('no change', closed, closed, False, f'Caddy keeps the file of this run. {everywhere}', closed, []),
+                ('let in before', let_in, let_in, False, f'Caddy keeps the file of this run. {but_the_worker}', let_in, []),
+                ('taken back', closed, let_in, False, f'Caddy keeps the file of this run. {everywhere}', closed, []),
+                ('first deploy', let_in, None, False, f'Caddy keeps the file of this run. {but_the_worker}', let_in, [])]:
+            with self.subTest(name):
+                self.assertEqual(self.after_failed_checks(new, earlier, refuses), (said, left, asked))
+
+    def test_a_deploy_touches_the_caddy_file_again_only_after_failed_checks(self):
         code, output, calls = self.script('deploy.sh', BAD_PATH='/sitemap.xml', CODE='500')
         self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
-        self.assertGreater(calls.index(back), calls.index('/sitemap.xml'))
+        self.assertGreater(calls.index('current.caddy'), calls.index('/sitemap.xml'))
         for answers in [{}, {'SAYS': ''}]:  # All is well, or the file was not in place yet.
-            self.assertNotIn(back, self.script('deploy.sh', **answers)[2])
+            self.assertNotIn('current.caddy', self.script('deploy.sh', **answers)[2])
+
+    def test_the_way_back_in_the_readme_never_leaves_a_refused_file(self):
+        script = next(part for part in re.findall(r'(?s)```sh\n(.*?)```', (DEPLOY / 'README.md').read_text()) if 'earlier.caddy' in part)
+        for refuses, left, said in [(0, 'header X-Robots-Tag "earlier"', 'Caddy has the earlier file.'),
+                                    (1, 'header @elsewhere X-Robots-Tag "current"', 'Caddy refused the earlier file. The current one is back.')]:
+            box = Path(tempfile.mkdtemp(dir=self.folder))
+            (box / 'pattic-knowledge.caddy').write_text('header @elsewhere X-Robots-Tag "current"')
+            (box / 'earlier.caddy').write_text('header X-Robots-Tag "earlier"')
+            (box / 'docker').write_text(f'#!/bin/bash\nexit {refuses}\n')
+            (box / 'docker').chmod(0o755)
+            there = script.replace('/opt/scribe/caddy.d', str(box)).replace('/opt/pattic-knowledge', str(box))
+            done = subprocess.run(['bash', '-c', there], capture_output=True, text=True, check=True, env={'PATH': f'{box}:{os.environ["PATH"]}'})
+            self.assertEqual(done.stdout.splitlines(), [said, left])
 
     def test_the_noindex_header_goes_only_for_the_official_host_and_once_the_site_says_so(self):
         live, takes_out = 'docker tag .*pattic-knowledge:live', re.compile(r"(?m)^sed -i ('.*?X-Robots-Tag.*?') ")
