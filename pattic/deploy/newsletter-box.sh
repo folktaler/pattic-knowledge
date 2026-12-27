@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Switches the newsletter box on the home page of https://pattic.folktaler.com on or off. Run it on the mini. It prints no key.
-#   newsletter-box.sh on    refuses when the site that runs does not hold the consent line; takes the keys out again if a check fails
+#   newsletter-box.sh on    refuses unless the last deploy passed and its site holds the consent line; takes the keys out again if a check fails
 #   newsletter-box.sh off   the card links to Ghost's own sign-up again
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
@@ -37,6 +37,11 @@ case "$#$*" in
         site_key=$(json "$KEYS" site_key)
         secret=$(json "$KEYS" secret)
         [[ $site_key =~ ^[A-Za-z0-9_-]+$ && $secret =~ ^[A-Za-z0-9_-]+$ ]] || stop "The keys in $KEYS do not look like keys. Nothing was changed."
+        # Else a later start without PATTIC_IMAGE, as in load-data.sh, could show the box from an image without the line.
+        box "running=\$(docker inspect -f '{{.Image}}' pattic-knowledge)
+live=\$(docker image inspect -f '{{.Id}}' pattic-knowledge:live)
+[ \"\$running\" = \"\$live\" ]" ||
+            stop "The image that runs is not the live one, so the last deploy did not pass, or the box could not be asked. Finish that deploy or roll it back first. Nothing was changed."
         box "cd $DIR
 docker compose exec -T pattic-knowledge grep -qF '$CONSENT' pattic/templates/pattic/home.html" ||
             stop "The site that runs does not hold the consent line, or could not be asked. Run deploy.sh first. Nothing was changed."

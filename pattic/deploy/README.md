@@ -115,7 +115,7 @@ It is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TU
 pattic/deploy/newsletter-box.sh on    # or off
 ```
 
-It changes nothing when the site that runs does not hold the consent line. It says that the box is on only once the home page shows both the box and that line. If a check fails or the run is interrupted, it takes the keys out again, and its last lines say whether that worked. Later deploys keep the box as it is.
+It changes nothing when the site that runs does not hold the consent line, or is not the live image because the last deploy did not pass: finish that deploy or roll it back first. It says that the box is on only once the home page shows both the box and that line. If a check fails or the run is interrupted, it takes the keys out again, and its last lines say whether that worked. Later deploys keep the box as it is.
 
 A sign-up is a real one, on the test address too: Ghost emails the person a link to confirm it.
 

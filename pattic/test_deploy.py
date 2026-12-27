@@ -300,10 +300,12 @@ printf '%s %s\\n' "$name" "$*" >>"$CALLS"
 keys=$(grep -c '^PATTIC_TURNSTILE_[A-Z_]*=.' "$TEST_BOX/.env")
 case "$name $*" in
     ssh*)
-        [ "$FAILS" != undo ] || case "$*" in *TURNSTILE*'cat; }'*|*'grep -qF'*) ;; *) exit 255 ;; esac
+        [ "$FAILS" != undo ] || case "$*" in *TURNSTILE*'cat; }'*|*'grep -qF'*|*'image inspect'*) ;; *) exit 255 ;; esac
         script=${*: -1}
         exec bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX}" ;;
     docker*'grep -qF'*) [ "$FAILS" != old ] && grep -qF "$7" "$TEMPLATE" ;;
+    docker*'image inspect'*) if [ "$FAILS" = 'no live image' ]; then exit 1; fi; echo sha256:live ;;
+    docker*'{{.Image}}'*) case "$FAILS" in 'failed deploy') echo sha256:new ;; 'no container') exit 1 ;; *) echo sha256:live ;; esac ;;
     docker*inspect*) echo running-image ;;
     docker*' up '*)
         echo "image $PATTIC_IMAGE, $keys keys" >>"$CALLS"
@@ -358,8 +360,9 @@ class NewsletterBoxTests(SimpleTestCase):
                 self.assertLess(calls.rindex('cache.clear()'), calls.index('curl '))
                 self.assertEqual((self.folder / 'box/.env').stat().st_mode & 0o777, 0o600)
 
-    def test_nothing_changes_without_the_consent_line_or_the_keys(self):
-        for wrong, said in [({'fails': 'old'}, 'does not hold the consent line'), ({'keys': '{"site_key": "0xSITE"}'}, 'KeyError'),
+    def test_nothing_changes_without_a_passed_deploy_the_consent_line_or_the_keys(self):
+        for wrong, said in [*(({'fails': fails}, 'Finish that deploy or roll it back first.') for fails in ['failed deploy', 'no live image', 'no container']),
+                            ({'fails': 'old'}, 'does not hold the consent line'), ({'keys': '{"site_key": "0xSITE"}'}, 'KeyError'),
                             ({'keys': '{"site_key": "0xSITE", "secret": ""}'}, 'do not look like keys')]:
             with self.subTest(wrong=wrong):
                 code, output, calls, dotenv = self.script('on', **wrong)
