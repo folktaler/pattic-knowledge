@@ -12,12 +12,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from catalog.models import InformationPage, PipelineSettings
 
+from . import pdf, public
 from .choices import KIND_PATHS, Kind
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
 from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED
@@ -287,6 +288,67 @@ class BrowseTests(SiteTestCase):
                          ['Can a trust use FCRA funds abroad?'])
 
 
+class OverTests(SiteTestCase):
+    """A course or webinar whose last day has passed says so in words wherever it appears."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        now = timezone.now()
+        days = lambda n: cls.today + timedelta(days=n)
+        cls.over = cls.item('course', 'Webinar held', 'held', law_area=cls.gst, ends_on=days(-1), published_at=now)
+        cls.last = cls.item('course', 'Webinar today', 'last-day', law_area=cls.gst, ends_on=days(0), published_at=now - timedelta(days=2))
+        cls.dated = cls.item('course', 'Webinar to come', 'to-come', law_area=cls.gst, ends_on=days(9), published_at=now - timedelta(days=3))
+
+    BADGE = '<span class="badge" data-variant="secondary">Over</span>'
+    SENTENCE = 'This course or webinar is over'
+
+    def test_its_page_says_so_from_the_day_after(self):
+        response = self.client.get('/courses/held/')
+        self.assertContains(response, self.SENTENCE)
+        self.assertContains(response, '<dd class="stat mb-2">Over</dd>')
+        self.assertNotContains(response, '>Current<')
+        for slug in ['last-day', 'to-come', 'gst-basics']:
+            response = self.client.get(f'/courses/{slug}/')
+            self.assertNotContains(response, self.SENTENCE)
+            self.assertContains(response, '<dd class="stat mb-2">Current</dd>')
+
+    def test_every_list_says_so_and_a_date_on_another_kind_means_nothing(self):
+        self.item('announcement', 'Once a course', 'once-a-course', law_area=self.gst, ends_on=self.today - timedelta(days=5))
+        for url in ['/courses/', '/browse/', '/law/gst/', '/browse/?q=webinar']:
+            self.assertContains(self.client.get(url), self.BADGE, 1, msg_prefix=url)
+        KnowledgeItem.objects.filter(slug='gst-basics').delete()  # Leaves room for it among the three related records.
+        self.assertContains(self.client.get('/courses/last-day/'), self.BADGE, 1)
+        found = {row['title']: row['subtitle'] for row in self.client.get('/browse/suggest/', {'q': 'webinar'}).json()}
+        self.assertEqual((found['Webinar held'], found['Webinar to come']), ('Course · GST · Over', 'Course · GST'))
+
+    def related(self, url):
+        return self.client.get(url).context['related']
+
+    def test_those_that_are_over_come_last_among_courses_and_related_records(self):
+        order = lambda **params: [item.slug for item in self.client.get('/courses/', params).context['results']]
+        self.assertEqual(order(), ['last-day', 'to-come', 'gst-basics', 'held'])
+        self.assertEqual(order(sort='newest')[0], 'held')
+        self.assertEqual([item.slug for item in self.related('/updates/news/')][0], 'last-day')
+
+    def test_structured_data_api_and_mcp_say_the_same_as_the_page(self):
+        for slug, over in [('held', True), ('last-day', False), ('to-come', False), ('gst-basics', None)]:
+            course = next(row for row in self.ld(self.client.get(f'/courses/{slug}/')) if row['@type'] == 'Course')
+            self.assertEqual(course.get('creativeWorkStatus'), 'Over' if over else None, slug)
+            self.assertIs(self.client.get(f'/api/knowledge/{slug}/').json()['over'], over, slug)
+            self.assertIs(self.tool('get_record', slug=slug)['structuredContent']['over'], over, slug)
+        self.assertIsNone(self.client.get('/api/knowledge/answer/').json()['over'])
+
+    def test_the_pdf_says_so(self):
+        request = RequestFactory().get('/')
+        data = {}
+        with patch('pattic.pdf.render', side_effect=lambda request, item, status, related: data.update(pdf.card(request, item, status, related)) or b'%PDF'):
+            self.client.get('/courses/held.pdf')
+            self.assertIn({'label': 'Status', 'value': 'Over', 'note': ''}, data['boxes'])
+        rows = public.with_details(public.items().filter(slug='held'))
+        item = public.with_details(public.items()).get(slug='news')
+        self.assertIn('Course: Webinar held (over)', pdf.card(request, item, 'Current', rows)['sections'][-1]['lines'])
+
+
 class OtherPageTests(SiteTestCase):
     def test_calendar_shows_each_due_date_on_its_day(self):
         day = self.today + timedelta(days=10)
@@ -303,15 +365,20 @@ class OtherPageTests(SiteTestCase):
         response = self.client.get('/contributors/helpful-trust/')
         self.assertContains(response, 'Members: <a href="/contributors/asha-rao/">Asha Rao</a></p>')
 
-    def test_home_links_open_jobs_to_aikyam_jobs(self):
+    def test_open_jobs_have_a_page_that_the_footer_links_to(self):
         now = timezone.now()
         for number, fields in enumerate([{}, {'closes_at': now - timedelta(days=1)}, {'left_feed_at': now}, {'live': False}]):
             JobListing.objects.create(source_id=str(number), title=f'Accountant {number}', area='accounts',
                                       source_url=f'https://aikyamjobs.org/jobs/{number}', **fields)
-        response = self.client.get('/')
+        response = self.client.get('/jobs/')
         self.assertContains(response, 'href="https://aikyamjobs.org/jobs/0"')
         for number in '123':
             self.assertNotContains(response, f'Accountant {number}')
+        home = self.client.get('/').content.decode()
+        self.assertNotIn('Accountant', home)
+        self.assertIn('<a href="/jobs/">Finance jobs</a>', home.partition('<footer class="site-footer">')[2])
+        JobListing.objects.all().delete()
+        self.assertContains(self.client.get('/jobs/'), 'No open jobs at the moment.')
 
     @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-home'}})
     def test_home_is_kept_for_ten_minutes_for_visitors_only(self):

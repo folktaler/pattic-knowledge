@@ -2,7 +2,7 @@
 
 A fact is kept only when the source states it. Each check adds a note for every fact it refuses."""
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -208,6 +208,34 @@ class Checker:
             self.reject('portal', value, 'not found in the source')
             return ''
         return value
+
+    def day(self, name, value, quote, posted):
+        """A day that the quote gives. Without a year there, it is the one nearest to the day the text was posted."""
+        if not value.strip():
+            return None
+        try:
+            found = date.fromisoformat(value)
+        except ValueError:
+            return self.reject(name, value, 'not a date')
+        if not self.has(quote):
+            return self.reject(name, value, f'quote not found in the source: {quote!r}')
+        stated = {(y, d) for y, m, d in dates(quote) if m == found.month}
+        if (found.year, found.day) in stated or (None, found.day) in stated and abs(found - posted) <= timedelta(days=183):
+            return found
+        return self.reject(name, value, f'date not stated in the quote: {quote!r}')
+
+    def last_day(self, found, posted):
+        """The last day of a course: as stated, or else from its first day and its length when both are stated."""
+        self.evidence['course_dates'] = found
+        if found['last_day'].strip():
+            return self.day('last day', found['last_day'], found['last_day_quote'], posted)
+        first, length = self.day('first day', found['first_day'], found['first_day_quote'], posted), found['length']
+        if not first or length < 1 or not found['length_unit']:
+            return None
+        if not self.has(found['length_quote']) or length not in figures(found['length_quote']):
+            return self.reject('length', f'{length} {found["length_unit"]}', f'not stated in the quote: {found["length_quote"]!r}')
+        # The longest it can take, so that nothing is called over too early.
+        return first + timedelta(days=length * {'day': 1, 'week': 7, 'month': 31}[found['length_unit']] - 1)
 
     def due_dates(self, filing, found):
         """[(date, label)]. The line must hold the day and name the filing; its year can come from a heading."""

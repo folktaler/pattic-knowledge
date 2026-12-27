@@ -41,6 +41,12 @@ def newest(rows):
     return rows.annotate(shown_at=Coalesce(updated, *KnowledgeItem.DATES)).order_by(F('shown_at').desc(nulls_last=True), '-pk')
 
 
+def over_last(rows):
+    """The newest first, with the courses and webinars that are over after all others. As KnowledgeItem.over."""
+    over = Case(When(kind=c.Kind.COURSE, ends_on__lt=timezone.localdate(), then=Value(1)), default=Value(0))
+    return newest(rows).order_by(over, F('shown_at').desc(nulls_last=True), '-pk')
+
+
 def by_due_date(rows):
     """Next due first; those with only past dates follow, the latest first. rows come from with_details."""
     return rows.order_by(Case(When(next_due=None, then=Value(1)), default=Value(0)), 'next_due', '-last_due', 'title', 'pk')

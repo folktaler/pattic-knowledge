@@ -101,7 +101,7 @@ class Command(BaseCommand):
             expected['extract'] += sum(bool(QUESTION.match(heading.title)) for heading in headings.values()) or 1
         else:
             expected['classify'] += bool(item.options)
-            expected['extract'] += 1
+            expected['extract'] += 1 + (Kind.COURSE in (item.kind, *item.options))  # A course may need one for its dates.
         if len(source_text(item).encode()) > llm.MAX_REQUEST_BYTES:
             self.stdout.write(f'too long for one LLM request: {item.source_id} {item.title}')
         return True

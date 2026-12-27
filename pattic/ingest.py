@@ -253,7 +253,8 @@ class Ingest:
             'source_url': item.source_url, 'published_at': item.published_at,
             'asked_at': item.asked_at if kind == Kind.QA else None,
             'answered_at': (item.answered_at or max((post.created_at for post in posts), default=None))
-            if kind == Kind.QA else None}
+            if kind == Kind.QA else None,
+            'ends_on': self.last_day(item, checker, spent) if kind == Kind.COURSE else None}
         if kind == Kind.QA and values['title'] != UNTITLED and not (values['title'].endswith('?') and len(values['title']) <= TITLE_LENGTH):
             checker.notes.append(f'title to check: it should be one question of up to {TITLE_LENGTH} characters')
         checker.evidence['posts'] = answer['posts']
@@ -284,6 +285,13 @@ class Ingest:
                       bool(title) and not item.data.get('refused'), identity)
             self.flag_missing(item, [item.source_id])  # What an earlier reading had split it into.
             self.finish(item, Outcome.DRAFTED if kind else Outcome.REVIEW, spent, checker, reason)
+
+    def last_day(self, item, checker, spent):
+        """A call of its own: asked together with the rest, every record would be worded anew."""
+        posted = timezone.localdate(item.published_at or item.updated_at)
+        found = self.ask(settings.PATTIC_EXTRACT_MODEL, extract.COURSE_DATES, extract.COURSE_DATES_SCHEMA,
+                         f'Posted on {posted}\n\n{source_text(item)}', spent)
+        return checker.last_day(found, posted)
 
     @staticmethod
     def anonymise(answer, item, identity, checker):

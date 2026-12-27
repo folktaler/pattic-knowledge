@@ -22,7 +22,7 @@ from . import choices as c
 
 # Fields that automated filling may set, and that an editor's change therefore protects.
 FIELDS_MANAGED = ('kind', 'title', 'summary', 'question', 'body', 'law_area', 'sections_cited', 'status', 'credits', 'applies_to',
-                  'portal', 'due_dates', 'source_url', 'published_at', 'asked_at', 'answered_at')
+                  'portal', 'due_dates', 'source_url', 'published_at', 'asked_at', 'answered_at', 'ends_on')
 
 
 def managed_field_choices():
@@ -121,6 +121,9 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     applies_to = models.TextField(blank=True, help_text='Who has to file.')
     portal = models.CharField(max_length=500, blank=True, help_text='Website where the filing is made.')
 
+    ends_on = models.DateField('last day', null=True, blank=True, help_text='Of a course or webinar. After this day the site marks it as over. '
+                                                                          'Without a date it is never marked.')
+
     source = models.CharField(max_length=16, choices=c.Source.choices, blank=True)
     # Not unique: one source page can hold several questions or deadlines. The slug is the record's identity.
     source_id = models.CharField('source ID', max_length=255, blank=True, help_text='ID of the topic, page or post in the source.')
@@ -152,6 +155,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
             InlinePanel('due_dates', heading='Due dates', label='Due date'),
             FieldPanel('applies_to'), FieldPanel('portal'),
         ], heading='Deadline'),
+        ObjectList([FieldPanel('ends_on')], heading='Course'),
         ObjectList([
             MultiFieldPanel([
                 FieldRowPanel([FieldPanel('source'), FieldPanel('source_id')]), FieldPanel('source_url'),
@@ -197,6 +201,11 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         for name, label in ((name, labels[name]) for name in names):
             if getattr(self, name):
                 return {'label': label, 'at': getattr(self, name)}
+
+    @property
+    def over(self):
+        """Whether a course or webinar has taken place. None when that is not known, or for another kind."""
+        return self.ends_on < timezone.localdate() if self.kind == c.Kind.COURSE and self.ends_on else None
 
     @property
     def public_law_area(self):

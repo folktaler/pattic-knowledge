@@ -28,10 +28,11 @@ DAY = {'pattern': r'^\d{4}-\d{2}-\d{2}$'}
 
 TOOLS = dict([
     tool('search_knowledge', 'Find answers, announcements, deadlines, courses and concepts on compliance for Indian '
-         'non-profits. Returns paginated summaries, each with a link to its original source.',
+         'non-profits. Returns paginated summaries, each with a link to its original source. over is true for a course or '
+         'webinar that has taken place, and null when that is not known.',
          api.knowledge, '/api/knowledge/', {**FILTERS, 'kind': one_of(Kind.values, 'Kinds of record. qa is a question with its answer.'),
          'sort': string('Default relevance with q, otherwise newest. due puts the next due date first.', enum=list(api.SORTS)), **PAGING}),
-    tool('get_record', 'One full record: summary, the question and short answer of a qa, law area, sections cited, credits, due dates, status and source link.',
+    tool('get_record', 'One full record: summary, the question and short answer of a qa, law area, sections cited, credits, due dates, status, whether a course is over, and source link.',
          api.record, '/api/knowledge/{slug}/', {'slug': SLUG}, ['slug']),
     tool('list_deadlines', 'Compliance due dates in date order, one result per date.', api.deadlines, '/api/deadlines/',
          {**FILTERS, 'from': string('First day, as YYYY-MM-DD. Default today.', **DAY),

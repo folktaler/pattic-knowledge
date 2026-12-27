@@ -55,16 +55,6 @@
         <header class="hstack justify-between results-heading"><h2 id="an-heading">Announcements</h2><a href="{% url 'updates' %}">All announcements →</a></header>
         <ol class="unstyled grant-list">{% for item in announcements %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
       </section>{% endif %}
-      {% if jobs %}<section aria-labelledby="jobs-heading">
-        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></header>
-        <ul class="unstyled job-cards">
-          {% for job in jobs %}<li class="card">
-            <h3 class="title clamp"><a class="unstyled" href="{{ job.source_url }}" rel="noopener">{{ job.title }}</a></h3>
-            <p class="meta">{{ job.get_area_display }}{% if job.location %} · {{ job.location }}{% endif %}</p>
-            {% if job.closes_at %}<p class="meta">Closes <time datetime="{{ job.closes_at|date:'c' }}">{{ job.closes_at|date:"j M Y" }}</time></p>{% endif %}
-          </li>{% endfor %}
-        </ul>
-      </section>{% endif %}
     </div>
 
     <aside class="col-4" aria-label="Browse">

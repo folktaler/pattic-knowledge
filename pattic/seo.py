@@ -36,7 +36,7 @@ def contributor(request, row, parent):
 
 def record(request, item):
     """A question is a QAPage, an announcement or concept an Article, a course a Course and a deadline a WebPage: a
-    filing date is not a schema.org Event, which has a place, and no record stores when a course takes place."""
+    filing date is not a schema.org Event, which has a place, and the page does not print when a course takes place."""
     url = request.build_absolute_uri(item.get_absolute_url())
     credited = [_credited(request, credit.contributor) for credit in item.public_credits]
     area = item.public_law_area
@@ -64,6 +64,8 @@ def record(request, item):
         data.update({'@type': 'Course', 'name': item.title})
         if credited:
             data['provider'] = credited
+        if item.over:
+            data['creativeWorkStatus'] = 'Over'
         return data
     if item.kind == c.Kind.DEADLINE:
         return {**data, '@type': 'WebPage', 'name': item.title}

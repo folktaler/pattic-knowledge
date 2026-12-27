@@ -1,5 +1,5 @@
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -137,6 +137,31 @@ class EvidenceTests(SimpleTestCase):
                 self.assertEqual(check(filing, found), [])
         self.assertEqual(len(checker.notes), 7)
         self.assertEqual(checker.due_dates('GSTR-1', [due('2026-04-11', label='March 2025')])[0][1], '')
+
+    def test_the_last_day_of_a_course_needs_its_day_in_the_quote(self):
+        posted = date(2025, 12, 20)
+        text = ('Webinar on 22 January, 3 PM. Workshop: 7th and 8th January 2026. Eight weekly sessions start on 5 January 2026. '
+                'We met on 11 June. Join us soon.')
+        def check(**found):
+            checker = Checker(text)
+            return str(checker.last_day({name: '' for name in ('last_day', 'last_day_quote', 'first_day', 'first_day_quote', 'length_unit', 'length_quote')}
+                                        | {'length': 0} | found, posted)), len(checker.notes)
+        last = lambda day, quote: check(last_day=day, last_day_quote=quote)
+        self.assertEqual(last('2026-01-08', '7th and 8th January 2026'), ('2026-01-08', 0))
+        # Without a year it is the nearest one, before or after the day of posting.
+        self.assertEqual(last('2026-01-22', 'Webinar on 22 January'), ('2026-01-22', 0))
+        self.assertEqual(last('2025-06-20', 'We met on 11 June'), ('None', 1))
+        self.assertEqual(last('2025-01-22', 'Webinar on 22 January'), ('None', 1))
+        self.assertEqual(last('2025-01-08', '7th and 8th January 2026'), ('None', 1))
+        self.assertEqual(last('2026-01-22', 'Join us soon'), ('None', 1))
+        self.assertEqual(last('2026-01-22', 'Webinar on 22 January 2026'), ('None', 1))
+        self.assertEqual(last('soon', 'Join us soon'), ('None', 1))
+        weekly = {'first_day': '2026-01-05', 'first_day_quote': 'start on 5 January 2026', 'length': 8, 'length_unit': 'week',
+                  'length_quote': 'Eight weekly sessions'}
+        self.assertEqual(check(**weekly), ('2026-03-01', 0))
+        self.assertEqual(check(**weekly | {'length': 6}), ('None', 1))
+        self.assertEqual(check(**weekly | {'length': 0}), ('None', 0))  # Only the start is known: no date is made up.
+        self.assertEqual(check(), ('None', 0))
 
     def test_contributors_and_portals_have_to_be_named(self):
         checker = Checker('Prepared by Pacta. File on the GST portal or https://incometax.gov.in/.')
@@ -291,6 +316,25 @@ class IngestTests(TestCase):
         areas = [self.area]
         self.assertIn('short_answer', extract.anonymous_schema(areas, 'qa')['required'])
         self.assertNotIn('short_answer', extract.extract_schema(areas, 'course')['required'])
+
+    def test_a_course_gets_its_last_day_and_other_kinds_are_not_asked(self):
+        dates = {'last_day': '2026-06-20', 'last_day_quote': 'on 20 June 2026', 'first_day': '', 'first_day_quote': '', 'length': 0,
+                 'length_unit': '', 'length_quote': ''}
+        self.answers[extract.COURSE_DATES] = dates
+        self.answers[extract.CLASSIFY] = {'kind': 'course', 'reason': 'It is a webinar.'}
+        self.run_items(self.topic(text='Apply under section 16, on 20 June 2026.'))
+        self.assertEqual((self.latest().ends_on, KnowledgeItem.objects.get().source_values['ends_on']), (date(2026, 6, 20), '2026-06-20'))
+        self.assertTrue(self.calls[-1][2].startswith('Posted on 2026-01-01\n\n'))
+        # An editor's date is theirs to keep.
+        item = self.latest()
+        item.ends_on = date(2026, 6, 21)
+        item.save_revision(user=get_user_model().objects.create_user('editor'))
+        self.run_items(self.topic(text='Apply under section 16, on 20 June 2026!'))
+        self.assertEqual((self.latest().ends_on, self.latest().protected_fields), (date(2026, 6, 21), ['ends_on']))
+        calls = len(self.calls)
+        self.answers[extract.CLASSIFY] = {'kind': 'announcement', 'reason': 'It is news.'}
+        self.run_items(self.topic(source_id='8', text='News: apply under section 16, on 20 June 2026.'))
+        self.assertEqual((self.latest(source_id='8').ends_on, len(self.calls) - calls), (None, 2))
 
     def test_the_title_of_a_question_is_a_question(self):
         noted = 'title to check: it should be one question of up to 90 characters'
@@ -1151,7 +1195,7 @@ class IngestTests(TestCase):
         before = len(self.calls), LLMRequest.objects.count(), SourceRecord.objects.count()
         out, err = self.command(self.topic(), self.topic(source_id='8'), self.faq(), self.job(), options=['--dry-run'])
         self.assertIn('unchanged: 1', out)
-        self.assertIn('at most: 3 to classify, about 3 to extract', out)
+        self.assertIn('at most: 3 to classify, about 4 to extract', out)
         self.assertEqual((len(self.calls), LLMRequest.objects.count(), SourceRecord.objects.count()), before)
         self.assertEqual((KnowledgeItem.objects.count(), JobListing.objects.count(), err), (1, 0, ''))
 

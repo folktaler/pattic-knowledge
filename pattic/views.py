@@ -51,6 +51,10 @@ STATUS_LABELS = {c.Status.CURRENT: 'Current', c.Status.AWAITING_ANSWER: 'Awaitin
                  c.Status.SUPERSEDED: 'Superseded by a newer law'}
 
 
+def status_label(item):
+    return 'Over' if item.over and item.status == c.Status.CURRENT else STATUS_LABELS[item.status]
+
+
 def ranked(rows, text):
     """As web.search.ranked, for records that have a title rather than a name."""
     rank = SearchRank(search.VECTORS[KnowledgeItem], search._query(text), normalization=Value(1))
@@ -59,7 +63,7 @@ def ranked(rows, text):
 
 def item_suggestions(rows, text, limit=10):
     return [{'title': item.title, 'badge': '', 'icon': '', 'url': item.get_absolute_url(),
-             'subtitle': ' · '.join(filter(None, [item.get_kind_display(), item.public_law_area and item.public_law_area.name]))}
+             'subtitle': ' · '.join(filter(None, [item.get_kind_display(), item.public_law_area and item.public_law_area.name, item.over and 'Over']))}
             for item in ranked(search.search(rows, text), text).select_related('law_area')[:limit]]
 
 
@@ -132,11 +136,13 @@ def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html',
     sorts = ([('relevance', 'Relevance')] if query else []) + [('newest', 'Newest')]
     if shown == c.Kind.DEADLINE:
         sorts.insert(-1, ('due', 'Due date'))
+    elif shown == c.Kind.COURSE:
+        sorts.insert(-1, ('open', 'Not over first'))
     sort = request.GET.get('sort')
     sort = sort if sort in dict(sorts) else sorts[0][0]
     results = public.with_details(results)
     results = {'relevance': lambda: ranked(results, query), 'due': lambda: public.by_due_date(results),
-               'newest': lambda: public.newest(results)}[sort]()
+               'open': lambda: public.over_last(results), 'newest': lambda: public.newest(results)}[sort]()
     plural, text = KINDS.get(shown, ('Browse', 'Answers, announcements, deadlines, courses and concepts.'))
     return render(request, template, {
         **context, 'kind': shown, 'heading': plural, 'intro': INTROS.get(shown, text if not shown else text + '.'),
@@ -164,9 +170,12 @@ def home(request):
         'counts': sources, 'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
-        'jobs': JobListing.open_now()[:6],
         'ld': seo.website(request),
     })
+
+
+def jobs(request):
+    return render(request, 'pattic/jobs.html', {'jobs': JobListing.open_now()})
 
 
 SOURCE_BUTTONS = {c.Source.FORUM: 'Read the full post on the forum', c.Source.LIBRARY: 'Read it in the PATTIC Library',
@@ -188,7 +197,7 @@ def related(item):
 
     def of(kind, limit):
         found = rows.filter(kind=kind)
-        return (public.by_due_date(found) if kind == c.Kind.DEADLINE else public.newest(found))[:limit]
+        return (public.by_due_date(found) if kind == c.Kind.DEADLINE else public.over_last(found))[:limit]
     return [*(row for k in KINDS if k != item.kind for row in of(k, 1)), *of(item.kind, 3)][:3]
 
 
@@ -200,7 +209,7 @@ def record(request, kind, slug):
     plural, _ = KINDS[item.kind]
     area = item.public_law_area
     trail = [(area.name, 'law', area.slug)] if area else [(plural, c.KIND_PATHS[item.kind])]
-    status, rows = STATUS_LABELS[item.status], related(item)
+    status, rows = status_label(item), related(item)
     has_pdf = settings.PATTIC_TYPST_KEY and not pdf.refused(request, item, status, rows)
     return render(request, 'pattic/record.html', {
         'item': item, 'status_label': status, 'source_button': source_button(item),
@@ -222,7 +231,7 @@ def record_pdf(request, kind, slug):
     if item.kind != kind:
         return redirect(f'{c.KIND_PATHS[item.kind]}-pdf', item.slug)
     try:
-        content = pdf.render(request, item, STATUS_LABELS[item.status], related(item))
+        content = pdf.render(request, item, status_label(item), related(item))
     except pdf.PdfError as error:
         if not error.known:
             logger.error('No PDF for %s: %s', item.slug, error)
