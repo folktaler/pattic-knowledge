@@ -58,7 +58,7 @@ First do steps 1 to 3 under "Launch at pattic.org" in `../README.md`. Never star
 ./deploy-worker.sh on
 ```
 
-This runs the tests of the Worker, uploads it, and gives it the route that `pattic-org-forum` holds. pattic.org changes at once. It shows who holds the route before and after. It stops when a third Worker holds it. Once the Worker is on, the same command uploads a new version.
+This runs the tests of the Worker, uploads it, and gives it the route that `pattic-org-forum` holds. pattic.org changes at once. It shows who holds the route before and after. It stops when a third Worker holds it. The route moves only after Cloudflare says that it runs the version uploaded in this run. Once the Worker is on, the same command uploads a new version.
 
 On the Workers Free plan an account has 100,000 requests a day. Every request for pattic.org counts, Ghost's pages and pictures too. They already do, because `pattic-org-forum` has the same route. After that visitors get Cloudflare's error 1027, unless the route is set to "Fail open": then everything goes to Ghost until midnight UTC, the old forum addresses too. `status` shows the setting. It is changed in the Cloudflare dashboard, and `on` and `off` keep it as it is.
 

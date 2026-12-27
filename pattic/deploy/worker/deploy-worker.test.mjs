@@ -19,11 +19,16 @@ beforeEach(() => {
 		writeFileSync(join(home, 'bin', name), `#!${program}\n${body}\n`);
 		chmodSync(join(home, 'bin', name), 0o755);
 	};
-	standIn('npx', `{ echo "npx $*"; ls -A "$HOME" | sed 's/^/in home: /'; env; } >> '${home}/calls'`);
+	// wrangler: notes how it was called, and uploads what the file "upload" says. Its output file is read like the real one's.
+	standIn('npx', `{ echo "npx $*"; ls -A "$HOME" | sed 's/^/in home: /'; echo "stdin: [$(cat)]"; env; } >> '${home}/calls'
+		case "$*" in *deploy*) cat '${home}/upload' > "$WRANGLER_OUTPUT_FILE_PATH";; esac`);
+	standIn('sleep', 'exit 0');
+	uploads('new');
 	// Cloudflare: one file with the routes, which PUT changes.
 	standIn('curl', `
 		const fs = require('fs'), args = process.argv.slice(2), file = '${home}/routes';
 		fs.appendFileSync('${home}/calls', 'curl ' + args.join(' ') + ' < ' + fs.readFileSync(0, 'utf8') + '\\n');
+		if (args.at(-1).endsWith('/deployments')) return console.log(fs.readFileSync('${home}/deployments', 'utf8'));
 		const { result } = JSON.parse(fs.readFileSync(file, 'utf8'));
 		if (args.includes('PUT')) {
 			if (fs.existsSync('${home}/refuse')) process.exit(22);
@@ -37,12 +42,21 @@ beforeEach(() => {
 afterEach(() => rmSync(home, { recursive: true }));
 
 const cloudflareHas = (...result) => writeFileSync(join(home, 'routes'), JSON.stringify({ result }));
+const SESSION = JSON.stringify({ type: 'wrangler-session', version: 1 });
+// What wrangler says it uploaded, and what Cloudflare says it runs. Cloudflare lists an older deployment too.
+function uploads(version, running = [{ version_id: version, percentage: 100 }], worker) {
+	const names = worker ? [worker] : ['pattic-router', 'pattic-router-preview'];
+	const lines = version === undefined ? [] : names.map((worker_name) => JSON.stringify({ type: 'deploy', version: 1, worker_name, version_id: version }));
+	writeFileSync(join(home, 'upload'), [SESSION, ...lines, ''].join('\n'));
+	const deployments = [{ created_on: '2026-12-28T10:00:00.5Z', versions: running }, { created_on: '2026-12-27T10:00:00Z', versions: [{ version_id: 'old', percentage: 100 }] }];
+	writeFileSync(join(home, 'deployments'), JSON.stringify({ result: { deployments } }));
+}
 const routes = () => JSON.parse(readFileSync(join(home, 'routes'), 'utf8')).result;
 
 function run(command, keys) {
 	if (keys !== undefined) writeFileSync(join(home, '_work/cloudflare-pattic.json'), typeof keys === 'string' ? keys : JSON.stringify(keys));
 	const { NODE_TEST_CONTEXT, ...env } = process.env;
-	const done = spawnSync(SCRIPT, [command], { encoding: 'utf8', env: { ...env, HOME: home, PATH: `${home}/bin:${env.PATH}`,
+	const done = spawnSync(SCRIPT, [command], { encoding: 'utf8', input: command === 'preview-off' ? '' : 'yes', env: { ...env, HOME: home, PATH: `${home}/bin:${env.PATH}`,
 		CLOUDFLARE_API_TOKEN: 'elsewhere', CLOUDFLARE_API_KEY: 'elsewhere', CLOUDFLARE_EMAIL: 'elsewhere', CF_API_TOKEN: 'elsewhere', XDG_CONFIG_HOME: '/elsewhere' } });
 	const calls = join(home, 'calls');
 	return { ...done, calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '' };
@@ -66,7 +80,7 @@ for (const [what, keys] of Object.entries(BAD)) {
 }
 
 test('wrangler gets the token and the account from the file, an empty home folder and nothing else', () => {
-	for (const [command, line] of [['on', 'deploy --env='], ['preview', 'deploy --env preview'], ['preview-off', 'delete --env preview']]) {
+	for (const [command, line] of [['on', 'deploy --strict --env='], ['preview', 'deploy --strict --env=preview'], ['preview-off', 'delete --env preview']]) {
 		rmSync(join(home, 'calls'), { force: true });
 		const { status, stdout, stderr, calls } = run(command, GOOD);
 		assert.equal(status, 0, stderr);
@@ -126,6 +140,40 @@ test('on leaves the route when the upload fails', () => {
 	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
 });
 
+test('on and preview stop when wrangler ends well without an upload that Cloudflare runs', () => {
+	const old = [{ version_id: 'old', percentage: 100 }];
+	for (const [what, says] of [
+		[[undefined, old], /uploaded no version/], [[null, old], /uploaded no version/], [['', old], /uploaded no version/],
+		[['new', undefined, 'another-worker'], /uploaded no version/], [['new', old], /does not run version new/],
+		[['new', [{ version_id: 'new', percentage: 10 }, { version_id: 'old', percentage: 90 }]], /does not run version new/],
+	]) {
+		for (const command of ['on', 'preview']) {
+			uploads(...what);
+			const { status, stdout, stderr, calls } = run(command, GOOD);
+			assert.equal(status, 1, `${command} ${JSON.stringify(what)}`);
+			assert.match(stderr, says);
+			assert.doesNotMatch(calls, /-X PUT/);
+			assert.doesNotMatch(stdout, /^After/m);
+			assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+		}
+	}
+	writeFileSync(join(home, 'bin/npx'), '#!/bin/sh\nexit 0\n'); // Not even an output file.
+	assert.equal(run('on', GOOD).status, 1);
+	assert.deepEqual(routes(), [OTHER, held('pattic-org-forum')]);
+});
+
+test('wrangler cannot ask anything during an upload, and the check asks Cloudflare about the right Worker', () => {
+	for (const [command, name] of [['on', 'pattic-router'], ['preview', 'pattic-router-preview']]) {
+		rmSync(join(home, 'calls'), { force: true });
+		cloudflareHas(held('pattic-org-forum'));
+		const { status, stdout, calls } = run(command, GOOD);
+		assert.equal(status, 0);
+		assert.match(calls, /^stdin: \[\]$/m);
+		assert.ok(calls.includes(`https://api.cloudflare.com/client/v4/accounts/the-account/workers/scripts/${name}/deployments < Authorization`));
+		assert.ok(stdout.includes(`Cloudflare runs version new of ${name}.\n`));
+	}
+});
+
 test('off gives the same route back and removes nothing', () => {
 	cloudflareHas(OTHER, held('pattic-router', true));
 	const { status, stdout, stderr, calls } = run('off', GOOD);
@@ -143,7 +191,7 @@ test('on and off stop when another Worker or none holds the route, or there is n
 			const { status, stderr, calls } = run(command, GOOD);
 			assert.equal(status, 1);
 			assert.match(stderr, says);
-			assert.doesNotMatch(calls, /PUT|npx/);
+			assert.doesNotMatch(calls, /-X PUT|npx/);
 		}
 	}
 });
