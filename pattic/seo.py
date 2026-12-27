@@ -62,6 +62,8 @@ def record(request, item):
         data['description'] = item.summary
     if item.kind == c.Kind.COURSE:
         data.update({'@type': 'Course', 'name': item.title})
+        if item.handbook:
+            data['learningResourceType'] = 'Handbook'
         if credited:
             data['provider'] = credited
         if item.over:

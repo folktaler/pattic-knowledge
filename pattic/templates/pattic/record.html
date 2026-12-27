@@ -11,7 +11,7 @@
     {% include 'web/includes/breadcrumbs.html' with url=crumb.url label=crumb.label icon=None suffix=None %}
     <div class="institution-head grant-head">
       <div>
-        <p class="meta mb-2"><span class="{{ item.kind|kind_class }}">{{ item.get_kind_display }}</span>{% if item.over %} <span class="badge" data-variant="secondary">This course or webinar has ended</span>{% endif %}</p>
+        <p class="meta mb-2"><span class="{{ item.kind|kind_class }}">{{ item.get_kind_display }}</span>{% if item.handbook %} <span class="badge" data-variant="secondary">Handbook</span>{% endif %}{% if item.over %} <span class="badge" data-variant="secondary">This course or webinar has ended</span>{% endif %}</p>
         <h1>{{ item.title }}</h1>
         {% if item.summary %}<p class="lede">{{ item.summary }}</p>{% endif %}
       </div>

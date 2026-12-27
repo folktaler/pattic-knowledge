@@ -219,6 +219,11 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         return self.ends_on < timezone.localdate() if self.kind == c.Kind.COURSE and self.ends_on else None
 
     @property
+    def handbook(self):
+        """Whether the site marks it as a handbook: a book of the library that is listed under Courses."""
+        return self.kind == c.Kind.COURSE and self.source == c.Source.LIBRARY
+
+    @property
     def public_law_area(self):
         return self.law_area if self.law_area and self.law_area.live else None
 
