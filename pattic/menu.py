@@ -47,7 +47,7 @@ def groups(path, nav_path=''):
             ('Courses and handbooks', reverse('courses'), some(c.Kind.COURSE, 'training sessions, videos and handbooks')),
             ('Announcements', reverse('updates'), some(c.Kind.ANNOUNCEMENT, 'changes in law and rules')),
         ]),
-        ('deadlines', 'Deadlines', 'What to file, and when', [
+        ('deadlines', 'Calendar', 'What to file, and when', [
             ('Compliance calendar', reverse('deadline-calendar'), f'Month by month: {found["soon"] or "nothing"} due in the next {SOON} days'),
             ('All deadlines', reverse('deadlines'), some(c.Kind.DEADLINE, 'filings, the next due first')),
         ]),

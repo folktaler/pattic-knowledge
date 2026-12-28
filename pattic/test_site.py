@@ -605,8 +605,8 @@ class HeaderTests(SiteTestCase):
             'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'), 'Concepts': ('/concepts/', 'The law in plain words'),
                           'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
                           'Announcements': ('/updates/', '1 changes in law and rules')},
-            'Deadlines': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
-                          'All deadlines': ('/deadlines/', '1 filings, the next due first')},
+            'Calendar': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
+                         'All deadlines': ('/deadlines/', '1 filings, the next due first')},
             'Laws': {'FCRA': ('/law/fcra/', '2 items'), 'GST': ('/law/gst/', '2 items'), 'All laws': ('/law/', 'The full list')},
             'Community': {'Forum': ('https://forum.pattic.org/', 'Questions and discussion between non-profits'),
                           'Library': ('https://library.pattic.org/', 'Handbooks, guides and FAQs'),
@@ -623,8 +623,8 @@ class HeaderTests(SiteTestCase):
     def test_this_page_is_marked(self):
         for url, group, row, value in [
                 ('/answers/', 'Knowledge', '/answers/', 'page'), ('/answers/answer/', 'Knowledge', '/answers/', 'true'),
-                ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Deadlines', '/deadlines/', 'true'),
-                ('/compliance-calendar/', 'Deadlines', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
+                ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
+                ('/compliance-calendar/', 'Calendar', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
                 ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/asha-rao/', 'Community', '/contributors/', 'true'),
                 ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
             with self.subTest(url=url):
