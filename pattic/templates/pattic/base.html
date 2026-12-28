@@ -45,27 +45,10 @@
       </nav>
       <div class="hstack gap-2 header-tools">
         <a class="button ghost tool ask" href="{% url 'ask' %}">{% lucide 'message-circle-question-mark' %}<span class="word">Ask a question</span></a>
-        <ot-dropdown class="languages">
-          <button type="button" popovertarget="languages" class="ghost tool" title="Read in your language" aria-haspopup="menu" aria-expanded="false">
-            {% lucide 'globe' %}<span class="word"><span class="notranslate" translate="no" data-language-name>English</span>{% lucide 'chevron-down' %}</span>
-          </button>
-          <menu popover id="languages" role="menu" aria-label="Read in your language">
-            {% languages as all %}{% for code, name in all %}
-            <button type="button" role="menuitem" class="ghost small notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button>
-            {% endfor %}
-            <div id="google_translate_element"></div>
-          </menu>
-        </ot-dropdown>
-        <a class="button ghost tool" href="{% url 'saved' %}" title="Saved" data-saved-link>
-          {% lucide 'bookmark' %}<span class="word">Saved <span data-saved-count></span></span>
-        </a>
-        {# site.js steps through auto, light and dark, keeps the choice in this browser and names the button after it. #}
-        <button type="button" class="ghost tool" data-theme-switch>{% lucide 'sun-moon' 'icon-auto' %}{% lucide 'sun' 'icon-light' %}{% lucide 'moon' 'icon-dark' %}<span class="word">Theme</span></button>
+        {% include 'pattic/includes/my-pattic.html' %}
       </div>
-      <ot-dropdown class="site-menu{% if not request.user.is_authenticated %} narrow-only{% endif %}">
-        <button type="button" popovertarget="site-menu" class="ghost tool" aria-expanded="false" aria-label="Menu">
-          {% lucide 'menu' %}{% if request.user.is_authenticated %}<span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>{% endif %}<span class="word">Menu</span>
-        </button>
+      <ot-dropdown class="site-menu">
+        <button type="button" popovertarget="site-menu" class="ghost tool" aria-expanded="false">{% lucide 'menu' %}<span class="word">Menu</span></button>
         <div popover id="site-menu">
           <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
           <nav class="menu-nav" aria-label="Menu">
@@ -75,16 +58,6 @@
               {% include 'pattic/includes/menu-rows.html' with heading='heading' %}
             </details>{% endfor %}
           </nav>
-          <button type="button" class="ghost menu-theme" data-theme-switch>{% lucide 'sun-moon' 'icon-auto' %}{% lucide 'sun' 'icon-light' %}{% lucide 'moon' 'icon-dark' %}Theme <span class="icon-auto">Auto</span><span class="icon-light">Light</span><span class="icon-dark">Dark</span></button>
-          {% if request.user.is_authenticated %}
-          <hr>
-          <a href="{% url 'wagtailadmin_home' %}" class="menu-row">Dashboard</a>
-          <hr>
-          <form action="{% url 'wagtailadmin_logout' %}" method="post">
-            {% csrf_token %}
-            <button type="submit" class="ghost menu-row">Log out</button>
-          </form>
-          {% endif %}
         </div>
       </ot-dropdown>
     </div>
@@ -124,7 +97,7 @@
           </ul>
         </div>
         <div class="col-4">
-          <p><span class="text-light">Read in</span> {% languages 'footer' as few %}{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button> · {% endfor %}<button type="button" class="link" popovertarget="languages">{{ few.more }} more</button></p>
+          <p><span class="text-light">Read in</span> {% languages 'footer' as few %}{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button> · {% endfor %}<button type="button" class="link" data-open-languages>{{ few.more }} more</button></p>
           <hr>
           <a href="/api-mcp/">API &amp; MCP</a>
         </div>

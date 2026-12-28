@@ -593,7 +593,7 @@ class OtherPageTests(SiteTestCase):
 
 
 class HeaderTests(SiteTestCase):
-    def menus(self, url, place='.nav-menu'):
+    def menus(self, url, place='nav .nav-menu'):
         """{menu: {row: (address, line)}} of the header, or of its one menu on a narrow screen."""
         page = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
         return {' '.join((group.button or group.summary).get_text().split()): {
@@ -621,7 +621,7 @@ class HeaderTests(SiteTestCase):
         self.assertNotIn('Concepts', self.menus('/contact/')['Knowledge'])
         KnowledgeItem.objects.filter(slug='trust').update(live=True)
         cache.clear()  # Ten minutes later.
-        for place in ['.nav-menu', '.menu-nav > details']:
+        for place in ['nav .nav-menu', '.menu-nav > details']:
             self.assertEqual([*self.menus('/contact/', place)['Knowledge'].items()][1], ('Concepts', ('/concepts/', 'The law in plain words')))
 
     def test_every_word_of_the_header_has_an_icon_that_screen_readers_pass_over(self):
@@ -629,14 +629,23 @@ class HeaderTests(SiteTestCase):
         self.item('qa', 'About the new law', 'about-new', law_area=LawArea.objects.get(slug='new-law'))
         cache.clear()
         header = BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select_one('.site-header')
-        for part in header.select('.tool, .menu-row, summary, .menu-ask, .menu-theme, search button'):
+        for part in header.select('.tool, .menu-row, summary, .menu-ask, search button'):
             with self.subTest(part=part.get_text(' ', strip=True)):
                 self.assertIn('lucide', part.svg['class'])
         self.assertEqual({icon.get('aria-hidden') for icon in header.select('svg')}, {'true'})
         self.assertEqual([bool(button.select('.lucide-chevron-down')) for button in header.select('.nav-menu > button, .header-tools .tool')],
-                         [True] * 4 + [False, True, False, False])  # Where a menu opens: the four, and the languages.
+                         [True] * 4 + [False, True])  # Where a menu opens: all but Ask a question.
         self.assertTrue(header.select_one('[href="/law/new-law/"] .lucide-scale'))  # A law without an icon of its own.
         self.assertTrue(header.select_one('[href="/law/gst/"] .lucide-percent'))
+
+    def test_my_pattic_holds_what_a_reader_set_and_an_editors_links(self):
+        rows = lambda: [' '.join(row.get_text().split()) for row in BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select('#my-pattic .menu-row')]
+        reader = ['Saved Kept on this browser', 'Language English', 'Theme Light Dark Auto']
+        self.assertEqual(rows(), reader)
+        self.client.force_login(get_user_model().objects.create_user('editor'))
+        self.assertEqual(rows(), [*reader, 'Dashboard', 'Log out editor'])
+        header = BeautifulSoup(self.client.get('/saved/').content, 'html.parser').select_one('.site-header')
+        self.assertEqual([(each.name, each['aria-current']) for each in header.select('[aria-current]')], [('button', 'true'), ('a', 'page')])
 
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
         LawArea.objects.create(name='Empty law', slug='empty-law')
@@ -672,10 +681,11 @@ class BrowserTests(SiteTestCase):
     def test_language_list_opens_on_screen_from_the_card(self):
         html = self.client.get('/answers/answer/').content.decode()
         with browser_page(html, 'Pixel 7') as page:
-            page.locator('[aria-labelledby=lang-card] [popovertarget]').tap()
-            page.locator('#languages:popover-open').wait_for()
+            page.locator('[aria-labelledby=lang-card] [data-open-languages]').tap()
+            page.locator('#my-pattic:popover-open').wait_for()
+            self.assertTrue(page.locator('#languages [data-language=ta]').is_visible())
             page.wait_for_timeout(500)  # The opening animation.
-            menu, header, screen = page.evaluate('''() => [...['#languages', '.site-header'].map((selector) =>
+            menu, header, screen = page.evaluate('''() => [...['#my-pattic', '.site-header'].map((selector) =>
                 document.querySelector(selector).getBoundingClientRect().toJSON()), {width: innerWidth, height: innerHeight}]''')
         self.assertLess(header['bottom'], 0)  # Scrolled away, as it is for a reader at the card.
         self.assertGreater(menu['height'], 100)
@@ -705,7 +715,7 @@ class BrowserTests(SiteTestCase):
 
     def test_header_menus_are_on_screen_and_large_enough_for_a_finger(self):
         html = self.client.get('/answers/').content.decode()
-        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'menu-community']), ('Pixel 7', ['site-menu'])]:
+        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'menu-community', 'my-pattic']), ('Pixel 7', ['site-menu', 'my-pattic'])]:
             with browser_page(html, device) as page:
                 for name in names:
                     with self.subTest(name=name):
@@ -736,27 +746,44 @@ class BrowserTests(SiteTestCase):
 
     def test_a_reader_chooses_the_theme(self):
         html = self.client.get('/answers/').content.decode()
-        for device, switch in [(None, '.header-tools [data-theme-switch]'), ('Pixel 7', '#site-menu [data-theme-switch]')]:
+        for device in [None, 'Pixel 7']:
             with self.subTest(device=device), browser_page(html, device) as page:
                 look = lambda: page.evaluate('''() => [localStorage.getItem('theme'), getComputedStyle(document.body).backgroundColor,
-                    ...['.on-light', '.on-dark'].map((logo) => document.querySelector('.site-header ' + logo).checkVisibility())]''')
+                    ...['.on-light', '.on-dark'].map((logo) => document.querySelector('.site-header ' + logo).checkVisibility()),
+                    [...document.querySelectorAll('[data-theme-set][aria-pressed=true]')].map((each) => each.textContent).join()]''')
                 paper, dark = ['rgb(241, 240, 236)', True, False], ['rgb(9, 9, 11)', False, True]
-                self.assertEqual(look(), [None, *paper])
-                if device:
-                    page.locator('[popovertarget=site-menu]').tap()
-                for theme, colours in [('light', paper), ('dark', dark)]:
-                    page.locator(switch).click()
-                    self.assertEqual((look(), page.locator(switch).get_attribute('aria-label')), ([theme, *colours], f'Theme: {theme}. Switch theme'))
-                    self.assertEqual(page.locator('.ot-tooltip:popover-open').evaluate_all('(tips) => tips.map((tip) => tip.dataset.tooltip)'),
-                                     [] if device else [f'Theme: {theme}. Switch theme'])
+                choose = lambda name: page.locator('#my-pattic').get_by_role('button', name=name, exact=True).click()
+                self.assertEqual(look(), [None, *paper, 'Auto'])
+                page.locator('[popovertarget=my-pattic]').click()
+                for name, theme, colours in [('Light', 'light', paper), ('Dark', 'dark', dark)]:
+                    choose(name)
+                    self.assertEqual(look(), [theme, *colours, name])
                 page.reload()
-                self.assertEqual(look(), ['dark', *dark])
-                if device:
-                    page.locator('[popovertarget=site-menu]').tap()
-                page.locator(switch).click()
-                self.assertEqual(look(), [None, *paper])
+                self.assertEqual(look(), ['dark', *dark, 'Dark'])
+                page.locator('[popovertarget=my-pattic]').click()
+                choose('Auto')
+                self.assertEqual(look(), [None, *paper, 'Auto'])
                 page.emulate_media(color_scheme='dark')  # Auto follows the device.
-                self.assertEqual(look(), [None, *dark])
+                self.assertEqual(look(), [None, *dark, 'Auto'])
+
+    def test_the_languages_open_inside_my_pattic_by_keyboard(self):
+        with browser_page(self.client.get('/answers/').content.decode()) as page:
+            button, menu, languages = (page.locator(each) for each in ['[popovertarget=my-pattic]', '#my-pattic:popover-open', '#languages'])
+            focused = lambda: page.evaluate('document.activeElement.closest("summary, [data-language], [data-theme-set], a, button").textContent.trim().split("\\n")[0]')
+            button.press('Enter')
+            menu.wait_for()
+            for _ in range(2):  # Saved, then Language.
+                page.keyboard.press('Tab')
+            page.keyboard.press('Enter')
+            page.keyboard.press('Tab')
+            self.assertEqual((menu.count(), languages.evaluate('(each) => each.open'), focused()), (1, True, LANGUAGES[0][1]))
+            self.assertEqual(page.locator('[data-language][aria-current]').all_inner_texts(), ['English'])
+            for _ in LANGUAGES:  # Out of the list again, to the theme.
+                page.keyboard.press('Tab')
+            self.assertEqual((menu.count(), focused()), (1, 'Light'))
+            page.keyboard.press('Escape')
+            page.wait_for_function('document.querySelector("[popovertarget=my-pattic]").ariaExpanded === "false"')
+            self.assertEqual((menu.count(), button.evaluate('(each) => each === document.activeElement')), (0, True))
 
     def test_today_can_be_read_among_the_days_of_the_month_before(self):
         with patch('pattic.views.timezone.localdate', return_value=date(2026, 12, 27)):

@@ -127,7 +127,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   > #menu-laws { width: min(40rem, calc(100vw - 2rem)); }
   #menu-laws .menu-rows { display: grid; grid-template-columns: 1fr 1fr; }
 }
-/* A panel taller than the screen scrolls by itself. Above it is the header, of two lines where the bar is full. */
+/* A panel taller than the screen scrolls by itself. Above it is the header. */
 :is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 7.5rem); overflow-y: auto; overscroll-behavior: contain; }
 .menu-kicker { margin: 0 var(--space-3) var(--space-2); color: var(--muted-foreground); font-size: var(--text-7); }
 .menu-rows { margin: 0; }
@@ -147,7 +147,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   text-decoration: none;
 
   &:hover { background: var(--accent); }
-  .menu-text { display: flex; flex-direction: column; }
+  .menu-text { display: flex; flex-direction: column; text-align: start; }
   .menu-name { font-weight: var(--font-semibold); }
   .menu-name svg { vertical-align: -.125em; }
   small { color: var(--muted-foreground); font-size: var(--text-7); }
@@ -175,32 +175,33 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
     &[aria-current] > span { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
   }
 }
-/* The theme: a button in the bar, and in the one menu of a narrow screen a row that also names the choice. */
-.menu-theme > span { display: none; }
-:root:not([data-theme]) [data-theme-switch] > .icon-auto,
-:root[data-theme=light] [data-theme-switch] > .icon-light,
-:root[data-theme=dark] [data-theme-switch] > .icon-dark { display: block; }
-.site-menu .menu-theme.ghost:not([role=menuitem]) {
-  width: calc(100% - 2 * var(--space-2));
-  min-height: 44px;
-  margin: 0 var(--space-2) var(--space-2);
-  padding-inline: var(--space-3);
-  justify-content: flex-start;
-  gap: var(--space-3);
-  border-color: transparent;
-  font-size: var(--text-regular);
+/* My PATTIC: the languages open below their row, and the theme is one of three buttons side by side. */
+#languages {
+  margin: 0;
+  border: 0;
 
-  > span { margin-inline-start: auto; color: var(--muted-foreground); }
+  > summary { outline-offset: -2px; font-weight: inherit; }
+  > summary::after { margin-inline-start: auto; }
+  > div { margin: 0 var(--space-3) var(--space-3); }
+  > .language-list { display: grid; grid-template-columns: 1fr 1fr; }
+  &[open] > summary { border: 0; }
 }
+#my-pattic button.ghost:not(.menu-row) { min-height: 44px; padding-inline: var(--space-3); border-color: transparent; font-size: var(--text-7); }
+.language-list button { justify-content: flex-start; }
+.language-list button[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+.site-header .menu-theme:hover { background: none; }
+.theme-choice { display: flex; gap: var(--space-1); margin-block-start: var(--space-1); padding: var(--space-1); border: 1px solid var(--input); border-radius: var(--radius-medium); }
+#my-pattic .theme-choice button[aria-pressed=true] { background: var(--foreground); color: var(--background); }
+#my-pattic { white-space: normal; }
+#my-pattic > hr { margin-block: var(--space-2); }
+#my-pattic[data-away] { inset: 0 !important; height: fit-content; margin: auto; }  /* oat.js sets its place inline. */
 @media (scripting: none) {
-  .site-header [data-theme-switch] { display: none; }
+  #languages, .menu-theme { display: none !important; }
 }
 .header-tools {
   flex-wrap: nowrap;
   margin-inline: auto calc(-1 * var(--space-2));  /* The last word ends where the page does. */
   white-space: nowrap;
-
-  [data-saved-count]:not(:empty) { margin-inline-start: 2px; }
 }
 .site-header .site-menu { margin-inline-end: calc(-1 * var(--space-2)); }
 
@@ -214,15 +215,6 @@ button.link {
   color: var(--primary);
   font: inherit;
   text-decoration: underline;
-}
-
-#languages {
-  width: min(340px, calc(100vw - 2rem));
-  max-height: 70vh;
-  overflow-y: auto;
-
-  > button { width: 50%; justify-content: flex-start; float: inline-start; }
-  > #google_translate_element { clear: both; padding: var(--space-3); }
 }
 
 .grant-list .col-3 .ghost { margin-inline-start: var(--quiet-button-shift); }
@@ -299,13 +291,13 @@ button.link {
 }
 
 @media (min-width: 901px) {
-  .site-menu.narrow-only, .site-menu .menu-theme.ghost, .site-header .site-menu .tool.ghost:not([role=menuitem]) .word { display: none; }
+  .site-menu { display: none; }
 }
 @media (max-width: 900px), (pointer: coarse) {
   .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
 }
 
-/* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
+/* Where the bar is full the search box keeps room for a few words. */
 @media (min-width: 901px) and (max-width: 1300px) {
   .site-header {
     > .hstack { padding-block: var(--space-2); gap: var(--space-2) var(--space-3); }
@@ -315,20 +307,13 @@ button.link {
 }
 
 @media (max-width: 900px) {
-  /* The header scrolls away here, and oat.js puts the list beside the header's button with inline styles, also when a
-     button further down the page opened it. So the list sits in the middle of the screen. */
-  #languages {
-    inset: 0 !important;
-    height: fit-content;
-    margin: auto;
-  }
   .hero-stats {
     grid-template-columns: repeat(2, 1fr);
 
     > span + span { padding-inline-start: 0; border: 0; }
   }
   .header-tools { order: 1; }
-  .header-tools :is(.ask, [data-theme-switch]) { display: none; }  /* They are in the menu here. */
+  .header-tools .ask { display: none; }  /* It is in the menu here. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }
 
@@ -339,13 +324,14 @@ button.link {
 }
 
 @media (max-width: 480px) {
-  /* The logo, the language, Saved and the menu on one line. */
+  /* The logo, My PATTIC and the menu on one line. */
   .site-header {
     > .hstack { gap: var(--space-2); }
     .header-tools { gap: 0; margin-inline-end: 0; }
   }
+  #my-pattic { inset-inline: auto var(--space-4) !important; }  /* Its button is not at the edge, and oat.js would put it past the other one. */
 }
-@media (max-width: 359px) {
+@media (max-width: 359px), (min-width: 901px) and (max-width: 1000px) {
   .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 2px; }
 }
 

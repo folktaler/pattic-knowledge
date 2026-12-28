@@ -38,26 +38,26 @@ for (const menu of document.querySelectorAll('.nav-menu, .site-menu')) {
   });
 }
 
-// site.js names the theme button after the theme, but oat.js keeps the title it first saw as the tooltip. So the tooltip is set here each
-// time. The row of the phone menu prints the theme and needs none.
-const themeButtons = document.querySelectorAll('[data-theme-switch]');
-const nameTheme = () => {
-  for (const button of themeButtons) {
-    button.removeAttribute('title');
-    if (button.closest('#site-menu')) continue;
-    button.dataset.tooltip = button.ariaLabel;
-    const open = button.nextElementSibling;
-    if (open?.matches('.ot-tooltip')) open.dataset.tooltip = button.ariaLabel;
-  }
+// The theme, kept where site.js and the script in the head of the page look for it. Auto keeps nothing and follows the device.
+const themeButtons = document.querySelectorAll('[data-theme-set]');
+const setTheme = (theme) => {
+  const root = document.documentElement;
+  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  try {
+    if (theme === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', theme);
+  } catch { /* Without storage the choice holds for this page. */ }
+  for (const button of themeButtons) button.ariaPressed = String(button.dataset.themeSet === theme);
 };
-nameTheme();
-for (const button of themeButtons) button.addEventListener('click', nameTheme);  // After site.js, which listens first.
+for (const button of themeButtons) button.addEventListener('click', () => setTheme(button.dataset.themeSet));
+setTheme(document.documentElement.dataset.theme || 'auto');
 
 // Google Translate remembers the language in this cookie, eg: /en/ta.
 const current = () => decodeURIComponent(document.cookie.match(/(?:^|; )googtrans=([^;]*)/)?.[1] || '').split('/')[2] || 'en';
+const languages = document.getElementById('languages'), myPattic = document.getElementById('my-pattic');
 const showLanguage = (code) => {
-  const button = document.querySelector(`#languages [data-language="${CSS.escape(code)}"]`);
-  document.querySelector('[data-language-name]').textContent = (button || document.querySelector('#languages [data-language="en"]')).textContent;
+  const button = languages.querySelector(`[data-language="${CSS.escape(code)}"]`) || languages.querySelector('[data-language="en"]');
+  document.querySelector('[data-language-name]').textContent = button.textContent;
+  for (const each of languages.querySelectorAll('[data-language]')) each.ariaCurrent = each === button ? 'true' : null;
 };
 const translate = (code) => {
   const select = document.querySelector('#google_translate_element select');
@@ -78,11 +78,21 @@ const translate = (code) => {
 };
 for (const button of document.querySelectorAll('[data-language]')) {
   button.addEventListener('click', () => {
-    document.getElementById('languages').hidePopover();
+    myPattic.hidePopover();
     if (button.dataset.language !== current()) translate(button.dataset.language);
   });
 }
 showLanguage(current());
+// The buttons down the page that lead to all languages. On a phone the header may have scrolled away, and then the menu stands in the middle.
+for (const button of document.querySelectorAll('[data-open-languages]')) {
+  button.addEventListener('click', () => {
+    myPattic.toggleAttribute('data-away', document.querySelector('.site-header').getBoundingClientRect().bottom <= 0);
+    languages.open = true;
+    myPattic.showPopover();
+    languages.querySelector('summary').focus();
+  });
+}
+document.querySelector('[popovertarget=my-pattic]').addEventListener('click', () => myPattic.removeAttribute('data-away'));
 
 // The form on the Ask a question page, as Tally documents it: https://developers.tally.so/widgets/embeds
 const ask = document.querySelector('[data-ask]');

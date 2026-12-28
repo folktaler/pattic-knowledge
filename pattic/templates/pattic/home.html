@@ -31,7 +31,7 @@
         <span aria-hidden="true">·</span>
         {% for count in counts %}<span><a href="{{ count.url }}"><strong>{{ count.number|intcomma }}</strong></a> {{ count.label }}</span>
         <span aria-hidden="true">·</span>
-        {% endfor %}<span>read in <button type="button" class="link" popovertarget="languages"><strong>{{ languages }}</strong></button> languages</span>
+        {% endfor %}<span>read in <button type="button" class="link" data-open-languages><strong>{{ languages }}</strong></button> languages</span>
       </p>
     </div>
   </div>

@@ -1,0 +1,30 @@
+{% load pattic %}{% url 'saved' as saved_url %}<ot-dropdown class="nav-menu">
+  <button type="button" popovertarget="my-pattic" class="ghost tool" aria-expanded="false"{% if request.path == saved_url %} aria-current="true"{% endif %}>{% lucide 'circle-user-round' %}<span class="word notranslate" translate="no">My PATTIC{% lucide 'chevron-down' %}</span></button>
+  <div popover id="my-pattic">
+    <p class="menu-kicker notranslate" translate="no">My PATTIC</p>
+    <a class="menu-row" href="{{ saved_url }}"{% if request.path == saved_url %} aria-current="page"{% endif %}>{% lucide 'bookmark' %}<span class="menu-text"><span class="menu-name">Saved <span data-saved-count></span></span> <small>Kept on this browser</small></span></a>
+    {# The list opens inside the menu rather than as a menu of its own, which would close this one. Google Translate stands in it. #}
+    <details id="languages">
+      <summary class="menu-row">{% lucide 'globe' %}<span class="menu-text"><span class="menu-name">Language</span> <small class="notranslate" translate="no" data-language-name>English</small></span></summary>
+      <div class="language-list">
+        {% languages as all %}{% for code, name in all %}<button type="button" class="ghost notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button>
+        {% endfor %}
+      </div>
+      <div id="google_translate_element"></div>
+    </details>
+    <div class="menu-row menu-theme">{% lucide 'sun-moon' %}<span class="menu-text"><span class="menu-name" id="theme-name">Theme</span>
+      <span class="theme-choice" role="group" aria-labelledby="theme-name">
+        <button type="button" class="ghost" data-theme-set="light">Light</button>
+        <button type="button" class="ghost" data-theme-set="dark">Dark</button>
+        <button type="button" class="ghost" data-theme-set="auto">Auto</button>
+      </span></span></div>
+    {% if request.user.is_authenticated %}
+    <hr>
+    <a href="{% url 'wagtailadmin_home' %}" class="menu-row">{% lucide 'layout-dashboard' %}Dashboard</a>
+    <form action="{% url 'wagtailadmin_logout' %}" method="post">
+      {% csrf_token %}
+      <button type="submit" class="ghost menu-row">{% lucide 'log-out' %}<span class="menu-text"><span>Log out</span> <small>{{ request.user.get_full_name|default:request.user.get_username }}</small></span></button>
+    </form>
+    {% endif %}
+  </div>
+</ot-dropdown>
