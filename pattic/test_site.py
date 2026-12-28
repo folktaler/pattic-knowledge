@@ -749,7 +749,7 @@ class BrowserTests(SiteTestCase):
         for device in [None, 'Pixel 7']:
             with self.subTest(device=device), browser_page(html, device) as page:
                 look = lambda: page.evaluate('''() => [localStorage.getItem('theme'), getComputedStyle(document.body).backgroundColor,
-                    ...['.on-light', '.on-dark'].map((logo) => document.querySelector('.site-header ' + logo).checkVisibility()),
+                    ...['.on-light', '.on-dark'].map((logo) => document.querySelector('.site-footer ' + logo).checkVisibility()),
                     [...document.querySelectorAll('[data-theme-set][aria-pressed=true]')].map((each) => each.textContent).join()]''')
                 paper, dark = ['rgb(241, 240, 236)', True, False], ['rgb(9, 9, 11)', False, True]
                 choose = lambda name: page.locator('#my-pattic').get_by_role('button', name=name, exact=True).click()
@@ -822,6 +822,20 @@ class BrowserTests(SiteTestCase):
                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
                 self.assertEqual(*page.evaluate('[...document.querySelectorAll("[data-ask], [data-ask] > iframe")].map((each) => Math.round(each.getBoundingClientRect().width))'))
 
+    def test_a_narrow_header_has_the_kits_p_and_a_wide_one_the_word(self):
+        html = self.client.get('/answers/').content.decode()
+        for device, theme, file in [('Pixel 7', 'light', 'icon/favicon.svg'), ('Pixel 7', 'dark', 'icon/favicon.svg'),
+                                    (None, 'light', 'logo/pattic-logo-moss.svg'), (None, 'dark', 'logo/pattic-logo-cream.svg')]:
+            with self.subTest(device=device, theme=theme), browser_page(html, device) as page:
+                page.emulate_media(color_scheme=theme)
+                link = page.locator('.site-header').get_by_role('link', name='PATTIC', exact=True)
+                self.assertEqual(link.get_attribute('href'), '/')
+                seen = link.locator('img').evaluate_all('(all) => all.filter((each) => each.checkVisibility()).map((each) => each.getAttribute("src"))')
+                self.assertEqual([src.endswith(file) for src in seen], [True])
+                if device:
+                    box = link.bounding_box()
+                    self.assertGreaterEqual(min(box['width'], box['height']), 44)
+
     def test_what_is_under_the_pointer_can_be_read_on_paper(self):
         with browser_page(self.client.get('/').content.decode()) as page:
             for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.header-tools .ask', 'backgroundColor')]:
@@ -852,7 +866,7 @@ class LookTests(SiteTestCase):
         for path in ['/', '/browse/', '/answers/answer/']:
             with self.subTest(path=path):
                 page = self.client.get(path)
-                self.assertContains(page, 'alt="PATTIC"', 4)  # Header and footer, each for a light and a dark page.
+                self.assertContains(page, 'alt="PATTIC"', 5)  # Header and footer, each for a light and a dark page, and the P of a narrow header.
                 self.assertContains(page, 'rel="icon"', 2)
                 self.assertContains(page, 'rel="apple-touch-icon"', 1)
 

@@ -81,7 +81,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .site-logo {
   flex: none;
   img { display: block; height: 28px; width: auto; max-width: none; }
-  .on-dark { display: none; }
+  .on-dark, .tile { display: none; }
 }
 /* The moss logo never stands on a dark page. */
 @media (prefers-color-scheme: dark) {
@@ -321,6 +321,11 @@ button.link {
     grid-template-columns: repeat(2, 1fr);
 
     > span + span { padding-inline-start: 0; border: 0; }
+  }
+  /* The kit's P on its moss tile, for light and dark. It is a finger's size, and its P is as high as the kit has a logo on a phone. */
+  :root .site-header .site-logo {
+    .on-light, .on-dark { display: none; }
+    .tile { display: block; height: 44px; }
   }
   .header-tools { order: 1; }
   .header-tools .ask { display: none; }  /* It is in the menu here. */

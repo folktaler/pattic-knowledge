@@ -1,5 +1,5 @@
 {% load pattic %}{% url 'saved' as saved_url %}<ot-dropdown class="nav-menu">
-  <button type="button" popovertarget="my-pattic" class="ghost tool" aria-expanded="false"{% if request.path == saved_url %} aria-current="true"{% endif %}>{% lucide 'circle-user-round' %}<span class="word notranslate" translate="no">My PATTIC{% lucide 'chevron-down' %}</span></button>
+  <button type="button" popovertarget="my-pattic" class="ghost tool" aria-expanded="false"{% if request.path == saved_url %} aria-current="true"{% endif %}>{% lucide 'bookmark' %}<span class="word notranslate" translate="no">My PATTIC{% lucide 'chevron-down' %}</span></button>
   <div popover id="my-pattic">
     <p class="menu-kicker notranslate" translate="no">My PATTIC</p>
     <a class="menu-row" href="{{ saved_url }}"{% if request.path == saved_url %} aria-current="page"{% endif %}>{% lucide 'bookmark' %}<span class="menu-text"><span class="menu-name">Saved <span data-saved-count></span></span> <small>Kept on this browser</small></span></a>

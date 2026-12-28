@@ -28,7 +28,7 @@
 
   <header class="site-header">
     <div class="container hstack">
-      <a class="brand site-logo" href="{% url 'home' %}">{% include 'pattic/includes/logo.html' %}</a>
+      <a class="brand site-logo" href="{% url 'home' %}">{% include 'pattic/includes/logo.html' %}<img class="tile" src="{% static 'pattic/icon/favicon.svg' %}" alt="PATTIC" width="44" height="44"></a>
       <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
       <nav aria-label="Main">
         <ul class="unstyled hstack">
