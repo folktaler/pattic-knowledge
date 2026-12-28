@@ -20,7 +20,7 @@
       </span></span></div>
     {% if request.user.is_authenticated %}
     <hr>
-    <a href="{% url 'wagtailadmin_home' %}" class="menu-row">{% lucide 'layout-dashboard' %}Dashboard</a>
+    <a href="{% url 'wagtailadmin_home' %}" class="menu-row">{% lucide 'layout-dashboard' %}<span class="menu-name">Dashboard</span></a>
     <form action="{% url 'wagtailadmin_logout' %}" method="post">
       {% csrf_token %}
       <button type="submit" class="ghost menu-row">{% lucide 'log-out' %}<span class="menu-text"><span>Log out</span> <small>{{ request.user.get_full_name|default:request.user.get_username }}</small></span></button>
