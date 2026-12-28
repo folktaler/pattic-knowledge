@@ -12,6 +12,10 @@ from . import choices as c
 from . import public
 
 SOON = 30  # Days.
+# Icons are files of templates/pattic/lucide/. A law that is not here has the scales.
+LAW_ICONS = {'income-tax': 'receipt-indian-rupee', 'epf-esi': 'piggy-bank', 'fcra': 'earth', 'labour-codes': 'hard-hat', 'csr': 'handshake',
+             'company-law-and-governance': 'building-2', 'dpdp': 'lock', 'accounting-and-reporting': 'calculator', 'gst': 'percent',
+             'posh-and-safeguarding': 'shield-check', 'donor-due-diligence-and-risk': 'file-search'}
 
 
 def _count():
@@ -41,32 +45,32 @@ def groups(path, nav_path=''):
         return f'{intcomma(number)} {text}' if number else text.capitalize()
 
     menus = [
-        ('knowledge', 'Knowledge', 'Answers and explanations', [
-            ('Q&A', reverse('answers'), some(c.Kind.QA, 'questions, with answers from experts')),
+        ('knowledge', 'book-open', 'Knowledge', 'Answers and explanations', [
+            ('circle-question-mark', 'Q&A', reverse('answers'), some(c.Kind.QA, 'questions, with answers from experts')),
             # Not while there are none to read.
-            *([('Concepts', reverse('concepts'), 'The law in plain words')] if found['kinds'].get(c.Kind.CONCEPT) else []),
-            ('Courses and handbooks', reverse('courses'), some(c.Kind.COURSE, 'training sessions, videos and handbooks')),
-            ('Announcements', reverse('updates'), some(c.Kind.ANNOUNCEMENT, 'changes in law and rules')),
+            *([('lightbulb', 'Concepts', reverse('concepts'), 'The law in plain words')] if found['kinds'].get(c.Kind.CONCEPT) else []),
+            ('graduation-cap', 'Courses and handbooks', reverse('courses'), some(c.Kind.COURSE, 'training sessions, videos and handbooks')),
+            ('megaphone', 'Announcements', reverse('updates'), some(c.Kind.ANNOUNCEMENT, 'changes in law and rules')),
         ]),
-        ('deadlines', 'Calendar', 'What to file, and when', [
-            ('Compliance calendar', reverse('deadline-calendar'), f'Month by month: {found["soon"] or "nothing"} due in the next {SOON} days'),
-            ('All deadlines', reverse('deadlines'), some(c.Kind.DEADLINE, 'filings, the next due first')),
+        ('deadlines', 'calendar-days', 'Calendar', 'What to file, and when', [
+            ('calendar', 'Compliance calendar', reverse('deadline-calendar'), f'Month by month: {found["soon"] or "nothing"} due in the next {SOON} days'),
+            ('calendar-clock', 'All deadlines', reverse('deadlines'), some(c.Kind.DEADLINE, 'filings, the next due first')),
         ]),
-        ('laws', 'Laws', 'Everything on one law', [
-            *((name, url, f'{intcomma(number)} item{"" if number == 1 else "s"}') for name, url, number in found['laws']),
-            ('All laws', reverse('laws'), 'The full list'),
+        ('laws', 'scale', 'Laws', 'Everything on one law', [
+            *((LAW_ICONS.get(url.split('/')[-2], 'scale'), name, url, f'{intcomma(number)} item{"" if number == 1 else "s"}') for name, url, number in found['laws']),
+            ('list', 'All laws', reverse('laws'), 'The full list'),
         ]),
-        ('community', 'Community', 'From the PATTIC community', [
-            ('Forum', 'https://forum.pattic.org/', 'Questions and discussion between non-profits'),
-            ('Library', 'https://library.pattic.org/', 'Handbooks, guides and FAQs'),
-            ('Newsletters', 'https://pattic.org/topic/newsletters/', 'Past issues'),
-            ('WhatsApp channel', 'https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
-            ('Contributors', reverse('contributors'), f'{intcomma(found["contributors"])} people and organisations credited here'),
+        ('community', 'users', 'Community', 'From the PATTIC community', [
+            ('messages-square', 'Forum', 'https://forum.pattic.org/', 'Questions and discussion between non-profits'),
+            ('library', 'Library', 'https://library.pattic.org/', 'Handbooks, guides and FAQs'),
+            ('newspaper', 'Newsletters', 'https://pattic.org/topic/newsletters/', 'Past issues'),
+            ('message-circle', 'WhatsApp channel', 'https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
+            ('heart-handshake', 'Contributors', reverse('contributors'), f'{intcomma(found["contributors"])} people and organisations credited here'),
         ]),
     ]
-    urls = [url for *_, rows in menus for _, url, _ in rows]
+    urls = [url for *_, rows in menus for _, _, url, _ in rows]
     here = next((max(above, key=len) for page in (path, nav_path) if (above := [url for url in urls if page.startswith(url)])), '')
-    return [{'id': key, 'label': label, 'kicker': kicker, 'current': here in [url for _, url, _ in rows],
-             'rows': [{'name': name, 'url': url, 'line': line, 'away': url.startswith('https:'),
-                       'current': ('page' if url == path else 'true') if url == here else ''} for name, url, line in rows]}
-            for key, label, kicker, rows in menus]
+    return [{'id': key, 'icon': icon, 'label': label, 'kicker': kicker, 'current': here in [url for _, _, url, _ in rows],
+             'rows': [{'icon': sign, 'name': name, 'url': url, 'line': line, 'away': url.startswith('https:'),
+                       'current': ('page' if url == path else 'true') if url == here else ''} for sign, name, url, line in rows]}
+            for key, icon, label, kicker, rows in menus]

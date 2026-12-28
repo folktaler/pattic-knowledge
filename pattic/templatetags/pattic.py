@@ -3,6 +3,7 @@ from urllib.parse import urlsplit
 
 from django import template
 from django.conf import settings
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 
@@ -38,6 +39,13 @@ def site_menus(context):
     """The four menus of the header, with this page marked in them."""
     request = context.get('request')
     return menu.groups(request.path if request else '', context.get('nav_path') or '')
+
+
+@register.simple_tag
+def lucide(name, extra=''):
+    """An icon of templates/pattic/lucide/. It only decorates the word beside it, so screen readers pass over it."""
+    svg = render_to_string(f'pattic/lucide/{name}.svg')
+    return mark_safe(svg[svg.index('<svg'):].replace('class="', f'aria-hidden="true" class="{extra} ' if extra else 'aria-hidden="true" class="', 1).strip())
 
 
 @register.simple_tag

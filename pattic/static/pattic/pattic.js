@@ -44,7 +44,7 @@ const themeButtons = document.querySelectorAll('[data-theme-switch]');
 const nameTheme = () => {
   for (const button of themeButtons) {
     button.removeAttribute('title');
-    if (button.textContent.trim()) continue;
+    if (button.closest('#site-menu')) continue;
     button.dataset.tooltip = button.ariaLabel;
     const open = button.nextElementSibling;
     if (open?.matches('.ot-tooltip')) open.dataset.tooltip = button.ariaLabel;

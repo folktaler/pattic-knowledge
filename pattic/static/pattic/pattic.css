@@ -101,19 +101,28 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   > .hstack { gap: var(--space-6); }
 }
 
+/* What the header is worked by: a line icon with its word below, and a chevron after the word where it opens a menu, as on
+   constituition.org. */
+.site-header .lucide { flex: none; width: 22px; height: 22px; stroke-width: 1.6; }
+.site-header .lucide-chevron-down { width: 12px; height: 12px; stroke-width: 2; }
+.site-header .lucide-external-link { width: 16px; height: 16px; }
+.site-header .tool.ghost:not([role=menuitem]) {
+  flex-direction: column;
+  min-height: 48px;
+  gap: 0;
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  font-size: var(--text-7);
+  line-height: 1.5;
+
+  .word { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+  &[aria-expanded=true] { background: var(--accent); }
+  &[aria-current] .word { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .25em; }
+}
+
 /* The header's menus: a word opens a panel, and each of its rows has a name and a line on what is there. */
 .site-header nav > ul { gap: 0; }
 .nav-menu {
-  > button.ghost:not([role=menuitem]) {
-    min-height: 44px;
-    gap: var(--space-1);
-    padding-inline: var(--space-3);
-    border-color: transparent;
-    font-size: var(--text-regular);
-
-    &[aria-expanded=true] { background: var(--accent); }
-    &[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
-  }
   > [popover] { width: min(22rem, calc(100vw - 2rem)); margin-block-start: var(--space-3); padding: var(--space-4) var(--space-2) var(--space-2); }
   > #menu-laws { width: min(40rem, calc(100vw - 2rem)); }
   #menu-laws .menu-rows { display: grid; grid-template-columns: 1fr 1fr; }
@@ -125,9 +134,9 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .menu-rows > li { margin: 0; }
 .site-header .menu-row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
   width: 100%;
   min-height: 44px;
   padding: var(--space-2) var(--space-3);
@@ -138,6 +147,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   text-decoration: none;
 
   &:hover { background: var(--accent); }
+  .menu-text { display: flex; flex-direction: column; }
   .menu-name { font-weight: var(--font-semibold); }
   .menu-name svg { vertical-align: -.125em; }
   small { color: var(--muted-foreground); font-size: var(--text-7); }
@@ -154,16 +164,19 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   details[open] > summary { border: 0; }
   details > .menu-rows { margin: 0 0 var(--space-3); }
   summary {
+    justify-content: flex-start;
+    gap: var(--space-3);
     min-height: 44px;
     padding: var(--space-3);
     font-size: var(--text-5);
     outline-offset: -2px;  /* The group cuts off what stands out of it. */
 
+    &::after { margin-inline-start: auto; }
     &[aria-current] > span { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
   }
 }
 /* The theme: a button in the bar, and in the one menu of a narrow screen a row that also names the choice. */
-[data-theme-switch] > span { display: none; }
+.menu-theme > span { display: none; }
 :root:not([data-theme]) [data-theme-switch] > .icon-auto,
 :root[data-theme=light] [data-theme-switch] > .icon-light,
 :root[data-theme=dark] [data-theme-switch] > .icon-dark { display: block; }
@@ -173,6 +186,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   margin: 0 var(--space-2) var(--space-2);
   padding-inline: var(--space-3);
   justify-content: flex-start;
+  gap: var(--space-3);
   border-color: transparent;
   font-size: var(--text-regular);
 
@@ -183,9 +197,12 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 }
 .header-tools {
   flex-wrap: nowrap;
-  margin-inline-start: auto;
+  margin-inline: auto calc(-1 * var(--space-2));  /* The last word ends where the page does. */
   white-space: nowrap;
+
+  [data-saved-count]:not(:empty) { margin-inline-start: 2px; }
 }
+.site-header .site-menu { margin-inline-end: calc(-1 * var(--space-2)); }
 
 /* Text that acts on the page rather than leaving it, set as the links around it. */
 button.link {
@@ -282,7 +299,7 @@ button.link {
 }
 
 @media (min-width: 901px) {
-  .site-menu.narrow-only, .site-menu .menu-theme.ghost { display: none; }
+  .site-menu.narrow-only, .site-menu .menu-theme.ghost, .site-header .site-menu .tool.ghost:not([role=menuitem]) .word { display: none; }
 }
 @media (max-width: 900px), (pointer: coarse) {
   .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
@@ -291,9 +308,9 @@ button.link {
 /* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
 @media (min-width: 901px) and (max-width: 1300px) {
   .site-header {
-    > .hstack { padding-block: var(--space-2); row-gap: var(--space-2); }
+    > .hstack { padding-block: var(--space-2); gap: var(--space-2) var(--space-3); }
+    .header-tools { gap: 0; }
     search { min-width: 10rem; }
-    .nav-menu > button.ghost:not([role=menuitem]) { padding-inline: var(--space-2); }
   }
 }
 
@@ -312,7 +329,6 @@ button.link {
   }
   .header-tools { order: 1; }
   .header-tools :is(.ask, [data-theme-switch]) { display: none; }  /* They are in the menu here. */
-  .site-menu { margin-inline-end: var(--quiet-button-shift); }  /* What lines up with the page is its edge, or without one its icon. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }
 
@@ -323,12 +339,14 @@ button.link {
 }
 
 @media (max-width: 480px) {
-  /* The logo, the language, Saved and the menu on one line, from 360 px up. */
+  /* The logo, the language, Saved and the menu on one line. */
   .site-header {
     > .hstack { gap: var(--space-2); }
-    .header-tools { gap: var(--space-1); }
-    :is([popovertarget], [data-saved-link]) { gap: var(--space-1); padding-inline: var(--space-2); }
+    .header-tools { gap: 0; margin-inline-end: 0; }
   }
+}
+@media (max-width: 359px) {
+  .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 2px; }
 }
 
 @media (max-width: 768px) {

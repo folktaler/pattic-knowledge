@@ -1,4 +1,4 @@
-<ul class="unstyled menu-rows" aria-labelledby="{{ heading }}-{{ group.id }}">
-  {% for row in group.rows %}<li><a class="menu-row" href="{{ row.url }}"{% if row.current %} aria-current="{{ row.current }}"{% endif %}><span class="menu-name">{{ row.name }}{% if row.away %} {% include 'pattic/includes/out-icon.html' %}{% endif %}</span> <small>{{ row.line }}</small></a></li>
+{% load pattic %}<ul class="unstyled menu-rows" aria-labelledby="{{ heading }}-{{ group.id }}">
+  {% for row in group.rows %}<li><a class="menu-row" href="{{ row.url }}"{% if row.current %} aria-current="{{ row.current }}"{% endif %}>{% lucide row.icon %}<span class="menu-text"><span class="menu-name">{{ row.name }}{% if row.away %} {% lucide 'external-link' %}{% endif %}</span> <small>{{ row.line }}</small></span></a></li>
   {% endfor %}
 </ul>

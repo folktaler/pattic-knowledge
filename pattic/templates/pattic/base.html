@@ -34,8 +34,7 @@
         <ul class="unstyled hstack">
           {% for group in menus %}
           <li><ot-dropdown class="nav-menu">
-            <button type="button" popovertarget="menu-{{ group.id }}" class="ghost" aria-expanded="false"{% if group.current %} aria-current="true"{% endif %}>{{ group.label }}
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+            <button type="button" popovertarget="menu-{{ group.id }}" class="ghost tool" aria-expanded="false"{% if group.current %} aria-current="true"{% endif %}>{% lucide group.icon %}<span class="word">{{ group.label }}{% lucide 'chevron-down' %}</span></button>
             <div popover id="menu-{{ group.id }}">
               <p class="menu-kicker" id="kicker-{{ group.id }}">{{ group.kicker }}</p>
               {% include 'pattic/includes/menu-rows.html' with heading='kicker' %}
@@ -45,10 +44,10 @@
         </ul>
       </nav>
       <div class="hstack gap-2 header-tools">
-        <a class="button small ask" href="{% url 'ask' %}">Ask a question</a>
+        <a class="button ghost tool ask" href="{% url 'ask' %}">{% lucide 'message-circle-question-mark' %}<span class="word">Ask a question</span></a>
         <ot-dropdown class="languages">
-          <button type="button" popovertarget="languages" class="outline small" title="Read in your language" aria-haspopup="menu" aria-expanded="false">
-            {% include 'web/includes/globe-icon.html' %}<span class="notranslate" translate="no" data-language-name>English</span>
+          <button type="button" popovertarget="languages" class="ghost tool" title="Read in your language" aria-haspopup="menu" aria-expanded="false">
+            {% lucide 'globe' %}<span class="word"><span class="notranslate" translate="no" data-language-name>English</span>{% lucide 'chevron-down' %}</span>
           </button>
           <menu popover id="languages" role="menu" aria-label="Read in your language">
             {% languages as all %}{% for code, name in all %}
@@ -57,27 +56,26 @@
             <div id="google_translate_element"></div>
           </menu>
         </ot-dropdown>
-        <a class="button outline small" href="{% url 'saved' %}" title="Saved" data-saved-link>
-          {% include 'pattic/includes/save-icon.html' %}<span>Saved <span data-saved-count></span></span>
+        <a class="button ghost tool" href="{% url 'saved' %}" title="Saved" data-saved-link>
+          {% lucide 'bookmark' %}<span class="word">Saved <span data-saved-count></span></span>
         </a>
         {# site.js steps through auto, light and dark, keeps the choice in this browser and names the button after it. #}
-        <button type="button" class="outline small" data-theme-switch>{% include 'web/includes/theme-icons.html' %}</button>
+        <button type="button" class="ghost tool" data-theme-switch>{% lucide 'sun-moon' 'icon-auto' %}{% lucide 'sun' 'icon-light' %}{% lucide 'moon' 'icon-dark' %}<span class="word">Theme</span></button>
       </div>
       <ot-dropdown class="site-menu{% if not request.user.is_authenticated %} narrow-only{% endif %}">
-        <button type="button" popovertarget="site-menu" class="ghost small" aria-expanded="false" aria-label="Menu">
-          {% if request.user.is_authenticated %}<span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>{% endif %}
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <button type="button" popovertarget="site-menu" class="ghost tool" aria-expanded="false" aria-label="Menu">
+          {% lucide 'menu' %}{% if request.user.is_authenticated %}<span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>{% endif %}<span class="word">Menu</span>
         </button>
         <div popover id="site-menu">
           <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
           <nav class="menu-nav" aria-label="Menu">
-            <a class="button menu-ask" href="{% url 'ask' %}">Ask a question</a>
+            <a class="button menu-ask" href="{% url 'ask' %}">{% lucide 'message-circle-question-mark' %}Ask a question</a>
             {% for group in menus %}<details>
-              <summary{% if group.current %} aria-current="true"{% endif %}><span id="heading-{{ group.id }}">{{ group.label }}</span></summary>
+              <summary{% if group.current %} aria-current="true"{% endif %}>{% lucide group.icon %}<span id="heading-{{ group.id }}">{{ group.label }}</span></summary>
               {% include 'pattic/includes/menu-rows.html' with heading='heading' %}
             </details>{% endfor %}
           </nav>
-          <button type="button" class="ghost menu-theme" data-theme-switch>Theme <span class="icon-auto">Auto</span><span class="icon-light">Light</span><span class="icon-dark">Dark</span>{% include 'web/includes/theme-icons.html' %}</button>
+          <button type="button" class="ghost menu-theme" data-theme-switch>{% lucide 'sun-moon' 'icon-auto' %}{% lucide 'sun' 'icon-light' %}{% lucide 'moon' 'icon-dark' %}Theme <span class="icon-auto">Auto</span><span class="icon-light">Light</span><span class="icon-dark">Dark</span></button>
           {% if request.user.is_authenticated %}
           <hr>
           <a href="{% url 'wagtailadmin_home' %}" class="menu-row">Dashboard</a>
