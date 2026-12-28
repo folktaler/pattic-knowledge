@@ -393,7 +393,7 @@ class OtherPageTests(SiteTestCase):
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
-            for place in ['class="button ghost tool ask"', 'class="button menu-ask"']:
+            for place in ['class="button ask"', 'class="button menu-ask"']:
                 self.assertContains(page, place, 1, msg_prefix=url)
             self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
         self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 4)  # And in the footer and on the card.
@@ -629,12 +629,12 @@ class HeaderTests(SiteTestCase):
         self.item('qa', 'About the new law', 'about-new', law_area=LawArea.objects.get(slug='new-law'))
         cache.clear()
         header = BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select_one('.site-header')
-        for part in header.select('.tool, .menu-row, summary, .menu-ask, search button'):
+        for part in header.select('.tool, .menu-row, summary, .ask, .menu-ask, search button'):
             with self.subTest(part=part.get_text(' ', strip=True)):
                 self.assertIn('lucide', part.svg['class'])
         self.assertEqual({icon.get('aria-hidden') for icon in header.select('svg')}, {'true'})
         self.assertEqual([bool(button.select('.lucide-chevron-down')) for button in header.select('.nav-menu > button, .header-tools .tool')],
-                         [True] * 4 + [False, True])  # Where a menu opens: all but Ask a question.
+                         [True] * 5)  # Where a menu opens: the four, and My PATTIC.
         self.assertTrue(header.select_one('[href="/law/new-law/"] .lucide-scale'))  # A law without an icon of its own.
         self.assertTrue(header.select_one('[href="/law/gst/"] .lucide-percent'))
 
@@ -824,7 +824,7 @@ class BrowserTests(SiteTestCase):
 
     def test_what_is_under_the_pointer_can_be_read_on_paper(self):
         with browser_page(self.client.get('/').content.decode()) as page:
-            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('main [type=submit] >> nth=0', 'backgroundColor')]:
+            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.header-tools .ask', 'backgroundColor')]:
                 page.locator(selector).hover()
                 page.wait_for_timeout(500)  # The change of colour.
                 self.assertEqual(page.locator(selector).evaluate('(link, name) => getComputedStyle(link)[name]', name), 'rgb(65, 74, 65)')
