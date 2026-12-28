@@ -149,8 +149,37 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .site-menu .menu-nav {
   padding: 0 var(--space-2) var(--space-3);
 
-  > .menu-ask { display: flex; min-height: 44px; margin-inline: var(--space-3); }
-  h2 { margin: var(--space-6) var(--space-3) var(--space-1); font-size: var(--text-4); }
+  > .menu-ask { display: flex; min-height: 44px; margin: 0 var(--space-3) var(--space-3); }
+  details { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+  details[open] > summary { border: 0; }
+  details > .menu-rows { margin: 0 0 var(--space-3); }
+  summary {
+    min-height: 44px;
+    padding: var(--space-3);
+    font-size: var(--text-5);
+    outline-offset: -2px;  /* The group cuts off what stands out of it. */
+
+    &[aria-current] > span { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+  }
+}
+/* The theme: a button in the bar, and in the one menu of a narrow screen a row that also names the choice. */
+[data-theme-switch] > span { display: none; }
+:root:not([data-theme]) [data-theme-switch] > .icon-auto,
+:root[data-theme=light] [data-theme-switch] > .icon-light,
+:root[data-theme=dark] [data-theme-switch] > .icon-dark { display: block; }
+.site-menu .menu-theme.ghost:not([role=menuitem]) {
+  width: calc(100% - 2 * var(--space-2));
+  min-height: 44px;
+  margin: 0 var(--space-2) var(--space-2);
+  padding-inline: var(--space-3);
+  justify-content: flex-start;
+  border-color: transparent;
+  font-size: var(--text-regular);
+
+  > span { margin-inline-start: auto; color: var(--muted-foreground); }
+}
+@media (scripting: none) {
+  .site-header [data-theme-switch] { display: none; }
 }
 .header-tools {
   flex-wrap: nowrap;
@@ -253,14 +282,14 @@ button.link {
 }
 
 @media (min-width: 901px) {
-  .site-menu.narrow-only { display: none; }
+  .site-menu.narrow-only, .site-menu .menu-theme.ghost { display: none; }
 }
 @media (max-width: 900px), (pointer: coarse) {
   .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
 }
 
 /* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
-@media (min-width: 901px) and (max-width: 1240px) {
+@media (min-width: 901px) and (max-width: 1300px) {
   .site-header {
     > .hstack { padding-block: var(--space-2); row-gap: var(--space-2); }
     search { min-width: 10rem; }
@@ -282,7 +311,7 @@ button.link {
     > span + span { padding-inline-start: 0; border: 0; }
   }
   .header-tools { order: 1; }
-  .header-tools .ask { display: none; }  /* It is in the menu here. */
+  .header-tools :is(.ask, [data-theme-switch]) { display: none; }  /* They are in the menu here. */
   .site-menu { margin-inline-end: var(--quiet-button-shift); }  /* What lines up with the page is its edge, or without one its icon. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }

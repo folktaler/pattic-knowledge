@@ -43,7 +43,8 @@ def groups(path, nav_path=''):
     menus = [
         ('knowledge', 'Knowledge', 'Answers and explanations', [
             ('Q&A', reverse('answers'), some(c.Kind.QA, 'questions, with answers from experts')),
-            ('Concepts', reverse('concepts'), 'The law in plain words'),
+            # Not while there are none to read.
+            *([('Concepts', reverse('concepts'), 'The law in plain words')] if found['kinds'].get(c.Kind.CONCEPT) else []),
             ('Courses and handbooks', reverse('courses'), some(c.Kind.COURSE, 'training sessions, videos and handbooks')),
             ('Announcements', reverse('updates'), some(c.Kind.ANNOUNCEMENT, 'changes in law and rules')),
         ]),

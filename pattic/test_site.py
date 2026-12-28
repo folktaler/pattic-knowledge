@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles import finders
+from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
 from django.test import RequestFactory, TestCase, override_settings
@@ -595,14 +596,14 @@ class HeaderTests(SiteTestCase):
     def menus(self, url, place='.nav-menu'):
         """{menu: {row: (address, line)}} of the header, or of its one menu on a narrow screen."""
         page = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
-        return {' '.join((group.button or group.h2).get_text().split()): {
+        return {' '.join((group.button or group.summary).get_text().split()): {
                     ' '.join(row.select_one('.menu-name').get_text().split()): (row['href'], row.small.get_text())
                     for row in group.select('.menu-row')} for group in page.select(place)}
 
     def test_the_four_menus_and_what_they_count(self):
         found = self.menus('/contact/')
         self.assertEqual(found, {
-            'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'), 'Concepts': ('/concepts/', 'The law in plain words'),
+            'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'),
                           'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
                           'Announcements': ('/updates/', '1 changes in law and rules')},
             'Calendar': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
@@ -613,7 +614,15 @@ class HeaderTests(SiteTestCase):
                           'Newsletters': ('https://pattic.org/topic/newsletters/', 'Past issues'),
                           'WhatsApp channel': ('https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
                           'Contributors': ('/contributors/', '2 people and organisations credited here')}})
-        self.assertEqual(self.menus('/contact/', '.menu-nav > section'), found)
+        self.assertEqual(self.menus('/contact/', '.menu-nav > details'), found)
+
+    def test_concepts_are_in_the_menus_once_there_is_one_to_read(self):
+        self.item('concept', 'What a trust is', 'trust', live=False)
+        self.assertNotIn('Concepts', self.menus('/contact/')['Knowledge'])
+        KnowledgeItem.objects.filter(slug='trust').update(live=True)
+        cache.clear()  # Ten minutes later.
+        for place in ['.nav-menu', '.menu-nav > details']:
+            self.assertEqual([*self.menus('/contact/', place)['Knowledge'].items()][1], ('Concepts', ('/concepts/', 'The law in plain words')))
 
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
         LawArea.objects.create(name='Empty law', slug='empty-law')
@@ -629,7 +638,7 @@ class HeaderTests(SiteTestCase):
                 ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
             with self.subTest(url=url):
                 header = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
-                self.assertEqual([button.get_text(strip=True) for button in header.select('button[aria-current=true]')], [group] if group else [])
+                self.assertEqual([button.get_text(strip=True) for button in header.select(':is(button, summary)[aria-current=true]')], [group] * 2 if group else [])
                 self.assertEqual([(link['href'], link['aria-current']) for link in header.select('a[aria-current]')], [(row, value)] * 2 if row else [])
 
     def test_the_counts_are_read_once_for_all_pages(self):
@@ -675,7 +684,7 @@ class BrowserTests(SiteTestCase):
             self.assertEqual((state(), button.evaluate('(each) => each === document.activeElement')), ((0, 'false'), True))
             button.press('Enter')
             opened.wait_for()
-            for _ in range(5):  # Past its four rows.
+            for _ in range(4):  # Past its three rows.
                 page.keyboard.press('Tab')
             page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "false"')
             self.assertEqual((state(), page.evaluate('document.activeElement.getAttribute("popovertarget")')), ((0, 'false'), 'menu-deadlines'))
@@ -692,12 +701,48 @@ class BrowserTests(SiteTestCase):
                         box, screen, small = page.evaluate('''(name) => {
                             const menu = document.getElementById(name);
                             return [menu.getBoundingClientRect().toJSON(), {width: innerWidth, height: innerHeight},
-                                    [document.querySelector(`[popovertarget=${name}]`), ...menu.querySelectorAll('a, button, input')].filter((each) =>
+                                    [document.querySelector(`[popovertarget=${name}]`), ...menu.querySelectorAll('a, button, input, summary')].filter((each) =>
                                         each.checkVisibility() && Math.min(each.offsetWidth, each.offsetHeight) < 44).map((each) => each.outerHTML)]}''', name)
                         self.assertGreaterEqual(min(box['top'], box['left']), 0)
                         self.assertLessEqual(box['bottom'], screen['height'])
                         self.assertLessEqual(box['right'], screen['width'])
                         self.assertEqual(small, [])
+
+    def test_the_groups_of_the_phone_menu_open_one_by_one_and_fit_the_screen_when_closed(self):
+        with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:
+            page.locator('[popovertarget=site-menu]').tap()
+            page.locator('#site-menu:popover-open').wait_for()
+            shown = lambda: page.locator('#site-menu .menu-row').evaluate_all('(rows) => rows.filter((row) => row.checkVisibility()).length')
+            self.assertEqual((shown(), page.locator('#site-menu summary').all_inner_texts()), (0, ['Knowledge', 'Calendar', 'Laws', 'Community']))
+            self.assertTrue(page.locator('#site-menu').evaluate('(menu) => menu.scrollHeight <= menu.clientHeight'))
+            page.locator('#site-menu summary').nth(1).tap()
+            self.assertEqual(shown(), 2)
+            page.locator('#site-menu summary').nth(1).press('Enter')
+            self.assertEqual(shown(), 0)
+
+    def test_a_reader_chooses_the_theme(self):
+        html = self.client.get('/answers/').content.decode()
+        for device, switch in [(None, '.header-tools [data-theme-switch]'), ('Pixel 7', '#site-menu [data-theme-switch]')]:
+            with self.subTest(device=device), browser_page(html, device) as page:
+                look = lambda: page.evaluate('''() => [localStorage.getItem('theme'), getComputedStyle(document.body).backgroundColor,
+                    ...['.on-light', '.on-dark'].map((logo) => document.querySelector('.site-header ' + logo).checkVisibility())]''')
+                paper, dark = ['rgb(241, 240, 236)', True, False], ['rgb(9, 9, 11)', False, True]
+                self.assertEqual(look(), [None, *paper])
+                if device:
+                    page.locator('[popovertarget=site-menu]').tap()
+                for theme, colours in [('light', paper), ('dark', dark)]:
+                    page.locator(switch).click()
+                    self.assertEqual((look(), page.locator(switch).get_attribute('aria-label')), ([theme, *colours], f'Theme: {theme}. Switch theme'))
+                    self.assertEqual(page.locator('.ot-tooltip:popover-open').evaluate_all('(tips) => tips.map((tip) => tip.dataset.tooltip)'),
+                                     [] if device else [f'Theme: {theme}. Switch theme'])
+                page.reload()
+                self.assertEqual(look(), ['dark', *dark])
+                if device:
+                    page.locator('[popovertarget=site-menu]').tap()
+                page.locator(switch).click()
+                self.assertEqual(look(), [None, *paper])
+                page.emulate_media(color_scheme='dark')  # Auto follows the device.
+                self.assertEqual(look(), [None, *dark])
 
     def test_today_can_be_read_among_the_days_of_the_month_before(self):
         with patch('pattic.views.timezone.localdate', return_value=date(2026, 12, 27)):

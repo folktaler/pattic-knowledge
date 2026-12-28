@@ -38,6 +38,21 @@ for (const menu of document.querySelectorAll('.nav-menu, .site-menu')) {
   });
 }
 
+// site.js names the theme button after the theme, but oat.js keeps the title it first saw as the tooltip. So the tooltip is set here each
+// time. The row of the phone menu prints the theme and needs none.
+const themeButtons = document.querySelectorAll('[data-theme-switch]');
+const nameTheme = () => {
+  for (const button of themeButtons) {
+    button.removeAttribute('title');
+    if (button.textContent.trim()) continue;
+    button.dataset.tooltip = button.ariaLabel;
+    const open = button.nextElementSibling;
+    if (open?.matches('.ot-tooltip')) open.dataset.tooltip = button.ariaLabel;
+  }
+};
+nameTheme();
+for (const button of themeButtons) button.addEventListener('click', nameTheme);  // After site.js, which listens first.
+
 // Google Translate remembers the language in this cookie, eg: /en/ta.
 const current = () => decodeURIComponent(document.cookie.match(/(?:^|; )googtrans=([^;]*)/)?.[1] || '').split('/')[2] || 'en';
 const showLanguage = (code) => {
