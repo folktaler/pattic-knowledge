@@ -1,4 +1,4 @@
-{% load static web pattic %}{% with site=settings.catalog.PipelineSettings %}<!doctype html>
+{% load static web pattic %}{% site_menus as menus %}{% with site=settings.catalog.PipelineSettings %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -31,9 +31,16 @@
       <a class="brand site-logo" href="{% url 'home' %}">{% include 'pattic/includes/logo.html' %}</a>
       <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
       <nav aria-label="Main">
-        <ul class="unstyled hstack gap-6">
-          {% for item in site.navigation %}
-          <li><a href="{{ item.value.url }}"{% if item.value.url == nav_path %} aria-current="page"{% endif %}>{{ item.value.label }}</a></li>
+        <ul class="unstyled hstack">
+          {% for group in menus %}
+          <li><ot-dropdown class="nav-menu">
+            <button type="button" popovertarget="menu-{{ group.id }}" class="ghost" aria-expanded="false"{% if group.current %} aria-current="true"{% endif %}>{{ group.label }}
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+            <div popover id="menu-{{ group.id }}">
+              <p class="menu-kicker" id="kicker-{{ group.id }}">{{ group.kicker }}</p>
+              {% include 'pattic/includes/menu-rows.html' with heading='kicker' %}
+            </div>
+          </ot-dropdown></li>
           {% endfor %}
         </ul>
       </nav>
@@ -55,28 +62,29 @@
         </a>
       </div>
       <ot-dropdown class="site-menu{% if not request.user.is_authenticated %} narrow-only{% endif %}">
-        <button type="button" popovertarget="site-menu" class="ghost small" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">
+        <button type="button" popovertarget="site-menu" class="ghost small" aria-expanded="false" aria-label="Menu">
           {% if request.user.is_authenticated %}<span class="user-name">{{ request.user.get_full_name|default:request.user.get_username }}</span>{% endif %}
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
-        <menu popover id="site-menu" role="menu">
+        <div popover id="site-menu">
           <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
-          <div class="menu-nav">
-            {% for item in site.navigation %}
-            <a href="{{ item.value.url }}" role="menuitem" class="unstyled"{% if item.value.url == nav_path %} aria-current="page"{% endif %}>{{ item.value.label }}</a>
-            {% endfor %}
-            <a href="{% url 'ask' %}" role="menuitem" class="button">Ask a question</a>
-          </div>
+          <nav class="menu-nav" aria-label="Menu">
+            <a class="button menu-ask" href="{% url 'ask' %}">Ask a question</a>
+            {% for group in menus %}<section>
+              <h2 id="heading-{{ group.id }}">{{ group.label }}</h2>
+              {% include 'pattic/includes/menu-rows.html' with heading='heading' %}
+            </section>{% endfor %}
+          </nav>
           {% if request.user.is_authenticated %}
           <hr>
-          <a href="{% url 'wagtailadmin_home' %}" role="menuitem" class="unstyled">Dashboard</a>
+          <a href="{% url 'wagtailadmin_home' %}" class="menu-row">Dashboard</a>
           <hr>
           <form action="{% url 'wagtailadmin_logout' %}" method="post">
             {% csrf_token %}
-            <button type="submit" role="menuitem" class="ghost">Log out</button>
+            <button type="submit" class="ghost menu-row">Log out</button>
           </form>
           {% endif %}
-        </menu>
+        </div>
       </ot-dropdown>
     </div>
   </header>

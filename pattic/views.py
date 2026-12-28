@@ -23,7 +23,7 @@ from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import documents, newsletter, pdf, public, seo
+from . import documents, menu, newsletter, pdf, public, seo
 from .models import AskPage, JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
@@ -165,12 +165,12 @@ def browse(request, kind=''):
 def home(request):
     items = public.items()
     current = public.with_details(items.filter(status=c.Status.CURRENT))
-    counts = value_counts('kind')(items.filter(status__in=DEFAULT_STATUSES))  # As the Type filter of /browse/.
+    counts = menu.counts()['kinds']
     return render(request, 'pattic/home.html', {
         'due': public.by_due_date(current.filter(kind=c.Kind.DEADLINE, next_due__isnull=False))[:5],
         'answers': public.newest(current.filter(kind=c.Kind.QA, answered_at__isnull=False))[:4],
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
-        'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts[k]} for k, label in HERO_COUNTS.items()],
+        'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts.get(k, 0)} for k, label in HERO_COUNTS.items()],
         'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],

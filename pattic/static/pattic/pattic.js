@@ -31,6 +31,13 @@ if (typeof navigator.share !== 'function') {
   }
 }
 
+// A menu of the header closes once the keyboard leaves it, so that it does not stay open over the page.
+for (const menu of document.querySelectorAll('.nav-menu, .site-menu')) {
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.querySelector('[popover]').hidePopover();
+  });
+}
+
 // Google Translate remembers the language in this cookie, eg: /en/ta.
 const current = () => decodeURIComponent(document.cookie.match(/(?:^|; )googtrans=([^;]*)/)?.[1] || '').split('/')[2] || 'en';
 const showLanguage = (code) => {

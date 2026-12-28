@@ -26,7 +26,7 @@ from django.utils import timezone
 
 from catalog.models import InformationPage, PipelineSettings
 
-from . import pdf, public
+from . import menu, pdf, public
 from .choices import KIND_PATHS, Kind
 from .models import Contributor, Credit, DueDate, JobListing, KnowledgeItem, LawArea
 from .templatetags.pattic import FIRST, IN_FOOTER, LANGUAGES, REQUESTED, new_tab
@@ -392,7 +392,7 @@ class OtherPageTests(SiteTestCase):
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
-            for place in ['class="button small ask"', 'role="menuitem" class="button"']:
+            for place in ['class="button small ask"', 'class="button menu-ask"']:
                 self.assertContains(page, place, 1, msg_prefix=url)
             self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
         self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 4)  # And in the footer and on the card.
@@ -591,6 +591,58 @@ class OtherPageTests(SiteTestCase):
         self.assertNotContains(response, '/concepts/')  # Empty for now.
 
 
+class HeaderTests(SiteTestCase):
+    def menus(self, url, place='.nav-menu'):
+        """{menu: {row: (address, line)}} of the header, or of its one menu on a narrow screen."""
+        page = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
+        return {' '.join((group.button or group.h2).get_text().split()): {
+                    ' '.join(row.select_one('.menu-name').get_text().split()): (row['href'], row.small.get_text())
+                    for row in group.select('.menu-row')} for group in page.select(place)}
+
+    def test_the_four_menus_and_what_they_count(self):
+        found = self.menus('/contact/')
+        self.assertEqual(found, {
+            'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'), 'Concepts': ('/concepts/', 'The law in plain words'),
+                          'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
+                          'Announcements': ('/updates/', '1 changes in law and rules')},
+            'Deadlines': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
+                          'All deadlines': ('/deadlines/', '1 filings, the next due first')},
+            'Laws': {'FCRA': ('/law/fcra/', '2 items'), 'GST': ('/law/gst/', '2 items'), 'All laws': ('/law/', 'The full list')},
+            'Community': {'Forum': ('https://forum.pattic.org/', 'Questions and discussion between non-profits'),
+                          'Library': ('https://library.pattic.org/', 'Handbooks, guides and FAQs'),
+                          'Newsletters': ('https://pattic.org/topic/newsletters/', 'Past issues'),
+                          'WhatsApp channel': ('https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
+                          'Contributors': ('/contributors/', '2 people and organisations credited here')}})
+        self.assertEqual(self.menus('/contact/', '.menu-nav > section'), found)
+
+    def test_a_law_without_public_records_is_only_in_the_full_list(self):
+        LawArea.objects.create(name='Empty law', slug='empty-law')
+        LawArea.objects.create(name='Draft law', slug='draft-law', live=False)
+        self.assertEqual([*self.menus('/contact/')['Laws']], ['FCRA', 'GST', 'All laws'])
+
+    def test_this_page_is_marked(self):
+        for url, group, row, value in [
+                ('/answers/', 'Knowledge', '/answers/', 'page'), ('/answers/answer/', 'Knowledge', '/answers/', 'true'),
+                ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Deadlines', '/deadlines/', 'true'),
+                ('/compliance-calendar/', 'Deadlines', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
+                ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/asha-rao/', 'Community', '/contributors/', 'true'),
+                ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
+            with self.subTest(url=url):
+                header = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
+                self.assertEqual([button.get_text(strip=True) for button in header.select('button[aria-current=true]')], [group] if group else [])
+                self.assertEqual([(link['href'], link['aria-current']) for link in header.select('a[aria-current]')], [(row, value)] * 2 if row else [])
+
+    def test_the_counts_are_read_once_for_all_pages(self):
+        self.client.get('/contact/')
+        with patch('pattic.menu._count') as count, CaptureQueriesContext(connection) as queries:
+            self.client.get('/contact/')
+        count.assert_not_called()
+        self.assertFalse([query['sql'] for query in queries if '"pattic_knowledgeitem"' in query['sql']])
+        number = menu.counts()['kinds']['announcement']
+        self.item('announcement', 'More news', 'more-news')
+        self.assertContains(self.client.get('/'), f'<strong>{number}</strong></a> Announcements')  # As the menu beside it still says.
+
+
 @skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 class BrowserTests(SiteTestCase):
@@ -607,6 +659,45 @@ class BrowserTests(SiteTestCase):
         self.assertGreaterEqual(min(menu['top'], menu['left']), 0)
         self.assertLessEqual(menu['bottom'], screen['height'])
         self.assertLessEqual(menu['right'], screen['width'])
+
+    def test_a_header_menu_opens_and_closes_by_keyboard(self):
+        with browser_page(self.client.get('/answers/').content.decode()) as page:
+            button, opened = page.locator('[popovertarget=menu-knowledge]'), page.locator('#menu-knowledge:popover-open')
+            state = lambda: (opened.count(), button.get_attribute('aria-expanded'))
+            self.assertEqual(state(), (0, 'false'))
+            button.press('Enter')
+            opened.wait_for()
+            page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "true"')
+            page.keyboard.press('Tab')
+            self.assertEqual(page.evaluate('document.activeElement.getAttribute("href")'), '/answers/')
+            page.keyboard.press('Escape')
+            page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "false"')
+            self.assertEqual((state(), button.evaluate('(each) => each === document.activeElement')), ((0, 'false'), True))
+            button.press('Enter')
+            opened.wait_for()
+            for _ in range(5):  # Past its four rows.
+                page.keyboard.press('Tab')
+            page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "false"')
+            self.assertEqual((state(), page.evaluate('document.activeElement.getAttribute("popovertarget")')), ((0, 'false'), 'menu-deadlines'))
+
+    def test_header_menus_are_on_screen_and_large_enough_for_a_finger(self):
+        html = self.client.get('/answers/').content.decode()
+        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'menu-community']), ('Pixel 7', ['site-menu'])]:
+            with browser_page(html, device) as page:
+                for name in names:
+                    with self.subTest(name=name):
+                        page.locator(f'[popovertarget={name}]').click()
+                        page.locator(f'#{name}:popover-open').wait_for()
+                        page.wait_for_timeout(500)  # The opening animation.
+                        box, screen, small = page.evaluate('''(name) => {
+                            const menu = document.getElementById(name);
+                            return [menu.getBoundingClientRect().toJSON(), {width: innerWidth, height: innerHeight},
+                                    [document.querySelector(`[popovertarget=${name}]`), ...menu.querySelectorAll('a, button, input')].filter((each) =>
+                                        each.checkVisibility() && Math.min(each.offsetWidth, each.offsetHeight) < 44).map((each) => each.outerHTML)]}''', name)
+                        self.assertGreaterEqual(min(box['top'], box['left']), 0)
+                        self.assertLessEqual(box['bottom'], screen['height'])
+                        self.assertLessEqual(box['right'], screen['width'])
+                        self.assertEqual(small, [])
 
     def test_today_can_be_read_among_the_days_of_the_month_before(self):
         with patch('pattic.views.timezone.localdate', return_value=date(2026, 12, 27)):

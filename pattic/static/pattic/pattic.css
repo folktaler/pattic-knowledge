@@ -99,7 +99,58 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   background: light-dark(var(--card), var(--background));
 
   > .hstack { gap: var(--space-6); }
-  nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; }
+}
+
+/* The header's menus: a word opens a panel, and each of its rows has a name and a line on what is there. */
+.site-header nav > ul { gap: 0; }
+.nav-menu {
+  > button.ghost:not([role=menuitem]) {
+    min-height: 44px;
+    gap: var(--space-1);
+    padding-inline: var(--space-3);
+    border-color: transparent;
+    font-size: var(--text-regular);
+
+    &[aria-expanded=true] { background: var(--accent); }
+    &[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+  }
+  > [popover] { width: min(22rem, calc(100vw - 2rem)); margin-block-start: var(--space-3); padding: var(--space-4) var(--space-2) var(--space-2); }
+  > #menu-laws { width: min(40rem, calc(100vw - 2rem)); }
+  #menu-laws .menu-rows { display: grid; grid-template-columns: 1fr 1fr; }
+}
+/* A panel taller than the screen scrolls by itself. Above it is the header, of two lines where the bar is full. */
+:is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 7.5rem); overflow-y: auto; overscroll-behavior: contain; }
+.menu-kicker { margin: 0 var(--space-3) var(--space-2); color: var(--muted-foreground); font-size: var(--text-7); }
+.menu-rows { margin: 0; }
+.menu-rows > li { margin: 0; }
+.site-header .menu-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-medium);
+  color: var(--foreground);
+  font-size: var(--text-regular);
+  text-decoration: none;
+
+  &:hover { background: var(--accent); }
+  .menu-name { font-weight: var(--font-semibold); }
+  .menu-name svg { vertical-align: -.125em; }
+  small { color: var(--muted-foreground); font-size: var(--text-7); }
+  &[aria-current] { text-decoration: none; }
+  &[aria-current] .menu-name { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+}
+#site-menu { width: min(22rem, calc(100vw - 2rem)); }
+.site-menu search { width: auto; padding: var(--space-4) var(--space-5) var(--space-3); }
+.site-menu .menu-nav {
+  padding: 0 var(--space-2) var(--space-3);
+
+  > .menu-ask { display: flex; min-height: 44px; margin-inline: var(--space-3); }
+  h2 { margin: var(--space-6) var(--space-3) var(--space-1); font-size: var(--text-4); }
 }
 .header-tools {
   flex-wrap: nowrap;
@@ -204,13 +255,16 @@ button.link {
 @media (min-width: 901px) {
   .site-menu.narrow-only { display: none; }
 }
+@media (max-width: 900px), (pointer: coarse) {
+  .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
+}
 
 /* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
 @media (min-width: 901px) and (max-width: 1240px) {
   .site-header {
     > .hstack { padding-block: var(--space-2); row-gap: var(--space-2); }
     search { min-width: 10rem; }
-    nav ul { gap: var(--space-4); }
+    .nav-menu > button.ghost:not([role=menuitem]) { padding-inline: var(--space-2); }
   }
 }
 

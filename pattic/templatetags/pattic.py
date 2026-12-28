@@ -6,7 +6,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 
-from pattic import newsletter
+from pattic import menu, newsletter
 from pattic.models import SearchText
 
 register = template.Library()
@@ -31,6 +31,13 @@ def languages(where=''):
         return LANGUAGES
     names, codes = dict(LANGUAGES), {'card': FIRST, 'footer': IN_FOOTER}[where]
     return {'named': [(code, names[code]) for code in codes], 'more': len(LANGUAGES) - len(codes)}
+
+
+@register.simple_tag(takes_context=True)
+def site_menus(context):
+    """The four menus of the header, with this page marked in them."""
+    request = context.get('request')
+    return menu.groups(request.path if request else '', context.get('nav_path') or '')
 
 
 @register.simple_tag
