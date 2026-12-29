@@ -214,7 +214,7 @@ class RecordPageTests(SiteTestCase):
         self.assertEqual((question['datePublished'], question['acceptedAnswer']['datePublished']),
                          (self.qa.asked_at.isoformat(), self.qa.answered_at.isoformat()))
 
-    def test_a_question_always_has_dates_and_authors_in_the_structured_data(self):
+    def test_dates_and_authors_of_a_question_in_the_structured_data(self):
         site = PipelineSettings.load()
         site.site_name = 'PATTIC'
         site.save()
@@ -224,16 +224,18 @@ class RecordPageTests(SiteTestCase):
         for slug, fields, asked, answered in [
                 ('library', {'source': 'library', 'published_at': early, 'first_published_at': late}, early, early),
                 ('by-hand', {'first_published_at': late}, late, late),
-                ('asked-later', {'source': 'forum', 'asked_at': late, 'published_at': early}, late, late),
-                ('waiting', {'source': 'forum', 'asked_at': early, 'status': 'awaiting_answer'}, early, None)]:
+                ('answered-before-published', {'source': 'forum', 'answered_at': early, 'published_at': late}, early, early),
+                ('answered-after-published', {'source': 'forum', 'answered_at': late, 'published_at': early}, early, late),
+                ('answer-not-dated', {'source': 'forum', 'asked_at': early, 'published_at': late}, early, None),
+                ('library-answer-not-dated', {'source': 'library', 'asked_at': early, 'published_at': late}, early, None),
+                ('waiting', {'source': 'forum', 'asked_at': early, 'published_at': early, 'status': 'awaiting_answer'}, early, None)]:
             with self.subTest(slug):
                 item = self.item('qa', slug, slug, **fields)
                 question = self.ld(self.client.get(item.get_absolute_url()))[0]['mainEntity']
                 self.assertEqual((question['datePublished'], question['author']), (asked.isoformat(), pattic))
-                self.assertEqual('acceptedAnswer' in question, answered is not None)
-                if answered:
-                    answer = question['acceptedAnswer']
-                    self.assertEqual((answer['datePublished'], answer['author']), (answered.isoformat(), pattic))
+                self.assertEqual('acceptedAnswer' in question, slug != 'waiting')
+                if answer := question.get('acceptedAnswer'):
+                    self.assertEqual((answer.get('datePublished'), answer['author']), (answered and answered.isoformat(), pattic))
                     self.assertNotIn('upvoteCount', answer)
         question = self.ld(self.client.get('/answers/answer/'))[0]['mainEntity']
         self.assertEqual(question['author'], pattic)  # Whoever asked is not named, also when the answer has a credit.
