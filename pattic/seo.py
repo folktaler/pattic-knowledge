@@ -44,18 +44,21 @@ def record(request, item):
     if area:
         data['about'] = {'@type': 'Thing', 'name': area.name, 'url': request.build_absolute_uri(area.get_absolute_url())}
     if item.kind == c.Kind.QA:
-        # The person who asked is never named.
-        question = {'@type': 'Question', 'name': item.title, 'answerCount': 0}
+        # The person who asked is never named, so the question is credited to the site, as is an answer without a public credit.
+        publisher = {'@type': 'Organization', 'name': site_name(request), 'url': _url(request, 'home')}
+        question = {'@type': 'Question', 'name': item.title, 'author': publisher, 'answerCount': 0}
         if item.question:
             question['text'] = item.question
-        if item.asked_at:
-            question['datePublished'] = item.asked_at.isoformat()
+        # A library page has no date of its own for the question or the answer.
+        published = item.published_at or item.first_published_at
+        asked = item.asked_at or published
+        if asked:
+            question['datePublished'] = asked.isoformat()
         if item.status != c.Status.AWAITING_ANSWER and (item.body or item.summary):
-            answer = {'@type': 'Answer', 'text': unescape(strip_tags(markdown(item.body))).strip() or item.summary, 'url': url}
-            if item.answered_at:
-                answer['datePublished'] = item.answered_at.isoformat()
-            if credited:
-                answer['author'] = credited
+            answer = {'@type': 'Answer', 'text': unescape(strip_tags(markdown(item.body))).strip() or item.summary, 'url': url,
+                      'author': credited or publisher}
+            if dates := [date for date in (item.answered_at or published, asked) if date]:
+                answer['datePublished'] = max(dates).isoformat()  # Never before the question.
             question.update(answerCount=1, acceptedAnswer=answer)
         return {**data, '@type': 'QAPage', 'mainEntity': question}
     if item.summary:
