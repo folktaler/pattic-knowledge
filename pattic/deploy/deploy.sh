@@ -15,6 +15,7 @@ THINKPAD=aikyam@thinkpad
 IMAGE=ghcr.io/folktaler/pattic-knowledge
 SOURCE=https://github.com/folktaler/pattic-knowledge  # As in compose.yaml.
 TYPST=$HOME/_work/typst_pattic.json
+BHASHINI=$HOME/_work/bhashini-inference.json
 CADDY=/opt/scribe/caddy.d
 # Free memory thinkpad needs before a build (deploy-house rule): 4000, as the measured peak is under 4 GB. The README
 # has the figure. PATTIC_BUILD_MB sets another one for one run.
@@ -118,18 +119,22 @@ $RELOAD" >"$WORK/back" 2>&1; then
     [ "$LAUNCHED" ] || echo "The new image is already the live one. The one before it is rollback-$STAMP." >&2
 }
 
-# Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender.
+# Reads its input first, also when it then keeps what is there: a reader that leaves early fails the sender. The key for the
+# translations is written on every run, so that a site from before it gets it too. Nothing else in .env changes.
 SECRETS_SCRIPT="umask 077
 mkdir -p $DIR/backups
 cd $DIR
 read -r typst
+read -r bhashini
 if [ ! -s .env ]; then
     django=\$(openssl rand -hex 32)
     fernet=\$(openssl rand -base64 32 | tr '+/' '-_')
     postgres=\$(openssl rand -hex 24)
     printf '%s\n' \"DJANGO_SECRET_KEY=\$django\" \"SECRETS_KEY=\$fernet\" \"POSTGRES_PASSWORD=\$postgres\" \"PATTIC_TYPST_KEY=\$typst\" >.env.new
     mv .env.new .env
-fi"
+fi
+{ grep -v '^PATTIC_BHASHINI_KEY=' .env; printf 'PATTIC_BHASHINI_KEY=%s\n' \"\$bhashini\"; } >.env.new
+mv .env.new .env"
 
 step "1. The address points at the box, and the source code is public"
 if [ "$DRY" ]; then echo "  dig +short $SITE, which must answer $BOX_IP, and $SOURCE, which must answer 200"
@@ -167,8 +172,14 @@ else
 fi
 run docker -H "ssh://$BOX" pull "$IMAGE:$SHA"
 
-step "6. First run only: folder and secrets (kept when they exist)"
-if [ "$DRY" ]; then box "$SECRETS_SCRIPT"; else json "$TYPST" key | box_input "$SECRETS_SCRIPT"; fi
+step "6. Folder and secrets, made on the first run and then kept, and the key for the translations"
+if [ "$DRY" ]; then box "$SECRETS_SCRIPT"
+else
+    typst=$(json "$TYPST" key)
+    bhashini=$(json "$BHASHINI" inferenceApiKey)
+    [[ $bhashini =~ ^[A-Za-z0-9_-]+$ ]] || stop "The key in $BHASHINI does not look like a key"
+    printf '%s\n' "$typst" "$bhashini" | box_input "$SECRETS_SCRIPT"
+fi
 
 step "7. Copy the compose and Caddy files"
 run scp -q "$WORK/source/pattic/deploy/compose.yaml" "$WORK/source/pattic/deploy/pattic-knowledge.caddy" "$BOX:$DIR/"
