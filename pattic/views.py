@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchRank
+from django.core.cache import caches
 from django.core.paginator import Paginator
 from django.db.models import Case, Q, TextField, Value, When
 from django.db.models.functions import Concat
@@ -204,12 +205,16 @@ def related(item):
 
 
 def translated_pdfs(request, item, status, rows):
-    """The PDFs in other languages, for a record whose translation is complete."""
+    """The PDFs in other languages, for a record whose translation is complete. Checking them all takes time, so the answer is kept for a day."""
     known = translation.names()
-    for language, strings in translation.LANGUAGES.items():
-        words = translation.words(language, item, rows, known)
-        if words and not pdf.refused(request, item, status, rows, words):
-            yield {'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'name': strings['name'], 'language': language}
+    key = translation.offer_key(item, known)
+    languages = caches['pdf'].get(key)
+    if languages is None:
+        found = translation.words(translation.LANGUAGES, item, rows, known)
+        languages = [language for language, words in found.items() if words and not pdf.refused(request, item, status, rows, words)]
+        caches['pdf'].set(key, languages, pdf.KEEP_REFUSED)
+    return [{'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'name': translation.LANGUAGES[language]['name'],
+             'language': language} for language in languages]
 
 
 def record(request, kind, slug):
@@ -225,7 +230,7 @@ def record(request, kind, slug):
     return render(request, 'pattic/record.html', {
         'item': item, 'status_label': status, 'source_button': source_button(item),
         'pdf_url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf', args=[item.slug]) if has_pdf else '',
-        'translated_pdfs': list(translated_pdfs(request, item, status, rows)) if settings.PATTIC_TYPST_KEY else [],
+        'translated_pdfs': translated_pdfs(request, item, status, rows) if settings.PATTIC_TYPST_KEY else [],
         'nav_path': reverse(c.KIND_PATHS[item.kind]),
         'crumb': {'label': trail[0][0], 'url': reverse(trail[0][1], args=trail[0][2:])},
         'related': rows,
@@ -244,14 +249,18 @@ def record_pdf(request, kind, slug, language=''):
     if item.kind != kind:
         return redirect(f'{c.KIND_PATHS[item.kind]}-pdf{suffix}', item.slug)
     rows = related(item)
-    words = translation.words(language, item, rows) if language else pdf.English()
+    known = translation.names() if language else []
+    words = translation.words([language], item, rows, known)[language] if language else pdf.English()
     if not words:
+        caches['pdf'].delete(translation.offer_key(item, known))
         raise Http404
     try:
         content = pdf.render(request, item, status_label(item), rows, words)
     except pdf.PdfError as error:
         if not error.known:
             logger.error('No PDF for %s: %s', item.slug, error)
+        if language and error.refused:
+            caches['pdf'].delete(translation.offer_key(item, known))
         return render(request, 'pattic/pdf_error.html', {'item': item, 'refused': error.refused},
                       status=404 if error.refused else 503)
     return HttpResponse(content, content_type='application/pdf', headers={

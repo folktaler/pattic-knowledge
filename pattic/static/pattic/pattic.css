@@ -225,6 +225,15 @@ button.link {
   }
 }
 
+/* oat.js puts the list above its button where there is too little room below, and on a low window that can be off the screen. */
+@media (max-height: 700px) {
+  #pdf-languages {
+    inset: 0 !important;
+    height: fit-content;
+    margin: auto;
+  }
+}
+
 @media (max-width: 900px) {
   /* The header scrolls away here, and oat.js puts the list beside the header's button with inline styles, also when a
      button further down the page opened it. So the list sits in the middle of the screen. The PDFs' list may be longer than what is

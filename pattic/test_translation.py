@@ -6,7 +6,9 @@ from urllib.error import HTTPError
 
 from django.core.cache import caches
 from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import RequestFactory, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from . import pdf, public, translation, views
@@ -147,7 +149,7 @@ class TranslationTests(SiteTestCase):
         concept = self.item('concept', 'What is a corpus?', 'corpus', body='A fund.', applies_to='Trusts', question='Unused')
         self.translate()
         for item in public.with_details(public.items()):
-            words = translation.words('hi', item)
+            words = translation.words(['hi'], item)['hi']
             rows = list(public.with_details(public.items()))
             pdf.card(RequestFactory().get('/'), item, 'Current', rows, words)
         self.assertEqual(concept.kind, 'concept')
@@ -157,7 +159,7 @@ class TranslationTests(SiteTestCase):
         self.item('qa', 'Approval', 'approval', question='What must we do?', body='- Register')
         self.translate()
         for item in public.with_details(public.items()):
-            words = translation.words('hi', item)
+            words = translation.words(['hi'], item)['hi']
             pdf.card(RequestFactory().get('/'), item, 'Current', [], words)
             self.assertEqual(words.missing, set(), item.kind)
 
@@ -248,14 +250,16 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(re.findall(r'hreflang="(\w+)" href="([^"]+)" rel="nofollow">([^<]+)<', page),
                          [(language, f'/answers/answer.{language}.pdf', strings['name']) for language, strings in translation.LANGUAGES.items()])
         self.assertEqual(page.count('Machine translations, made with Bhashini.'), 1)
+        self.assertRegex(page, r'<button[^>]+aria-describedby="pdf-languages-note"')  # A screen reader does not read it in the menu.
+        self.assertIn('<p id="pdf-languages-note"', page)
         for language, strings in translation.LANGUAGES.items():
             self.assertEqual(self.client.get(f'/answers/answer.{language}.pdf').status_code, 200)
             self.assertEqual((self.cards[-1]['lang'], self.cards[-1]['sections'][0]['heading']), (language, strings['notice'][0]))
         Translation.objects.filter(language='ml').delete()
+        self.assertEqual(self.client.get('/answers/answer.ml.pdf').status_code, 404)
         page = self.page(self.qa)
         self.assertNotContains(page, '.ml.pdf')
         self.assertContains(page, '.ta.pdf')
-        self.assertEqual(self.client.get('/answers/answer.ml.pdf').status_code, 404)
 
     def test_every_language_of_the_menu_has_what_hindi_has(self):
         self.assertEqual({code.split('-')[0]: name for code, name in LANGUAGES if code != 'en'},
@@ -265,9 +269,10 @@ class TranslationTests(SiteTestCase):
             with self.subTest(language):
                 self.assertEqual(strings['labels'].keys(), hindi['labels'].keys())
                 self.assertEqual((len(strings['months']), strings['units'].keys()), (12, hindi['units'].keys()))
+                self.assertEqual([*strings['answers']], ['Yes.', 'No.'])
                 for english, text in strings['labels'].items():
                     self.assertEqual(text.count('{}'), english.count('{}'), english)
-                for text in [*strings['notice'], *strings['labels'].values(), *strings['months'], *strings['units'].values(), *strings.get('answers', {}).values()]:
+                for text in [*strings['notice'], *strings['labels'].values(), *strings['months'], *strings['units'].values(), *strings['answers'].values()]:
                     self.assertNotRegex(text, rf'(?![{strings["letters"]}])[{translation.SCRIPTS}]')
                 for name, (term, *_) in strings['terms'].items():
                     self.assertEqual(translation.lost_terms(language, name, term), {})
@@ -298,6 +303,54 @@ class TranslationTests(SiteTestCase):
         for source in ['A not-for-profit company', 'Whether or not it pays', 'It is not only this']:
             self.assertEqual(translation.problem('hi', source, 'शब्द'), '')
 
+    def test_a_common_word_that_looks_like_a_not_does_not_count_as_one(self):
+        for language, good, bad in [
+            ('hi', 'यह मत है। इसे न हटाएँ।', 'यह मत है। इसे हटाएँ।'), ('as', 'নিয়ম মতে ইয়াক মচিব নালাগে।', 'নিয়ম মতে ইয়াক মচক নেকি।'), ('bn', 'আপনি এটি মুছবেন না।', 'আপনি এটি মুছুন।'),
+            ('gu', 'રાજ્ય ના નિયમથી તેને કાઢશો નહીં.', 'રાજ્ય ના નિયમથી તેને કાઢો.'), ('kn', 'ರಾಜ್ಯದ ಎಲ್ಲಾ ದಾಖಲೆ ಅಳಿಸಬಾರದು.', 'ರಾಜ್ಯದ ಎಲ್ಲಾ ದಾಖಲೆ ಅಳಿಸಿ.'),
+            ('ml', 'ഇത് അല്ലെങ്കിൽ അത് മായ്ക്കരുത്.', 'ഇത് അല്ലെങ്കിൽ അത് മായ്ക്കുക.'), ('mr', 'हा नकाशा हटवू नका.', 'हा नकाशा हटवा.'), ('or', 'ଏହି ନକଲ ହଟାନ୍ତୁ ନାହିଁ।', 'ଏହି ନକଲ ହଟାନ୍ତୁ।'),
+            ('pa', 'ਇਹ ਨਾਂ ਨਾ ਹਟਾਓ।', 'ਇਹ ਨਾਂ ਹਟਾਓ।'), ('te', 'ఈ నమోదు లేదా నగదు తొలగించవద్దు.', 'ఈ నమోదు లేదా నగదు తొలగించండి.'), ('ta', 'சாதாரண சான்றிதழை நீக்க வேண்டாம்.', 'சாதாரண சான்றிதழை நீக்கவும்.'),
+            ('ne', 'यो दिन लेनदेन नमेटाउनुहोस्, यो हुँदैन।', 'यो दिन लेनदेन मेटाउनुहोस्।'), ('sa', 'नियमेन एतत् न अपाकुरुत।', 'नियमेन एतत् अपाकुरुत।'), ('mni', 'ꯃꯁꯤ ꯅꯠꯇ꯭ꯔꯒ ꯃꯗꯨ ꯂꯧꯊꯣꯛꯀꯅꯨ꯫', 'ꯃꯁꯤ ꯅꯠꯇ꯭ꯔꯒ ꯃꯗꯨ ꯂꯧꯊꯣꯛꯎ꯫'),
+        ]:
+            with self.subTest(language):
+                self.assertEqual(translation.problem(language, 'Do not delete it.', good), '')
+                self.assertEqual(translation.problem(language, 'Do not delete it.', bad), translation.LOST_NOT)
+
+    def test_every_word_for_not_is_counted(self):
+        for source, good, bad in [
+            ('No fee applies.', 'कोई शुल्क नहीं लगता।', 'कोई शुल्क लगता है।'), ('Neither a trust nor a company pays.', 'न ट्रस्ट न कंपनी देती है।', 'ट्रस्ट और कंपनी देती हैं।'),
+            ('None of them pays.', 'उनमें से कोई नहीं देता।', 'उनमें से हर एक देता है।'), ('Pay without delay.', 'बिना देरी के भरें।', 'देरी के साथ भरें।'),
+            ('Pay, unless it is closed.', 'भरें, जब तक यह बंद न हो।', 'भरें, यदि यह बंद हो।'),
+            ('Do not pay if it is not due.', 'यदि देय नहीं है तो न भरें।', 'यदि देय नहीं है तो भरें।'),
+        ]:
+            with self.subTest(source):
+                self.assertEqual(translation.problem('hi', source, good), '')
+                self.assertEqual(translation.problem('hi', source, bad), translation.LOST_NOT)
+        for source in ['Pay no later than May', 'Give no more than half', 'See No. {1}', 'Is it yes or no', 'Allowed unless', 'Whether or not it pays']:
+            self.assertEqual(translation.problem('hi', source, '{1} शब्द' if '{1}' in source else 'शब्द'), '', source)
+
+    def test_another_word_that_begins_like_a_term_is_not_the_term(self):
+        for language, trust in {'as': 'ন্যাসৰ', 'bn': 'ট্রাস্টের', 'gu': 'ટ્રસ્ટના', 'kn': 'ಟ್ರಸ್ಟ್‌ನ', 'ml': 'ട്രസ്റ്റിന്റെ', 'mr': 'ट्रस्टच्या', 'or': 'ଟ୍ରଷ୍ଟର', 'pa': 'ਟਰੱਸਟ', 'te': 'ట్రస్టుకు',
+                                'ta': 'அறக்கட்டளையின்', 'ne': 'ट्रस्टको', 'sa': 'न्यासस्य', 'hi': 'न्यास'}.items():
+            with self.subTest(language):
+                self.assertIn('fixed terms missing', translation.problem(language, 'The trustee', trust))
+        for language, source, good, bad in [
+            ('bn', 'Form 5', 'ফর্মের 5', 'ফর্মুলা 5'), ('gu', 'Form 5', 'ફોર્મમાં 5', 'ફોર્મેટ 5'), ('te', 'Form 5', 'ఫారంలో 5', 'ఫార్మాట్ 5'), ('or', 'Section 5', 'ଧାରାର 5', 'ଧାରାବାହିକ 5'),
+            ('pa', 'An exemption', 'ਛੋਟਾਂ', 'ਛੋਟੇ'), ('ne', 'An exemption', 'छुटको', 'छुट्टै'), ('bn', 'An exemption', 'ছাড়ের', 'ছাড়া'), ('ta', 'The audit', 'தணிக்கையின்', 'தணிக்கையாளரின்'),
+            ('mr', 'A donation', 'देणग्यांचे', 'देणगीदाराचे'), ('ml', 'The deductor', 'ഡിഡക്റ്ററുടെ', 'ഡിഡക്റ്റീ'), ('sa', 'A donation', 'दानस्य', 'अनुदानस्य'), ('as', 'A resolution', 'প্ৰস্তাৱৰ', 'প্ৰস্তাৱিত'),
+            ('kn', 'A resolution', 'ನಿರ್ಣಯವನ್ನು', 'ನಿರ್ಣಯಿಸಲು'),
+        ]:
+            with self.subTest(language, bad=bad):
+                self.assertEqual(translation.problem(language, source, good), '')
+                self.assertIn('fixed terms missing', translation.problem(language, source, bad))
+
+    def test_a_word_is_not_replaced_within_another_word(self):
+        # They were "એડવાન્સ ટેક્સવામાં" and "রেজিস্ট্রাররণ".
+        for language, source, said, text in [
+            ('gu', 'Pay advance tax', 'અગાઉથી કરવામાં', 'અગાઉથી કરવામાં'), ('gu', 'Pay advance tax', 'અગાઉથી કરની', 'એડવાન્સ ટેક્સની'),
+            ('bn', 'The registrar', 'নিবন্ধকরণ', 'নিবন্ধকরণ'), ('bn', 'The registrar', 'নিবন্ধকের', 'রেজিস্ট্রারের'),
+        ]:
+            self.assertEqual(translation.with_terms(language, source, said), text)
+
     def test_a_do_not_that_is_lost_is_sent_as_you_must_not(self):
         self.hindi = lambda source: 'इसे न हटाएँ।' if source.startswith('You must') else 'इसे हटाएँ।'
         self.assertEqual(translation.translate('hi', ['Do not delete it.']), {'Do not delete it.': 'इसे न हटाएँ।'})
@@ -306,14 +359,16 @@ class TranslationTests(SiteTestCase):
     def test_an_answer_is_put_right_in_the_way_of_its_language(self):
         for language, said, text in [
             ('bn', '১০ দিন', '10 দিন'), ('ne', '१० दिन', '10 दिन'), ('mni', '꯱꯰ ꯅꯨꯃꯤꯠ', '10 ꯅꯨꯃꯤꯠ'), ('or', 'ଦାନ |', 'ଦାନ।'), ('as', "হ 'ব", 'হ’ব'), ('sa', 'अनुभागस्य 8', 'धारायाः 8'),
+            ('sa', 'अनुभागस्य ८', 'धारायाः 8'),
         ]:
             self.assertEqual(translation.tidy(language, said), text)
         self.assertEqual(translation.with_terms('te', 'The trustees', 'ధర్మకర్తలు'), 'ట్రస్టీలు')
 
     def test_yes_and_no_are_not_sent(self):
-        out = translation.Words('ml')
-        self.assertEqual(out.text('Yes.'), translation.LANGUAGES['ml']['answers']['Yes.'])
-        self.assertEqual(out.missing, set())
+        for language, strings in translation.LANGUAGES.items():
+            out = translation.Words(language)
+            self.assertEqual([out.text('Yes.'), out.text('No.')], [*strings['answers'].values()])
+            self.assertEqual(out.missing, set())
 
     def test_by_and_on_a_date_and_the_end_of_a_sentence(self):
         for language, said, text in [
@@ -338,6 +393,58 @@ class TranslationTests(SiteTestCase):
             self.assertNotContains(self.page(self.qa), ENTRY)
             self.translate()
         self.assertEqual(self.sent, ['Ask the trustee.'])
+
+    def test_a_sentence_that_failed_is_sent_again_once_the_checks_change(self):
+        self.qa.body = 'Do not keep the books.'
+        self.qa.save()
+        self.hindi = lambda source: 'शब्द' if 'keep' in source else f'हिन्दी {self.said(source)}'
+        self.assertIn('1 are not', self.translate())
+        self.sent.clear()
+        out = self.translate()
+        self.assertIn(' 0 to send', out)
+        self.assertIn(translation.LOST_NOT, out)
+        self.assertEqual(self.sent, [])
+        self.hindi = lambda source: 'न शब्द' if 'keep' in source else f'हिन्दी {self.said(source)}'
+        with patch.dict(translation.CHECKS, {'hi': 'changed'}):
+            self.assertIn('0 are not', self.translate())
+            self.assertEqual(self.sent, ['Do not keep the books.'])
+            self.assertEqual(Translation.objects.filter(source='Do not keep the books.').count(), 1)
+            self.assertContains(self.page(self.qa), ENTRY)
+
+    def test_a_kept_translation_that_fails_a_new_check_is_sent_again(self):
+        self.translate()
+        source = 'Can a trust use {1} funds abroad?'
+        self.assertEqual(Translation.objects.filter(source=source).update(text='bad'), 1)
+        self.sent.clear()
+        self.assertIn('0 are not', self.translate())
+        self.assertEqual(self.sent, [source])
+
+    def test_a_record_page_checks_the_translations_once(self):
+        call_command('translate_records', 'all', '--slugs', 'answer', stdout=StringIO())
+        first = self.page(self.qa)
+        with patch('pattic.translation.problem') as problem, patch('pattic.pdf.card', wraps=pdf.card) as card, CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.page(self.qa).context['translated_pdfs'], first.context['translated_pdfs'])
+        problem.assert_not_called()
+        self.assertEqual(card.call_count, 1)  # The English one.
+        self.assertEqual([query['sql'] for query in queries if '"source"' in query['sql'] and 'pattic_translation' in query['sql']], [])
+
+    def test_a_pdf_that_the_service_refuses_is_no_longer_listed(self):
+        self.translate()
+        self.assertContains(self.page(self.qa), ENTRY)
+        with patch('pattic.pdf.lay_out', side_effect=pdf.PdfError('422', refused=True)):
+            self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
+        self.assertNotContains(self.page(self.qa), ENTRY)
+
+    def test_one_language_that_fails_does_not_stop_the_others(self):
+        def translate(language, sources):
+            if language == 'bn':
+                raise translation.TranslationError('no answer')
+            return {source: self.said(source, language) for source in sources}
+        out = StringIO()
+        with patch('pattic.translation.translate', side_effect=translate), self.assertRaisesMessage(CommandError, 'Bhashini: bn: no answer.'):
+            call_command('translate_records', 'all', stdout=out)
+        self.assertEqual(re.findall('== (.+)', out.getvalue()), list(translation.LANGUAGES))
+        self.assertEqual({*Translation.objects.values_list('language', flat=True)}, {*translation.LANGUAGES} - {'bn'})
 
     def test_a_related_title_without_a_translation_stays_in_english(self):
         self.item('qa', 'More on FCRA for July 2025', 'more', law_area=self.fcra)
