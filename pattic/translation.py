@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from functools import cache
 from http.client import HTTPException
 
 from django.conf import settings
@@ -44,49 +45,52 @@ LANGUAGES = {
         # Fixed terms: (English, Hindi, what Bhashini may say instead). Wherever the English is in a text, its translation must hold the
         # Hindi, or the record is not offered. The first and the last are patterns; a plural "s" is found too, and the first that fits counts.
         # {n} is a part that is not translated, such as a number. A word with two senses is here only as far as the words around it tell them
-        # apart, and the third holds only words that the Hindi can stand for without a change to the rest of the sentence.
+        # apart, and the third holds only words that are right for no other English word (not खंड, a clause, for a section), and that the Hindi
+        # can stand for without a change to the rest of the sentence.
         'terms': [
             # Filing and tax
-            ('annual return', 'वार्षिक रिटर्न', 'वार्षिक (?:विवरणी|वापसी|प्रतिफल|विवरण)'),
-            (r'return of income|income[ -]tax return', 'आयकर रिटर्न', 'आय की (?:वापसी|विवरणी)|(?:आय|आयकर) (?:विवरणी|वापसी|विवरण|रिटर्न)|आय (?:का|के) (?:रिटर्न|विवरण)'),
-            # Not what an investment earns, not "in return", and not money that goes back.
-            (r'(?<!in )(?<!high )(?<!small )(?<!% of )(?<!% of the )(?<!association )return(?!s? (?:earned|to the|of enhanced)\b)', 'रिटर्न', 'विवरणी|वापसी|प्रतिफल'),
+            ('annual return', 'वार्षिक रिटर्न', 'वार्षिक (?:विवरणी|वापसी|प्रतिफल)'),
+            (r'return of income|income[ -]tax return', 'आयकर रिटर्न', 'आय की (?:वापसी|विवरणी)|(?:आय|आयकर) (?:विवरणी|वापसी)|आय (?:(?:का|के) )?रिटर्न'),
+            # Not what an investment earns, not "in return", and not to send something back.
+            (r'(?<!in )(?<!high )(?<!small )(?<!% of )(?<!% of the )(?<!association )(?<!must )(?<!shall )(?<!should )(?<!will )(?<!may )(?<!can )(?<!cannot )(?<!not )'
+             r'(?!(?<=to )return\b)return(?!s? (?:earned|to the|of enhanced|any|it|them|all|unused|unspent|unutilised|excess|money|funds)\b|s (?:the|an?)\b)', 'रिटर्न', 'विवरणी'),
             ('due date', 'अंतिम तिथि', '(?:नियत|देय) (?:तिथि|तारीख)|अंतिम तारीख'), ('assessment year', 'निर्धारण वर्ष', '(?:मूल्यांकन|आकलन) वर्ष'),
             ('tax year', 'कर वर्ष', ''), ('financial year', 'वित्तीय वर्ष', 'वित्त वर्ष'), ('assessing officer', 'निर्धारण अधिकारी', '(?:मूल्यांकन|आकलन) अधिकारी'),
-            ('assessee', 'निर्धारिती', 'करदाता'), ('advance tax', 'अग्रिम कर', ''), ('maximum amount not chargeable to tax', 'अधिकतम कर-मुक्त राशि', ''), ('deductor', 'कटौतीकर्ता', 'डिडक्टर'), ('exemption', 'छूट', ''),
-            ('deduction', 'कटौती', ''), ('challan', 'चालान', ''), ('invoice(?! to)', 'इनवॉइस', 'चालान|बीजक'),
+            ('assessee', 'निर्धारिती', ''), ('advance tax', 'अग्रिम कर', ''), ('maximum amount not chargeable to tax', 'अधिकतम कर-मुक्त राशि', ''), ('deductor', 'कटौतीकर्ता', 'डिडक्टर'), ('exemption', 'छूट', ''),
+            ('deduction', 'कटौती', ''), ('challan', 'चालान', ''), ('invoice(?! to)', 'इनवॉइस', 'बीजक'),
             (r'application(?= of (?:the |that |its )?(?:income|funds)|(?: and| or) accumul| schedule)|(?<=income )application|(?<=85% )application|(?<=deemed )application|'
-             r'(?<=deemed to be )application|(?<= as )application', 'उपयोग', 'अनुप्रयोग|आवेदन'),
-            ('audit', 'लेखापरीक्षा', 'ऑडिट|लेखा[- ]?परीक्षण'), ('auditor', 'लेखापरीक्षक', 'ऑडिटर'), ('compliance', 'अनुपालन', ''),
-            (r'forms?(?= (?:number )?[\d{])', 'फॉर्म', 'प्रपत्र|फार्म'), (r'sections?(?= (?:numbers?\b|[\d{]))', 'धारा', 'सेक्शन|अनुभाग|खंड'), ('proviso', 'परंतुक', 'प्रावधान|परन्तुक|उपबंध'),
-            ('compounding', 'शमन', 'चक्रवृद्धि|कंपाउंडिंग'),
+             r'(?<=deemed to be )application|(?<= as )application', 'उपयोग', ''),
+            ('audit', 'लेखापरीक्षा', 'ऑडिट|लेखा[- ]?परीक्षण'), ('auditor(?!s?[ -]general)', 'लेखापरीक्षक', 'ऑडिटर'), ('compliance', 'अनुपालन', ''),
+            (r'forms?(?= (?:number )?[\d{])', 'फॉर्म', 'प्रपत्र|फार्म'), (r'sections?(?= (?:numbers?\b|[\d{]))', 'धारा', 'सेक्शन|अनुभाग'), ('sub-?section', 'उप-धारा', 'उप-?अनुभाग'),
+            ('proviso', 'परंतुक', 'परन्तुक'),
+            ('compounding', 'शमन', 'कंपाउंडिंग'),
             # Registration
-            ('provisional registration', 'अनंतिम पंजीकरण', 'अस्थायी पंजीकरण'), ('provisional approval', 'अनंतिम अनुमोदन', '(?:अनंतिम|अस्थायी) (?:अनुमोदन|मंजूरी)'),
+            ('provisional registration', 'अनंतिम पंजीकरण', 'अस्थायी पंजीकरण'), ('provisional approval', 'अनंतिम अनुमोदन', 'अस्थायी अनुमोदन|(?:अनंतिम|अस्थायी) मंजूरी'),
             ('registration certificate', 'पंजीकरण प्रमाणपत्र', ''), ('registration', 'पंजीकरण', ''), ('renewal', 'नवीनीकरण', 'नवीकरण'),
             ('prior permission', 'पूर्व अनुमति', ''), ('registrar', 'रजिस्ट्रार', 'पंजीयक|कुलसचिव'),
             # Organisations and their papers
-            ('trust deed', 'न्यास विलेख', '(?:ट्रस्ट|न्यास) डीड|ट्रस्ट विलेख'), ('trustee', 'न्यासी', 'ट्रस्टी'), ('resolution', 'संकल्प', 'प्रस्ताव|समाधान'),
-            ('governing body', 'शासी निकाय', ''), ('general body', 'आम सभा', '(?:सामान्य|आम) (?:निकाय|सभा)'), ('office bearer', 'पदाधिकारी', ''),
-            ('key functionary|key functionaries', 'प्रमुख पदाधिकारी', '(?:मुख्य|प्रमुख) (?:पदाधिकारी|अधिकारी|कार्यकर्ता|कार्यात्मक)'), ('charitable', 'धर्मार्थ', 'परोपकारी'),
-            ('non-profit organisation', 'गैर-लाभकारी संगठन', ''), (r'(?<!civil )(?<!to )(?<!for )society|societies', 'सोसायटी', 'सोसाइटी|समाज|समिति|संस्था'),
+            ('trust deed', 'न्यास विलेख', '(?:ट्रस्ट|न्यास) डीड|ट्रस्ट विलेख'), ('trustee', 'न्यासी', 'ट्रस्टी'), ('(?<!dispute )(?<!grievance )resolution(?! of (?:the |a )?(?:dispute|grievance|complaint))', 'संकल्प', ''),
+            ('governing body', 'शासी निकाय', ''), ('general body', 'आम सभा', 'सामान्य (?:निकाय|सभा)|आम निकाय'), ('office bearer', 'पदाधिकारी', ''),
+            ('key functionary|key functionaries', 'प्रमुख पदाधिकारी', 'मुख्य पदाधिकारी|(?:मुख्य|प्रमुख) (?:अधिकारी|कार्यकर्ता|कार्यात्मक)'), ('charitable', 'धर्मार्थ', ''),
+            ('non-profit organisation', 'गैर-लाभकारी संगठन', ''), (r'(?<!civil )(?<!to )(?<!for )society|societies', 'सोसायटी', 'सोसाइटी'),
             ('memorandum of association', 'संगम ज्ञापन', '(?:संगठन|संघ) (?:के )?ज्ञापन'), ('articles of association', 'संगम अनुच्छेद', ''),
-            (r'objects(?! of)', 'उद्देश्य', 'वस्तु'), ('strike off', 'स्ट्राइक ऑफ', ''),
+            ('objects(?! (?:of|to))', 'उद्देश्य', ''), ('strike off', 'स्ट्राइक ऑफ', ''),
             # Money given
             ('foreign contribution', 'विदेशी अंशदान', 'विदेशी योगदान'), ('foreign hospitality', 'विदेशी आतिथ्य', ''), ('foreign source', 'विदेशी स्रोत', ''),
-            ('anonymous donation', 'अनाम दान', '(?:बेनामी|गुमनाम|अज्ञात) दान'), ('donation', 'दान', ''), ('donor', 'दाता', ''),
+            ('anonymous donation', 'अनाम दान', '(?:बेनामी|गुमनाम|अज्ञात) दान'), ('donation', 'दान', ''), ('donor', 'दाता', 'दानदाता|दानकर्ता'),
             ('social stock exchange', 'सोशल स्टॉक एक्सचेंज', 'सामाजिक स्टॉक एक्सचेंज'),
             ('implementing agency|implementing agencies', 'कार्यान्वयन एजेंसी', '(?:कार्यान्वयन करने वाली|लागू करने वाली|कार्यान्वित करने वाली) एजेंसी'),
             ('ongoing project', 'चालू परियोजना', '(?:चल रही|जारी) परियोजना'), ('impact assessment', 'प्रभाव मूल्यांकन', 'प्रभाव (?:आकलन|निर्धारण)'),
-            ('administrative expense|administrative expenditure', 'प्रशासनिक व्यय', 'प्रशासनिक (?:खर्च|व्यय)'), ('overhead', 'उपरिव्यय', 'अधिभार|ओवरहेड'),
+            ('administrative expense|administrative expenditure', 'प्रशासनिक व्यय', 'प्रशासनिक खर्च'), ('overhead', 'उपरिव्यय', 'ओवरहेड'),
             ('utilisation certificate', 'उपयोगिता प्रमाणपत्र', 'उपयोग प्रमाण ?पत्र'),
             # Employment
-            ('establishment(?!s? of)', 'प्रतिष्ठान', 'स्थापना|संस्थान'),
-            ('gratuity', 'ग्रेच्युटी', 'उपदान|ग्रैच्युटी|ग्रैच्यूटी|आनुतोषिक'), ('provident fund', 'भविष्य निधि', ''), ('pension', 'पेंशन', ''),
-            ('wage ceiling', 'वेतन सीमा', '(?:मजदूरी|वेतन) (?:की )?(?:अधिकतम )?सीमा'), ('contract labour', 'ठेका श्रम', '(?:अनुबंध|संविदा) (?:श्रम|श्रमिक)'),
-            ('maternity benefit', 'मातृत्व लाभ', 'प्रसूति (?:लाभ|हितलाभ|प्रसुविधा)'), ('maternity leave', 'मातृत्व अवकाश', '(?:मातृत्व|प्रसूति) (?:छुट्टी|अवकाश)'),
+            ('establishment(?!s? of)', 'प्रतिष्ठान', ''),
+            ('gratuity', 'ग्रेच्युटी', 'ग्रैच्युटी|ग्रैच्यूटी|आनुतोषिक'), ('provident fund', 'भविष्य निधि', ''), ('pension', 'पेंशन', ''),
+            ('wage ceiling', 'वेतन सीमा', 'मजदूरी (?:की )?(?:अधिकतम )?सीमा|वेतन (?:की |की अधिकतम |अधिकतम )सीमा'), ('contract labour', 'ठेका श्रम', '(?:अनुबंध|संविदा) (?:श्रम|श्रमिक)'),
+            ('maternity benefit', 'मातृत्व लाभ', 'प्रसूति (?:लाभ|हितलाभ|प्रसुविधा)'), ('maternity leave', 'मातृत्व अवकाश', 'मातृत्व छुट्टी|प्रसूति (?:छुट्टी|अवकाश)'),
             ('employment injury|employment injuries', 'रोजगार चोट', '(?:नौकरी|रोजगार|रोज़गार) (?:की |के दौरान |में )?(?:चोट|क्षति)'),
             # Phrases
-            ('in substance', 'वास्तव में', ''), ('prospectively', 'भावी प्रभाव से', 'संभावित रूप से'), (r'(?<=contribution )in kind|(?<=contributions )in kind|(?<=remuneration )in kind', 'वस्तु के रूप में', '(?:किसी )?प्रकार (?:में|के|से)'),
+            ('in substance', 'वास्तव में', ''), ('prospectively', 'भावी प्रभाव से', ''), (r'(?<=contribution )in kind|(?<=contributions )in kind|(?<=remuneration )in kind', 'वस्तु के रूप में', ''),
         ],
     },
 }
@@ -94,11 +98,17 @@ LANGUAGES = {
 TIMEOUT, TRIES = 60, 4
 BATCH, BATCH_CHARACTERS = 24, 6000  # What one request may hold.
 
+# Words that a text puts in capitals for stress. Without this, "NOT" would go as an abbreviation, and the translation would lose it unseen.
+STRESSED = (r'NOT|NO(?![. ]*\d)|NOR|NEVER|NONE|NOTHING|CANNOT|WITHOUT|UNLESS|EXCEPT|ONLY|MUST|SHALL|SHOULD|MAY(?= (?:NOT|ONLY|not|only|be)\b)|CAN|WILL|DO|DOES|IS|ARE|BE|HAS|HAVE|AND|OR|BUT|IF|ANY|ALL|EACH|EVERY|BOTH|'
+            'EITHER|ALWAYS|BEFORE|AFTER|ABOVE|BELOW|WITHIN|UNTIL|THE|THIS|THAT|TO|OF|FOR|FROM|IN|ON|BY|AT|WITH|ALSO|YES|NEW|OLD|FREE|NOTE|IMPORTANT|MANDATORY|REQUIRED|'
+            'OPTIONAL|ALLOWED|PERMITTED|PROHIBITED|EXEMPT|VALID|INVALID')
 # Abbreviations that the model garbles or that look like the end of a sentence.
 WRITTEN_OUT = [(re.compile(pattern), text) for pattern, text in [
+    (rf'(?P<opens>^|[.?!:]\s+)?(?<![\w&-])(?P<word>{STRESSED})(?![\w&-])',
+     lambda match: (match['opens'] or '') + (match['word'].lower() if match['opens'] is None else match['word'].capitalize())),
     (r'\bw\.e\.f\.', 'with effect from'), (r'\be\.?g\.[:,]?', 'for example'), (r'\bi\.e\.,?', 'that is'),
     (r'\b(?:S|Sl|Sr)\. ?[Nn]o(s?)\.', r'serial number\1'), (r'\b[Nn]o(s?)\. ?(?=\d)', r'number\1 '), (r'\bF\.?Y\.? ?(?=\d)', 'financial year '),
-    (r'\bA\.?Y\.? ?(?=\d)', 'assessment year '), (r'\b[Ss]ec\. ?(?=\d)', 'section '), (r'\bForm(?=\d)', 'Form '), (r'\bvs?\. ', 'versus '),
+    (r'\bA\.?Y\.? ?(?=\d)', 'assessment year '), (r'\b[Ss]ec\. ?(?=\d)', 'section '), (r'\bForm(?=\d)', 'Form '), (r'\bvs\. |(?<=\w )v\. (?=[A-Z])', 'versus '),
     # It takes "under" before an amount for "under" a law.
     (r'\b(U|u)nder (?=₹|Rs\b|INR\b)', 'below '),
     # "No TDS" would be a number.
@@ -129,7 +139,7 @@ ADDRESS = r'\[[^\]\n]+\]\([^)\s]+\)|<?\b(?:https?://|www\.)[^\s<>]*[^\s<>.,;:)]>
 PLACEHOLDER = re.compile(r'\{\d+\}')
 # Each keeps some that the model loses in braces. The first is its own.
 OTHER_MARKS = [('<ID{}>', r'<(?:ID|आईडी)\s*(\d+)>'), ('X{}', r'\b(?:X|एक्स) ?(\d+)'), ('"{{{}}}"', r'["“”]?\{(\d+)\}["“”]?')]
-LINE = re.compile(r'(\s*(?:(?:[-*+]|\d+[.)]|#+)\s+)?)(?:\*\*([^*]+)\*\*(?=$|(?<=:\*\*)))?(.*)')
+LINE = re.compile(r'(\s*(?:(?:[-*+]|(?:\d+|[a-z]|[ivxl]+|[IVXL]+)[.)]|#+)\s+)?)(?:\*\*([^*]+)\*\*(?=$|(?<=:\*\*)))?(.*)')
 SENTENCE = re.compile(r'(?<=[.?!])\s+(?=["“‘(\[]?[A-Z\d{]|(?:financial|assessment) year )|(?<=:)\s+')
 
 
@@ -160,25 +170,36 @@ def numbers(text):
     return Counter(str(int(number)) for number in re.findall(r'\d+', re.sub(r'(?<=\d):00\b', '', PLACEHOLDER.sub(' ', text))))
 
 
+@cache
+def written(term):
+    """Finds a term as a word of its own: दान is not in अनुदान. Its last vowel sign may change with the grammar, it may have a plural ending,
+    and a compound may be written with a space, a hyphen or neither."""
+    letters = [letter for word in re.split(r'[\s-]', term) for letter in [*word[:-1], '[ािीे]' if word[-1] in 'ािीे' else word[-1]]]
+    return re.compile(rf'(?<![ऀ-ॣ]){"[ -]?".join(letters)}(?:{"|".join(PLURAL)}|ें|ो)?(?![ऀ-ॣ])')
+
+
 def lost_terms(language, source, text):
-    """The longest first, so that a term within another is not counted for both. Its last vowel sign may change with the grammar, and a
-    compound may be written with a space, a hyphen or neither."""
-    text = re.sub(r'[\s-]', '', text)
+    """{term: how many times it is missing}. The longest first, so that a term within another is not counted for both."""
+    lost = {}
     for term, times in sorted(Counter(terms(language, source)).items(), key=lambda row: -len(row[0])):
-        ending = re.sub(r'[\s-]', '', re.sub(r'[ािीे](?= |$)', '[ािीे]', term))
-        text, found = re.subn(ending, ' ', text, count=times)
+        text, found = written(term).subn(' ', text, count=times)
         if found < times:
-            yield term
+            lost[term] = times - found
+    return lost
 
 
 def problem(language, source, text):
-    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term."""
+    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term, and no
+    English is left."""
     if (before := Counter(PLACEHOLDER.findall(source))) != (after := Counter(PLACEHOLDER.findall(text))):
         return f'names or codes: {sum(before.values())} in English, {sum(after.values())} in the translation'
     if (before := numbers(source)) != (after := numbers(text)):
         return f'numbers missing: {", ".join(before - after) or "none"}; added: {", ".join(after - before) or "none"}'
-    if missing := list(lost_terms(language, source, text)):
+    if missing := lost_terms(language, source, text):
         return f'fixed terms missing: {", ".join(missing)}'
+    words, own = (PLACEHOLDER.sub(' ', part) for part in [text, source])
+    if re.search('[A-Za-z]{2,}', words) or not re.search('[ऀ-ॣ]', words) and re.search(r'\b(?!(?:the|an?)\b)[a-z]{2,}', own, re.I):
+        return 'not translated'
     return '' if text.strip() else 'empty'
 
 
@@ -189,7 +210,7 @@ class Words:
         self.language, self.strings = language, LANGUAGES[language]
         names = sorted(filter(None, Contributor.objects.values_list('name', flat=True)), key=len, reverse=True)
         known = rf'(?<!\w)(?:{"|".join(map(re.escape, names))})(?!\w)|' if names else ''
-        self.fixed = re.compile(f'(?P<address>{ADDRESS})|(?P<name>{known}{LAW}|{NAME})|(?P<date>{DATE})|(?P<money>{MONEY})|(?P<code>{CODES})')
+        self.fixed = re.compile(rf'(?P<address>{ADDRESS})|{PLACEHOLDER.pattern}|(?P<name>{known}{LAW}|{NAME})|(?P<date>{DATE})|(?P<money>{MONEY})|(?P<code>{CODES})')
         self.dated = re.compile(rf'{"|".join(self.strings["months"])}|^[\d./-]+$')
         self.known, self.missing = {}, set()
 
@@ -213,15 +234,16 @@ class Words:
 
     def masked(self, text):
         """[(sentence as it is sent, what its placeholders stand for), ...]"""
+        pieces = re.split(f'({ADDRESS})', text.strip())
         for pattern, full in WRITTEN_OUT:
-            text = pattern.sub(full, text)
+            pieces[::2] = [pattern.sub(full, piece) for piece in pieces[::2]]
         parts = []
 
         def hide(match):
             parts.append(self.printed(match))
             return f'{{{len(parts)}}}'
         rows = []
-        for sentence in SENTENCE.split(self.fixed.sub(hide, text.strip())):
+        for sentence in SENTENCE.split(self.fixed.sub(hide, ''.join(pieces))):
             # Numbered anew in each sentence, so that the same sentence is the same string wherever it stands.
             held = [parts[int(found[1:-1]) - 1] for found in PLACEHOLDER.findall(sentence)]
             order = iter(range(1, len(held) + 1))
@@ -280,11 +302,12 @@ def words(language, item, related=()):
 
 
 def with_terms(language, source, text):
-    """The translation with the fixed terms in place of the words that Bhashini may use for them, in the plural where those are."""
+    """The translation with the fixed terms in place of the words that Bhashini may use for them, in the plural where those are. Not where
+    there are more of those words than terms are missing: some then stand for another word."""
     for term, others in {term: others for _, term, others in LANGUAGES[language]['terms'] if others}.items():
-        if term in lost_terms(language, source, text):
-            text = re.sub(rf'(?<![ऀ-ॣ])(?:{others.replace("ी", "[ीि]")})({"|".join(PLURAL)})?(?![ऀ-ॣ])',
-                          lambda match: term + PLURAL[match[1]].get(term[-1], PLURAL[match[1]]['']) if match[1] else term, text)
+        other = re.compile(rf'(?<![ऀ-ॣ])(?:{others.replace("ी", "[ीि]")})({"|".join(PLURAL)})?(?![ऀ-ॣ])')
+        if len(other.findall(text)) <= lost_terms(language, source, text).get(term, 0):
+            text = other.sub(lambda match: term + PLURAL[match[1]].get(term[-1], PLURAL[match[1]]['']) if match[1] else term, text)
             text = re.sub('ी(?=ि)', '', text)
     return text
 
@@ -295,7 +318,7 @@ def translate(language, sources):
     pattern, rows = TERMS[language]
 
     def hinted(source):
-        lost = set(lost_terms(language, source, found[source]))
+        lost = lost_terms(language, source, found[source])
         return pattern.sub(lambda match: term if (term := rows[match.lastindex - 1][1]) in lost else match[0], source)
 
     found = {source: with_terms(language, source, text) for source, text in zip(sources, ask(language, sources))}
