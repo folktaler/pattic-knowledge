@@ -80,12 +80,12 @@ LANGUAGES = {
             ('administrative expense|administrative expenditure', 'प्रशासनिक व्यय', 'प्रशासनिक (?:खर्च|व्यय)'), ('overhead', 'उपरिव्यय', 'अधिभार|ओवरहेड'),
             ('utilisation certificate', 'उपयोगिता प्रमाणपत्र', 'उपयोग प्रमाण ?पत्र'),
             # Employment
-            ('gratuity', 'ग्रेच्युटी', 'उपदान|ग्रैच्युटी|ग्रैच्यूटी|आनुतोषिक'), ('provident fund', 'भविष्य निधि', ''), ('pension', 'पेंशन', ''),
+            ('establishment(?!s? of)', 'प्रतिष्ठान', 'स्थापना|संस्थान'),             ('gratuity', 'ग्रेच्युटी', 'उपदान|ग्रैच्युटी|ग्रैच्यूटी|आनुतोषिक'), ('provident fund', 'भविष्य निधि', ''), ('pension', 'पेंशन', ''),
             ('wage ceiling', 'वेतन सीमा', '(?:मजदूरी|वेतन) (?:की )?(?:अधिकतम )?सीमा'), ('contract labour', 'ठेका श्रम', '(?:अनुबंध|संविदा) (?:श्रम|श्रमिक)'),
             ('maternity benefit', 'मातृत्व लाभ', 'प्रसूति (?:लाभ|हितलाभ|प्रसुविधा)'), ('maternity leave', 'मातृत्व अवकाश', '(?:मातृत्व|प्रसूति) (?:छुट्टी|अवकाश)'),
             ('employment injury|employment injuries', 'रोजगार चोट', '(?:नौकरी|रोजगार|रोज़गार) (?:की |के दौरान |में )?(?:चोट|क्षति)'),
             # Phrases
-            ('in substance', 'वास्तव में', ''), (r'(?<=contribution )in kind|(?<=contributions )in kind|(?<=remuneration )in kind', 'वस्तु के रूप में', '(?:किसी )?प्रकार (?:में|के|से)'),
+            ('in substance', 'वास्तव में', ''), ('prospectively', 'भावी प्रभाव से', 'संभावित रूप से'), (r'(?<=contribution )in kind|(?<=contributions )in kind|(?<=remuneration )in kind', 'वस्तु के रूप में', '(?:किसी )?प्रकार (?:में|के|से)'),
         ],
     },
 }
