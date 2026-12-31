@@ -226,10 +226,12 @@ class TranslationTests(SiteTestCase):
         for source, said, text in [
             ('Foreign contributions', 'विदेशी योगदानों', 'विदेशी अंशदानों'), ('Due dates of returns', 'विवरणियों की नियत तिथियाँ', 'रिटर्नों की अंतिम तिथियाँ'),
             ('Trustees', 'ट्रस्टियों', 'न्यासियों'), ('An audit', 'ऑडिटर', 'ऑडिटर'),
-            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'), ('The return.', 'विवरणी।', 'रिटर्न।'),
+            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'), ('The return.', 'वापसी।', 'रिटर्न।'), ('Our objects', 'हमारी वस्तुएं', 'हमारी उद्देश्य'), ('Section {1}', 'खंड {1}', 'धारा {1}'),
             # Not when it may stand for another word of the sentence.
             ('Section {1}, clause {2}', 'अनुभाग {1}, खंड {2}', 'धारा {1}, खंड {2}'), ('Section {1}, clause {2}', '{1}, खंड {2}', '{1}, खंड {2}'),
-            ('The provision and the proviso', 'प्रावधान और प्रावधान', 'प्रावधान और प्रावधान'), ('An audit by an auditor', 'ऑडिट ऑडिट', 'ऑडिट ऑडिट'),
+            ('The provision and the proviso', 'प्रावधान और प्रावधान', 'प्रावधान और प्रावधान'),
+            ('Another entity than a society', 'कोई अन्य संस्था', 'कोई अन्य संस्था'), ('Apply as application of income', 'आवेदन', 'आवेदन'),
+            ('Two objects', 'वस्तु, वस्तु, वस्तु', 'वस्तु, वस्तु, वस्तु'), ('An audit by an auditor', 'ऑडिट ऑडिट', 'ऑडिट ऑडिट'),
         ]:
             self.assertEqual(translation.with_terms('hi', source, said), text)
 
