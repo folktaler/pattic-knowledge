@@ -76,6 +76,14 @@ MARKS = 'ऀ-ः़ा-ॏঁ-ঃ়া-্ਁ-ਃ਼ਾ-੍ઁ-ઃ઼ા-્ଁ
 JOINERS = dict.fromkeys([0x200c, 0x200d])  # Not seen, and not always written.
 
 
+# Where English says "not" and the translation has to. Not in a set phrase that other languages say in another way.
+NOT = re.compile(r"(?<!whether or )\b(?:not(?!-for-| for profit| only| just| merely| less than| more than| later than| exceed\w*| chargeable to tax)"
+                 r"|cannot|never|\w+n['’]t)\b", re.I)
+NEGATIVES = {language: re.compile(strings['not'].replace(r'\b', f'(?:(?<![{SCRIPTS}])(?=[{SCRIPTS}])|(?<=[{SCRIPTS}])(?![{SCRIPTS}]))'))
+             for language, strings in LANGUAGES.items()}
+LOST_NOT = '"not" is missing'
+
+
 class TranslationError(Exception):
     """No answer from Bhashini."""
 
@@ -121,14 +129,16 @@ def lost_terms(language, source, text):
 
 
 def problem(language, source, text):
-    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term, and no
-    English is left."""
+    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term, a "not"
+    where English has one, and no English is left."""
     if (before := Counter(PLACEHOLDER.findall(source))) != (after := Counter(PLACEHOLDER.findall(text))):
         return f'names or codes: {sum(before.values())} in English, {sum(after.values())} in the translation'
     if (before := numbers(source)) != (after := numbers(text)):
         return f'numbers missing: {", ".join(before - after) or "none"}; added: {", ".join(after - before) or "none"}'
     if missing := lost_terms(language, source, text):
         return f'fixed terms missing: {", ".join(missing)}'
+    if NOT.search(source) and not NEGATIVES[language].search(text):
+        return LOST_NOT
     words, own = (PLACEHOLDER.sub(' ', part) for part in [text, source])
     letters = LANGUAGES[language]['letters']
     if re.search(f'(?![{letters}])[{SCRIPTS}]', words):
@@ -285,13 +295,14 @@ def tidy(language, text):
 
 
 def translate(language, sources):
-    """{source: translation}. Those that lost something are sent again: with the terms they lost in the other language already, then also
-    with other placeholders."""
+    """{source: translation}. Those that lost something are sent again: with the terms they lost in the other language already, and
+    "You must not" for a "Do not" that was lost, then also with other placeholders."""
     pattern, rows = TERMS[language]
 
     def hinted(source):
         lost = lost_terms(language, source, found[source])
-        return pattern.sub(lambda match: term if (term := rows[match.lastindex - 1][1]) in lost else match[0], source)
+        sent = pattern.sub(lambda match: term if (term := rows[match.lastindex - 1][1]) in lost else match[0], source)
+        return re.sub('^Do not ', 'You must not ', sent) if problem(language, source, found[source]) == LOST_NOT else sent
 
     found = {source: with_terms(language, source, text) for source, text in zip(sources, ask(language, sources))}
     for mark, back in [('{{{}}}', r'\{(\d+)\}'), *OTHER_MARKS]:
