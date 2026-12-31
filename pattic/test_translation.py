@@ -100,6 +100,7 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(hindi['sections'][0], dict(zip(('heading', 'lines'), [translation.LANGUAGES['hi']['notice'][0],
                                                                                [translation.LANGUAGES['hi']['notice'][1]]])))
         self.assertEqual(hindi['title'], 'हिन्दी Can a trust use FCRA funds abroad?')
+        self.assertEqual((english['lang'], hindi['lang']), ('en', 'hi'))
         printed = json.dumps(hindi, ensure_ascii=False)
         for fact in ['Asha Rao', 'Section 7', 'https://source.example/answer', 'http://testserver/answers/answer/']:
             self.assertIn(fact, printed)

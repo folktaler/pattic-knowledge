@@ -54,7 +54,7 @@ def day(value):
 
 class English:
     """The words of the card as they are. translation.Words has the same methods for another language."""
-    strings = None
+    language, strings = 'en', None
 
     def label(self, text, *values):
         return text.format(*values)
@@ -128,7 +128,7 @@ def card(request, item, status, related, words=English()):
             for row in related]})
     site = PipelineSettings.load(request_or_site=request).site_name
     return {
-        'site': site, 'title': words.text(item.title), 'summary': words.text(item.summary), 'area': area,
+        'site': site, 'lang': words.language, 'title': words.text(item.title), 'summary': words.text(item.summary), 'area': area,
         'kind': {'name': label(item.get_kind_display()), 'colour': COLOURS[item.kind]},
         'boxes': [dict(zip(('label', 'value', 'note'), box)) for box in boxes], 'sections': sections,
         'foot': [*([{'text': label('Source: '), 'url': item.source_url}] if item.source_url else []),

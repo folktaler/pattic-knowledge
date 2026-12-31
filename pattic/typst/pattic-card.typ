@@ -6,6 +6,7 @@
 // pattic/pdf.py sends data, never markup. The service writes it as data.json beside this file, and every string is
 // printed as text, so nothing in a record can become Typst syntax. All wording comes with the data.
 //   site, made, title, summary                text
+//   lang                                      the language of the card, eg: "hi"; without it "en"
 //   kind                                      { name, colour }: the label and its "#rrggbb"
 //   area                                      the law area, or ""
 //   boxes                                     [{ label, value, note }]: the row of cards
@@ -35,7 +36,7 @@
   let pages = counter(page).final().first()
   if pages > 1 { align(right, small[#counter(page).get().first() / #pages]) }
 })
-#set text(font: fonts, size: 10.5pt, fill: ink, lang: "en", region: "IN")
+#set text(font: fonts, size: 10.5pt, fill: ink, lang: data.at("lang", default: "en"), region: "IN")
 #set par(leading: 0.7em, spacing: 1em, justify: false)
 #set block(spacing: 15pt)
 // A run of letters and digits with nowhere to break (a file's id in an address) may break after every 8th: a space of no
