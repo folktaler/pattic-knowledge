@@ -63,6 +63,7 @@ class TranslationTests(SiteTestCase):
              ['NGO', 'Asha Rao', 'Helpful Trust', 'Companies (CSR Policy) Rules, 2014']),
             ('Dated 11.11.2026, for clause (b) of the EPF & MP Act, 1952', 'Dated _, for clause _ of the _', ['11.11.2026', '(b)', 'EPF & MP Act, 1952']),
             ('Donations under Rs. 2,000 in F.Y. 2025-26', 'Donations below _ in financial year 2025-26', ['Rs. 2,000']),
+            ('No TDS applies', 'No any _ applies', ['TDS']),
         ]:
             with self.subTest(text):
                 self.assertEqual(self.shown(text), [(sent, held)])
@@ -70,6 +71,7 @@ class TranslationTests(SiteTestCase):
     def test_sentences_are_sent_one_by_one_and_abbreviations_do_not_end_one(self):
         self.assertEqual([source for source, _ in self.shown('Deposit: see No. 5. Pay Rs. 500, e.g. by post. Is it due? Yes.')],
                          ['Deposit:', 'see number 5.', 'Pay _, for example by post.', 'Is it due?', 'Yes.'])
+        self.assertEqual([source for source, _ in self.shown('No. AY 2026-27 covers it.')], ['No.', 'assessment year 2026-27 covers it.'])
 
     def test_the_marks_of_a_list_are_kept_out(self):
         words = translation.Words('hi')
