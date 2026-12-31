@@ -18,7 +18,7 @@ urlpatterns = [
       for kind, route in KIND_PATHS.items()],
     # A slug has no dot, so this is no other record's address.
     *[path(f'{route}/<slug:slug>.{language}.pdf', views.record_pdf, {'kind': kind, 'language': language}, name=f'{route}-pdf-{language}')
-      for kind, route in KIND_PATHS.items() for language in translation.LANGUAGES],
+      for kind, route in KIND_PATHS.items() for language in translation.OFFERED],
     *[path(f'{route}/<slug:slug>/corrections/', corrections.submit, name=f'{route}-correction') for route in KIND_PATHS.values()],
     # Not below /deadlines/, where a record could have the same slug.
     path('compliance-calendar/', views.calendar, name='deadline-calendar'),
