@@ -53,7 +53,7 @@ LANGUAGES = {
             (r'(?<!in )(?<!high )(?<!small )(?<!% of )(?<!% of the )(?<!association )return(?!s? (?:earned|to the|of enhanced)\b)', 'रिटर्न', 'विवरणी|वापसी|प्रतिफल'),
             ('due date', 'अंतिम तिथि', '(?:नियत|देय) (?:तिथि|तारीख)|अंतिम तारीख'), ('assessment year', 'निर्धारण वर्ष', '(?:मूल्यांकन|आकलन) वर्ष'),
             ('tax year', 'कर वर्ष', ''), ('financial year', 'वित्तीय वर्ष', 'वित्त वर्ष'), ('assessing officer', 'निर्धारण अधिकारी', '(?:मूल्यांकन|आकलन) अधिकारी'),
-            ('assessee', 'निर्धारिती', 'करदाता'), ('advance tax', 'अग्रिम कर', ''), ('deductor', 'कटौतीकर्ता', 'डिडक्टर'), ('exemption', 'छूट', ''),
+            ('assessee', 'निर्धारिती', 'करदाता'), ('advance tax', 'अग्रिम कर', ''), ('maximum amount not chargeable to tax', 'अधिकतम कर-मुक्त राशि', ''), ('deductor', 'कटौतीकर्ता', 'डिडक्टर'), ('exemption', 'छूट', ''),
             ('deduction', 'कटौती', ''), ('challan', 'चालान', ''), ('invoice(?! to)', 'इनवॉइस', 'चालान|बीजक'),
             (r'application(?= of (?:the |that |its )?(?:income|funds)|(?: and| or) accumul| schedule)|(?<=income )application|(?<=85% )application|(?<=deemed )application|'
              r'(?<=deemed to be )application|(?<= as )application', 'उपयोग', 'अनुप्रयोग|आवेदन'),
@@ -100,6 +100,8 @@ WRITTEN_OUT = [(re.compile(pattern), text) for pattern, text in [
     (r'\bA\.?Y\.? ?(?=\d)', 'assessment year '), (r'\b[Ss]ec\. ?(?=\d)', 'section '), (r'\bForm(?=\d)', 'Form '), (r'\bvs?\. ', 'versus '),
     # It takes "under" before an amount for "under" a law.
     (r'\b(U|u)nder (?=₹|Rs\b|INR\b)', 'below '),
+    # "No TDS" would be a number.
+    (r'\b([Nn]o) (?=[A-Z]{2,}|\d+[A-Z]+ )(?<!Form No )', r'\1 any '),
     # To draw wages is to pull or to sketch them.
     (r'\bdraw(s|ing|) (?=(?:wages|salary|a salary|more|less|up to)\b)', r'earn\1 ')]]
 
@@ -127,7 +129,7 @@ PLACEHOLDER = re.compile(r'\{\d+\}')
 # Each keeps some that the model loses in braces. The first is its own.
 OTHER_MARKS = [('<ID{}>', r'<(?:ID|आईडी)\s*(\d+)>'), ('X{}', r'\b(?:X|एक्स) ?(\d+)'), ('"{{{}}}"', r'["“”]?\{(\d+)\}["“”]?')]
 LINE = re.compile(r'(\s*(?:(?:[-*+]|\d+[.)]|#+)\s+)?)(?:\*\*([^*]+)\*\*(?=$|(?<=:\*\*)))?(.*)')
-SENTENCE = re.compile(r'(?<=[.?!])\s+(?=["“‘(\[]?[A-Z\d{])|(?<=:)\s+')
+SENTENCE = re.compile(r'(?<=[.?!])\s+(?=["“‘(\[]?[A-Z\d{]|(?:financial|assessment) year )|(?<=:)\s+')
 
 
 # The endings of a Hindi plural, and which one a word takes by its last letter.
