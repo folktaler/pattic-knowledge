@@ -12,7 +12,7 @@ class Command(BaseCommand):
             'fixed term or "not" was lost.')
 
     def add_arguments(self, parser):
-        parser.add_argument('language', choices=[*translation.LANGUAGES, 'all'], help='"all" takes one language after another.')
+        parser.add_argument('language', choices=[*translation.LANGUAGES, 'all'], help='"all" takes one language after another, without those that are held.')
         parser.add_argument('--slugs', nargs='+', metavar='SLUG', help='Only these records.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. Nothing is sent or saved.')
 
@@ -25,7 +25,7 @@ class Command(BaseCommand):
             if unknown := set(slugs) - {item.slug for item in rows}:
                 raise CommandError(f'No public record: {", ".join(sorted(unknown))}')
         failed = {}
-        for each in translation.LANGUAGES if language == 'all' else [language]:
+        for each in translation.OFFERED if language == 'all' else [language]:
             if language == 'all':
                 self.stdout.write(f'== {each}')
             try:

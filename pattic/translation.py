@@ -14,7 +14,7 @@ from pathlib import Path
 from django.conf import settings
 from django.db.models import Max
 
-from .languages import LANGUAGES, TERM_PATTERNS
+from .languages import LANGUAGES, OFFERED, TERM_PATTERNS
 from .models import Contributor, Translation
 from .sources.base import NoRedirect
 
@@ -290,8 +290,8 @@ def words(languages, item, related=(), known=None):
 
 
 def offer_key(item, known):
-    """Where the languages that a record is offered in are kept. Another one once the record, a name, the checks or the translations change."""
-    parts = [[*CHECKS.values()], item.pk, known, Translation.objects.aggregate(last=Max('pk'))['last'], texts(item), item.body]
+    """Where the languages that a record is offered in are kept. Another one once the record, a name, the checks, the translations or OFFERED change."""
+    parts = [OFFERED, [*CHECKS.values()], item.pk, known, Translation.objects.aggregate(last=Max('pk'))['last'], texts(item), item.body]
     return f'pattic-pdf-languages:{hashlib.sha256(repr(parts).encode()).hexdigest()}'
 
 

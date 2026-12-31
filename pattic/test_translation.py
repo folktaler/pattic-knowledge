@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from . import pdf, public, translation, views
 from .choices import KIND_PATHS, Kind, Source, Status
+from .languages import HELD
 from .models import KnowledgeItem, Translation
 from .templatetags.pattic import LANGUAGES
 from .test_pdf import MEMORY
@@ -118,7 +119,7 @@ class TranslationTests(SiteTestCase):
                 self.assertContains(page, ENTRY)
                 self.assertContains(page, f'href="{self.url(item)}"')
                 self.assertContains(page, 'Download PDF')
-                self.assertContains(page, 'PDF in other languages</span>', 1)
+                self.assertContains(page, 'Translated PDF</span>', 1)
                 response = self.client.get(self.url(item))
                 self.assertEqual((response.content, response['Content-Disposition']), (b'%PDF hindi', f'attachment; filename="{item.slug}-hi.pdf"'))
         self.assertRedirects(self.client.get(f'/updates/{self.qa.slug}.hi.pdf'), self.url(self.qa), fetch_redirect_response=False)
@@ -242,24 +243,38 @@ class TranslationTests(SiteTestCase):
             self.assertEqual(translation.with_terms('hi', source, said), text)
 
     def test_only_the_languages_a_record_is_translated_to_are_listed(self):
-        self.assertNotContains(self.page(self.qa), 'PDF in other languages')
+        self.assertNotContains(self.page(self.qa), 'Translated PDF')
         out = StringIO()
         call_command('translate_records', 'all', '--slugs', 'answer', stdout=out)
-        self.assertEqual(re.findall('== (.+)', out.getvalue()), list(translation.LANGUAGES))
+        self.assertEqual(re.findall('== (.+)', out.getvalue()), translation.OFFERED)
         page = self.page(self.qa).content.decode()
         self.assertEqual(re.findall(r'hreflang="(\w+)" href="([^"]+)" rel="nofollow">([^<]+)<', page),
-                         [(language, f'/answers/answer.{language}.pdf', strings['name']) for language, strings in translation.LANGUAGES.items()])
+                         [(language, f'/answers/answer.{language}.pdf', translation.LANGUAGES[language]['name']) for language in translation.OFFERED])
         self.assertEqual(page.count('Machine translations, made with Bhashini.'), 1)
         self.assertRegex(page, r'<button[^>]+aria-describedby="pdf-languages-note"')  # A screen reader does not read it in the menu.
         self.assertIn('<p id="pdf-languages-note"', page)
-        for language, strings in translation.LANGUAGES.items():
+        for language in translation.OFFERED:
             self.assertEqual(self.client.get(f'/answers/answer.{language}.pdf').status_code, 200)
-            self.assertEqual((self.cards[-1]['lang'], self.cards[-1]['sections'][0]['heading']), (language, strings['notice'][0]))
+            self.assertEqual((self.cards[-1]['lang'], self.cards[-1]['sections'][0]['heading']), (language, translation.LANGUAGES[language]['notice'][0]))
         Translation.objects.filter(language='ml').delete()
         self.assertEqual(self.client.get('/answers/answer.ml.pdf').status_code, 404)
         page = self.page(self.qa)
         self.assertNotContains(page, '.ml.pdf')
         self.assertContains(page, '.ta.pdf')
+
+    def test_a_language_that_is_held_is_not_offered_or_sent(self):
+        for language in HELD:  # Their translations are complete.
+            out = StringIO()
+            call_command('translate_records', language, '--slugs', 'answer', stdout=out)
+            self.assertIn('1 records are offered', out.getvalue())
+        with patch('pattic.translation.translate', side_effect=lambda language, sources: {source: self.said(source, language) for source in sources}) as sent:
+            call_command('translate_records', 'all', stdout=StringIO())
+        self.assertEqual({call.args[0] for call in sent.call_args_list}, {*translation.LANGUAGES} - {*HELD})
+        page = self.page(self.qa)
+        self.assertContains(page, ENTRY)
+        for language in HELD:
+            self.assertNotContains(page, f'.{language}.pdf')
+            self.assertEqual(self.client.get(f'/answers/answer.{language}.pdf').status_code, 404)
 
     def test_every_language_of_the_menu_has_what_hindi_has(self):
         self.assertEqual({code.split('-')[0]: name for code, name in LANGUAGES if code != 'en'},
@@ -445,8 +460,8 @@ class TranslationTests(SiteTestCase):
         out = StringIO()
         with patch('pattic.translation.translate', side_effect=translate), self.assertRaisesMessage(CommandError, 'Bhashini: bn: no answer.'):
             call_command('translate_records', 'all', stdout=out)
-        self.assertEqual(re.findall('== (.+)', out.getvalue()), list(translation.LANGUAGES))
-        self.assertEqual({*Translation.objects.values_list('language', flat=True)}, {*translation.LANGUAGES} - {'bn'})
+        self.assertEqual(re.findall('== (.+)', out.getvalue()), translation.OFFERED)
+        self.assertEqual({*Translation.objects.values_list('language', flat=True)}, {*translation.OFFERED} - {'bn'})
 
     def test_a_related_title_without_a_translation_stays_in_english(self):
         self.item('qa', 'More on FCRA for July 2025', 'more', law_area=self.fcra)
