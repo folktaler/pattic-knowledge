@@ -22,7 +22,15 @@
         </div>
         <div class="record-tools hstack gap-2" role="group" aria-label="Page actions">
           {% if pdf_url %}<a class="button outline small" href="{{ pdf_url }}" rel="nofollow">{% include 'pattic/includes/download-icon.html' %}<span>Download PDF</span></a>{% endif %}
-          {% for each in translated_pdfs %}<a class="button outline small notranslate" translate="no" lang="{{ each.language }}" href="{{ each.url }}" rel="nofollow">{% include 'pattic/includes/download-icon.html' %}<span>{{ each.label }}</span></a>{% endfor %}
+          {% if translated_pdfs %}
+          <ot-dropdown class="pdf-languages">
+            <button type="button" popovertarget="pdf-languages" class="outline small" aria-haspopup="menu" aria-expanded="false">{% include 'pattic/includes/download-icon.html' %}<span>PDF in other languages</span></button>
+            <menu popover id="pdf-languages" role="menu" aria-label="PDF in other languages">
+              {% for each in translated_pdfs %}<a role="menuitem" class="button ghost small notranslate" translate="no" lang="{{ each.language }}" hreflang="{{ each.language }}" href="{{ each.url }}" rel="nofollow">{{ each.name }}</a>{% endfor %}
+              <p class="text-light">Machine translations, made with Bhashini. They may contain mistakes. Only the English text is authoritative.</p>
+            </menu>
+          </ot-dropdown>
+          {% endif %}
           {% include 'pattic/includes/save-button.html' with label=True %}
           {% include 'web/includes/share-button.html' with small=True %}
           {% if edit_url %}<a class="button outline small" href="{{ edit_url }}"><span>Edit item</span></a>{% endif %}

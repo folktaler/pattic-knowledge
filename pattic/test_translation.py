@@ -12,10 +12,11 @@ from django.urls import reverse
 from . import pdf, public, translation, views
 from .choices import KIND_PATHS, Kind, Source, Status
 from .models import KnowledgeItem, Translation
+from .templatetags.pattic import LANGUAGES
 from .test_pdf import MEMORY
 from .test_site import SiteTestCase
 
-BUTTON = translation.LANGUAGES['hi']['button']
+ENTRY = 'rel="nofollow">हिन्दी</a>'
 
 
 @override_settings(CACHES=MEMORY, PATTIC_TYPST_KEY='test-key', PATTIC_BHASHINI_KEY='secret-key')
@@ -30,14 +31,16 @@ class TranslationTests(SiteTestCase):
 
     def bhashini(self, request, timeout):
         self.request = request
-        sources = [row['source'] for row in json.loads(request.data)['inputData']['input']]
+        data = json.loads(request.data)
+        sources = [row['source'] for row in data['inputData']['input']]
+        language = data['pipelineTasks'][0]['config']['language']['targetLanguage']
         self.sent += sources
-        return BytesIO(json.dumps({'pipelineResponse': [{'output': [{'source': source, 'target': self.hindi(source)} for source in sources]}]}).encode())
+        return BytesIO(json.dumps({'pipelineResponse': [{'output': [{'source': source, 'target': self.hindi(source) if language == 'hi' else self.said(source, language)} for source in sources]}]}).encode())
 
-    def said(self, source):
-        """The source with the Hindi of its fixed terms and no other English word, as a good translation has it."""
-        pattern, rows = translation.TERMS['hi']
-        return re.sub(r'(?<![<{\w])[A-Za-z]+(?![\w}>])', 'शब्द', pattern.sub(lambda match: rows[match.lastindex - 1][1], source))
+    def said(self, source, language='hi'):
+        """The source with the fixed terms of the language and no other English word, as a good translation has it."""
+        pattern, rows = translation.TERMS[language]
+        return re.sub(r'(?<![<{\w])[A-Za-z]+(?![\w}>])', 'शब्द' if language == 'hi' else translation.LANGUAGES[language]['name'], pattern.sub(lambda match: rows[match.lastindex - 1][1], source))
 
     def translate(self, *options):
         out = StringIO()
@@ -104,15 +107,16 @@ class TranslationTests(SiteTestCase):
         self.assertIn('{1} शब्द {9}', json.dumps(self.cards[-1], ensure_ascii=False))
 
     def test_a_record_with_a_whole_translation_has_a_second_pdf(self):
-        self.assertNotContains(self.page(self.qa), BUTTON)
+        self.assertNotContains(self.page(self.qa), ENTRY)
         self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
         self.assertIn('4 records are offered, 0 are not', self.translate())
         for item in [self.qa, self.news, self.deadline, self.course]:
             with self.subTest(item.kind):
                 page = self.page(item)
-                self.assertContains(page, BUTTON)
+                self.assertContains(page, ENTRY)
                 self.assertContains(page, f'href="{self.url(item)}"')
                 self.assertContains(page, 'Download PDF')
+                self.assertContains(page, 'PDF in other languages</span>', 1)
                 response = self.client.get(self.url(item))
                 self.assertEqual((response.content, response['Content-Disposition']), (b'%PDF hindi', f'attachment; filename="{item.slug}-hi.pdf"'))
         self.assertRedirects(self.client.get(f'/updates/{self.qa.slug}.hi.pdf'), self.url(self.qa), fetch_redirect_response=False)
@@ -167,12 +171,12 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(self.sent, [])
         self.qa.body = 'Keep the books. Ask an auditor.'
         self.qa.save()
-        self.assertNotContains(self.page(self.qa), BUTTON)
-        self.assertContains(self.page(self.news), BUTTON)
+        self.assertNotContains(self.page(self.qa), ENTRY)
+        self.assertContains(self.page(self.news), ENTRY)
         self.assertEqual(self.sent, [])  # A visitor never causes a request.
         self.translate()
         self.assertEqual(self.sent, ['Ask an auditor.'])
-        self.assertContains(self.page(self.qa), BUTTON)
+        self.assertContains(self.page(self.qa), ENTRY)
 
     def test_a_record_that_lost_a_number_is_not_offered(self):
         KnowledgeItem.objects.filter(pk=self.qa.pk).update(body='Keep them for 6 years in Form 10BD.')
@@ -180,7 +184,7 @@ class TranslationTests(SiteTestCase):
         out = self.translate()
         self.assertIn('3 records are offered, 1 are not. 1 sentences failed the check.', out)
         self.assertIn('numbers missing: 6; added: 8', out)
-        self.assertNotContains(self.page(self.qa), BUTTON)
+        self.assertNotContains(self.page(self.qa), ENTRY)
         self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
 
     def test_a_lost_placeholder_is_tried_once_more_with_another(self):
@@ -235,6 +239,71 @@ class TranslationTests(SiteTestCase):
         ]:
             self.assertEqual(translation.with_terms('hi', source, said), text)
 
+    def test_only_the_languages_a_record_is_translated_to_are_listed(self):
+        self.assertNotContains(self.page(self.qa), 'PDF in other languages')
+        out = StringIO()
+        call_command('translate_records', 'all', '--slugs', 'answer', stdout=out)
+        self.assertEqual(re.findall('== (.+)', out.getvalue()), list(translation.LANGUAGES))
+        page = self.page(self.qa).content.decode()
+        self.assertEqual(re.findall(r'hreflang="(\w+)" href="([^"]+)" rel="nofollow">([^<]+)<', page),
+                         [(language, f'/answers/answer.{language}.pdf', strings['name']) for language, strings in translation.LANGUAGES.items()])
+        self.assertEqual(page.count('Machine translations, made with Bhashini.'), 1)
+        for language, strings in translation.LANGUAGES.items():
+            self.assertEqual(self.client.get(f'/answers/answer.{language}.pdf').status_code, 200)
+            self.assertEqual((self.cards[-1]['lang'], self.cards[-1]['sections'][0]['heading']), (language, strings['notice'][0]))
+        Translation.objects.filter(language='ml').delete()
+        page = self.page(self.qa)
+        self.assertNotContains(page, '.ml.pdf')
+        self.assertContains(page, '.ta.pdf')
+        self.assertEqual(self.client.get('/answers/answer.ml.pdf').status_code, 404)
+
+    def test_every_language_of_the_menu_has_what_hindi_has(self):
+        self.assertEqual({code.split('-')[0]: name for code, name in LANGUAGES if code != 'en'},
+                         {language: strings['name'] for language, strings in translation.LANGUAGES.items()})
+        hindi = translation.LANGUAGES['hi']
+        for language, strings in translation.LANGUAGES.items():
+            with self.subTest(language):
+                self.assertEqual(strings['labels'].keys(), hindi['labels'].keys())
+                self.assertEqual((len(strings['months']), strings['units'].keys()), (12, hindi['units'].keys()))
+                for english, text in strings['labels'].items():
+                    self.assertEqual(text.count('{}'), english.count('{}'), english)
+                for text in [*strings['notice'], *strings['labels'].values(), *strings['months'], *strings['units'].values(), *strings.get('answers', {}).values()]:
+                    self.assertNotRegex(text, rf'(?![{strings["letters"]}])[{translation.SCRIPTS}]')
+                for name, (term, *_) in strings['terms'].items():
+                    self.assertEqual(translation.lost_terms(language, name, term), {})
+
+    def test_the_checks_know_the_words_and_letters_of_every_language(self):
+        for language, source, said, wrong in [
+            # The term with an ending, a joiner or a hyphen is right. Inside another word it is not.
+            ('ml', 'A trustee', 'ട്രസ്റ്റിയുടെ', ''), ('ta', 'The audit', 'தணிக்கையின்', ''), ('bn', 'The audit', 'নিরীক্ষার', ''),
+            ('bn', 'A donation', 'দানের', ''), ('bn', 'A donation', 'অনুদানের', 'fixed terms missing: দান'),
+            ('sa', 'The tax year', 'कर-वर्षस्य', ''), ('sa', 'The tax year', 'वर्षस्य', 'fixed terms missing: करवर्षम्'),
+            ('ta', 'Pay 10', 'செலுத்து', 'numbers missing: 10; added: none'), ('bn', 'Pay the bill', 'बिल দিন', 'letters of another script'),
+            ('or', 'Pay the bill', 'bill ଦିଅ', 'not translated'), ('mni', 'Pay the bill', 'ꯕꯤꯜ', ''),
+        ]:
+            with self.subTest(language, said=said):
+                self.assertEqual(translation.problem(language, source, said), wrong)
+
+    def test_an_answer_is_put_right_in_the_way_of_its_language(self):
+        for language, said, text in [
+            ('bn', '১০ দিন', '10 দিন'), ('ne', '१० दिन', '10 दिन'), ('mni', '꯱꯰ ꯅꯨꯃꯤꯠ', '10 ꯅꯨꯃꯤꯠ'), ('or', 'ଦାନ |', 'ଦାନ।'), ('as', "হ 'ব", 'হ’ব'), ('sa', 'अनुभागस्य 8', 'धारायाः 8'),
+        ]:
+            self.assertEqual(translation.tidy(language, said), text)
+        self.assertEqual(translation.with_terms('te', 'The trustees', 'ధర్మకర్తలు'), 'ట్రస్టీలు')
+
+    def test_yes_and_no_are_not_sent(self):
+        out = translation.Words('ml')
+        self.assertEqual(out.text('Yes.'), translation.LANGUAGES['ml']['answers']['Yes.'])
+        self.assertEqual(out.missing, set())
+
+    def test_by_and_on_a_date_and_the_end_of_a_sentence(self):
+        for language, said, text in [
+            ('ne', '{1} द्वारा फाइल गर्नुहोस्.', '30 जुन सम्म फाइल गर्नुहोस्।'), ('ml', '{1} ഫയൽ ചെയ്യുക।', '30 ജൂൺ ഫയൽ ചെയ്യുക.'), ('mni', '{1} ꯅ ꯐꯥꯏꯜ ꯇꯧꯕ.', '30 ꯖꯨꯟ ꯐꯥꯎꯕ ꯐꯥꯏꯜ ꯇꯧꯕ꯫'),
+        ]:
+            words = translation.Words(language)
+            words.known = {'File by {1}.': said}
+            self.assertEqual(words.text('File by 30 June.'), text)
+
     def test_a_term_that_is_lost_is_sent_in_hindi_and_the_others_in_english(self):
         self.hindi = lambda source: self.said(source.replace('resolution', 'x'))
         self.assertEqual(translation.translate('hi', ['Trustees pass a resolution.']), {'Trustees pass a resolution.': 'न्यासी शब्द शब्द संकल्प.'})
@@ -247,7 +316,7 @@ class TranslationTests(SiteTestCase):
         self.sent.clear()
         pattern, rows = translation.TERMS['hi']
         with patch.dict(translation.TERMS, {'hi': (pattern, [(english, 'ट्रस्टी' if english == 'trustee' else term, others) for english, term, others in rows])}):
-            self.assertNotContains(self.page(self.qa), BUTTON)
+            self.assertNotContains(self.page(self.qa), ENTRY)
             self.translate()
         self.assertEqual(self.sent, ['Ask the trustee.'])
 

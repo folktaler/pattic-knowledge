@@ -227,6 +227,17 @@ button.link {
   text-decoration: underline;
 }
 
+.pdf-languages { display: flex; }
+
+#pdf-languages {
+  width: min(300px, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow-y: auto;
+
+  > a { width: 50%; justify-content: flex-start; float: inline-start; }
+  > p { clear: both; margin: 0; padding: var(--space-3); font-size: var(--text-7); }
+}
+
 .grant-list .col-3 .ghost { margin-inline-start: var(--quiet-button-shift); }
 [data-save][aria-pressed=true] svg { fill: var(--primary); stroke: var(--primary); }
 
@@ -317,6 +328,13 @@ button.link {
 }
 
 @media (max-width: 900px) {
+  /* oat.js puts the list below its button with inline styles, and it may be longer than what is left of the screen there. So it sits in
+     the middle of the screen. */
+  #pdf-languages {
+    inset: 0 !important;
+    height: fit-content;
+    margin: auto;
+  }
   .hero-stats {
     grid-template-columns: repeat(2, 1fr);
 

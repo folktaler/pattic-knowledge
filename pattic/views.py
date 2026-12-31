@@ -205,10 +205,11 @@ def related(item):
 
 def translated_pdfs(request, item, status, rows):
     """The PDFs in other languages, for a record whose translation is complete."""
+    known = translation.names()
     for language, strings in translation.LANGUAGES.items():
-        words = translation.words(language, item, rows)
+        words = translation.words(language, item, rows, known)
         if words and not pdf.refused(request, item, status, rows, words):
-            yield {'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'label': strings['button'], 'language': language}
+            yield {'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'name': strings['name'], 'language': language}
 
 
 def record(request, kind, slug):
