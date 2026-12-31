@@ -1,0 +1,188 @@
+import json
+import re
+from io import BytesIO, StringIO
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from django.core.cache import caches
+from django.core.management import CommandError, call_command
+from django.test import RequestFactory, override_settings
+from django.urls import reverse
+
+from . import pdf, public, translation, views
+from .choices import KIND_PATHS, Kind, Source, Status
+from .models import KnowledgeItem, Translation
+from .test_pdf import MEMORY
+from .test_site import SiteTestCase
+
+BUTTON = translation.LANGUAGES['hi']['button']
+
+
+@override_settings(CACHES=MEMORY, PATTIC_TYPST_KEY='test-key', PATTIC_BHASHINI_KEY='secret-key')
+class TranslationTests(SiteTestCase):
+    def setUp(self):
+        caches['pdf'].clear()
+        self.sent, self.cards = [], []
+        self.hindi = lambda source: f'हिन्दी {source}'
+        self.enterContext(patch('pattic.translation.urllib.request.OpenerDirector.open', side_effect=self.bhashini))
+        self.enterContext(patch('pattic.translation.time.sleep'))
+        self.enterContext(patch('pattic.pdf.lay_out', side_effect=lambda data: self.cards.append(data) or b'%PDF hindi'))
+
+    def bhashini(self, request, timeout):
+        self.request = request
+        sources = [row['source'] for row in json.loads(request.data)['inputData']['input']]
+        self.sent += sources
+        return BytesIO(json.dumps({'pipelineResponse': [{'output': [{'source': source, 'target': self.hindi(source)} for source in sources]}]}).encode())
+
+    def translate(self, *options):
+        out = StringIO()
+        call_command('translate_records', 'hi', *options, stdout=out)
+        return out.getvalue()
+
+    def url(self, item):
+        return reverse(f'{KIND_PATHS[item.kind]}-pdf-hi', args=[item.slug])
+
+    def page(self, item):
+        return self.client.get(item.get_absolute_url())
+
+    def shown(self, text):
+        return [(translation.PLACEHOLDER.sub('_', source), held) for source, held in translation.Words('hi').masked(text)]
+
+    def test_what_must_not_change_is_not_sent(self):
+        for text, sent, held in [
+            ('File Form 10BD by 31st May, 2026 under section 80G(5) and section 12AB of the Income Tax Act, 2025.',
+             'File Form _ by _ under section _ and section _ of the _.', ['10BD', '31 मई, 2026', '80G(5)', '12AB', 'Income Tax Act, 2025']),
+            ('Pay Rs. 2.5 lakh or ₹15 Crore in FC-3A/3B at https://fcraonline.gov.in/a_b.', 'Pay _ or _ in _ at _.',
+             ['Rs. 2.5 लाख', '₹15 करोड़', 'FC-3A/3B', 'https://fcraonline.gov.in/a_b']),
+            ('NGOs and Asha Rao of Helpful Trust ask under the Companies (CSR Policy) Rules, 2014.', '_ and _ of _ ask under the _.',
+             ['NGO', 'Asha Rao', 'Helpful Trust', 'Companies (CSR Policy) Rules, 2014']),
+            ('Dated 11.11.2026, for clause (b) of the EPF & MP Act, 1952', 'Dated _, for clause _ of the _', ['11.11.2026', '(b)', 'EPF & MP Act, 1952']),
+            ('Donations under Rs. 2,000 in F.Y. 2025-26', 'Donations below _ in financial year 2025-26', ['Rs. 2,000']),
+        ]:
+            with self.subTest(text):
+                self.assertEqual(self.shown(text), [(sent, held)])
+
+    def test_sentences_are_sent_one_by_one_and_abbreviations_do_not_end_one(self):
+        self.assertEqual([source for source, _ in self.shown('Deposit: see No. 5. Pay Rs. 500, e.g. by post. Is it due? Yes.')],
+                         ['Deposit:', 'see number 5.', 'Pay _, for example by post.', 'Is it due?', 'Yes.'])
+
+    def test_the_marks_of_a_list_are_kept_out(self):
+        words = translation.Words('hi')
+        body = 'You need:\n\n- **EPF:** a safe fund. It lasts.\n1. **Wages** are fixed.\n\n**A heading**'
+        self.assertEqual(words.markdown(body), body.replace('**Wages**', 'Wages'))
+        self.assertEqual(words.missing, {'You need', 'a safe fund.', 'It lasts.', 'Wages are fixed.', 'A heading'})
+
+    def test_a_translation_is_checked_against_its_source(self):
+        self.assertEqual(translation.problem('Keep {1} for 3 years, from 4:00', '{1} को ३ वर्ष, 4 बजे से'), '')
+        for text in ['को 3 वर्ष, 4', '{1} {1} को 3 वर्ष, 4', '{1} को वर्ष, 4', '{1} को 8 वर्ष, 4', '{1} को 3 वर्ष, 4, 5']:
+            self.assertNotEqual(translation.problem('Keep {1} for 3 years, from 4:00', text), '', text)
+
+    def test_a_record_with_a_whole_translation_has_a_second_pdf(self):
+        self.assertNotContains(self.page(self.qa), BUTTON)
+        self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
+        self.assertIn('4 records are offered, 0 are not', self.translate())
+        for item in [self.qa, self.news, self.deadline, self.course]:
+            with self.subTest(item.kind):
+                page = self.page(item)
+                self.assertContains(page, BUTTON)
+                self.assertContains(page, f'href="{self.url(item)}"')
+                self.assertContains(page, 'Download PDF')
+                response = self.client.get(self.url(item))
+                self.assertEqual((response.content, response['Content-Disposition']), (b'%PDF hindi', f'attachment; filename="{item.slug}-hi.pdf"'))
+        self.assertRedirects(self.client.get(f'/updates/{self.qa.slug}.hi.pdf'), self.url(self.qa), fetch_redirect_response=False)
+        self.qa.live = False
+        self.qa.save()
+        self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
+
+    def test_the_pdf_has_the_facts_of_the_english_one_and_says_what_it_is(self):
+        self.translate()
+        english, hindi = [self.client.get(url) and self.cards[-1] for url in [f'/answers/{self.qa.slug}.pdf', self.url(self.qa)]]
+        self.assertEqual(hindi['sections'][0], dict(zip(('heading', 'lines'), [translation.LANGUAGES['hi']['notice'][0],
+                                                                               [translation.LANGUAGES['hi']['notice'][1]]])))
+        self.assertEqual(hindi['title'], 'हिन्दी Can a trust use FCRA funds abroad?')
+        printed = json.dumps(hindi, ensure_ascii=False)
+        for fact in ['Asha Rao', 'Section 7', 'https://source.example/answer', 'http://testserver/answers/answer/']:
+            self.assertIn(fact, printed)
+        self.assertEqual([row['url'] for row in english['foot']], [row['url'] for row in hindi['foot']])
+        del hindi['sections'][0]
+        self.assertEqual(*(translation.numbers(json.dumps(data, ensure_ascii=False)) for data in [english, hindi]))
+
+    def test_every_fixed_word_has_a_translation(self):
+        self.translate()
+        labels = translation.LANGUAGES['hi']['labels']
+        for name in [*Kind.labels, *views.STATUS_LABELS.values(), 'Ended', pdf.DISCLAIMER, *(f'PATTIC {name}' for name in Source.labels), 'PATTIC']:
+            self.assertIn(name, labels)
+        self.assertEqual(set(views.STATUS_LABELS), set(Status) - {Status.NEEDS_REVIEW})
+        concept = self.item('concept', 'What is a corpus?', 'corpus', body='A fund.', applies_to='Trusts', question='Unused')
+        self.translate()
+        for item in public.with_details(public.items()):
+            words = translation.words('hi', item)
+            rows = list(public.with_details(public.items()))
+            pdf.card(RequestFactory().get('/'), item, 'Current', rows, words)
+        self.assertEqual(concept.kind, 'concept')
+
+    def test_the_card_prints_no_text_that_was_not_asked_for(self):
+        self.item('concept', 'What is a corpus?', 'corpus', body='A fund.', applies_to='Trusts', law_area=self.gst)
+        self.item('qa', 'Approval', 'approval', question='What must we do?', body='- Register')
+        self.translate()
+        for item in public.with_details(public.items()):
+            words = translation.words('hi', item)
+            pdf.card(RequestFactory().get('/'), item, 'Current', [], words)
+            self.assertEqual(words.missing, set(), item.kind)
+
+    def test_nothing_is_sent_twice_and_an_edited_record_waits_for_its_new_sentence(self):
+        self.qa.body = 'Keep the books. Ask a lawyer.'
+        self.qa.save()
+        self.translate()
+        self.assertEqual(len(self.sent), len(set(self.sent)))
+        self.sent.clear()
+        self.assertIn(' 0 to send', self.translate())
+        self.assertEqual(self.sent, [])
+        self.qa.body = 'Keep the books. Ask an auditor.'
+        self.qa.save()
+        self.assertNotContains(self.page(self.qa), BUTTON)
+        self.assertContains(self.page(self.news), BUTTON)
+        self.assertEqual(self.sent, [])  # A visitor never causes a request.
+        self.translate()
+        self.assertEqual(self.sent, ['Ask an auditor.'])
+        self.assertContains(self.page(self.qa), BUTTON)
+
+    def test_a_record_that_lost_a_number_is_not_offered(self):
+        KnowledgeItem.objects.filter(pk=self.qa.pk).update(body='Keep them for 6 years in Form 10BD.')
+        self.hindi = lambda source: 'हिन्दी ' + re.sub(r'\b6\b', '8', source)
+        out = self.translate()
+        self.assertIn('3 records are offered, 1 are not. 1 sentences failed the check.', out)
+        self.assertIn('numbers missing: 6; added: 8', out)
+        self.assertNotContains(self.page(self.qa), BUTTON)
+        self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
+
+    def test_a_lost_placeholder_is_tried_once_more_with_another(self):
+        self.hindi = lambda source: re.sub(r'\{\d\}', '', source).replace('<ID1>', '<आईडी1>')
+        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'File {1} now.'})
+        self.assertEqual(self.sent, ['File {1} now.', 'File <ID1> now.'])
+
+    def test_a_related_title_without_a_translation_stays_in_english(self):
+        self.item('qa', 'More on FCRA for July 2025', 'more', law_area=self.fcra)
+        self.translate('--slugs', 'answer')
+        self.assertEqual(self.client.get(self.url(self.qa)).status_code, 200)
+        self.assertIn('सवाल-जवाब: More on FCRA for July 2025', self.cards[-1]['sections'][-1]['lines'])
+
+    def test_only_public_records_are_sent(self):
+        self.item('qa', 'A draft', 'draft', live=False)
+        self.assertIn('4 records', self.translate('--dry-run'))
+        self.assertEqual(self.sent, [])
+        self.translate()
+        self.assertNotIn('A draft', self.sent)
+        with self.assertRaisesMessage(CommandError, 'No public record: draft'):
+            self.translate('--slugs', 'draft')
+
+    def test_a_service_that_fails_stops_the_command_and_the_key_is_not_printed(self):
+        for error, requests in [(HTTPError('https://a.example', 401, 'no', {}, BytesIO()), 1), (TimeoutError(), translation.TRIES)]:
+            with self.subTest(error), patch('pattic.translation.urllib.request.OpenerDirector.open', side_effect=error) as opened:
+                with self.assertRaisesMessage(CommandError, 'Run the command again') as raised:
+                    self.translate()
+                self.assertEqual(opened.call_count, requests)
+                self.assertNotIn('secret-key', str(raised.exception))
+        self.assertEqual(Translation.objects.count(), 0)
+        with override_settings(PATTIC_BHASHINI_KEY=''), self.assertRaisesMessage(CommandError, 'PATTIC_BHASHINI_KEY is not set.'):
+            self.translate()

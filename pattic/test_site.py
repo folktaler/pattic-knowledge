@@ -405,7 +405,7 @@ class OverTests(SiteTestCase):
     def test_the_pdf_says_so(self):
         request = RequestFactory().get('/')
         data = {}
-        with patch('pattic.pdf.render', side_effect=lambda request, item, status, related: data.update(pdf.card(request, item, status, related)) or b'%PDF'):
+        with patch('pattic.pdf.render', side_effect=lambda request, item, status, related, words: data.update(pdf.card(request, item, status, related, words)) or b'%PDF'):
             self.client.get('/courses/held.pdf')
             self.assertIn({'label': 'Status', 'value': 'Ended', 'note': ''}, data['boxes'])
         rows = public.with_details(public.items().filter(slug='held'))
