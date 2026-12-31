@@ -45,8 +45,8 @@ LANGUAGES = {
         # Fixed terms: (English, Hindi, what Bhashini may say instead). Wherever the English is in a text, its translation must hold the
         # Hindi, or the record is not offered. The first and the last are patterns; a plural "s" is found too, and the first that fits counts.
         # {n} is a part that is not translated, such as a number. A word with two senses is here only as far as the words around it tell them
-        # apart, and the third holds only words that are right for no other English word (not खंड, a clause, for a section), and that the Hindi
-        # can stand for without a change to the rest of the sentence.
+        # apart, and the third holds only words that the Hindi can stand for without a change to the rest of the sentence. Those that are
+        # also right for another English word are in 'shared'.
         'terms': [
             # Filing and tax
             ('annual return', 'वार्षिक रिटर्न', 'वार्षिक (?:विवरणी|वापसी|प्रतिफल)'),
@@ -92,6 +92,18 @@ LANGUAGES = {
             # Phrases
             ('in substance', 'वास्तव में', ''), ('prospectively', 'भावी प्रभाव से', ''), (r'(?<=contribution )in kind|(?<=contributions )in kind|(?<=remuneration )in kind', 'वस्तु के रूप में', ''),
         ],
+        # What Bhashini may also say for a term, and the English that it is right for: खंड is a section or a clause. It is replaced only in a
+        # sentence without that English.
+        'shared': {
+            'रिटर्न': ('वापसी|प्रतिफल', 'return|refund|back|withdr|repa|reimburse|consideration|yield'), 'निर्धारिती': ('करदाता', 'tax ?payer'),
+            'इनवॉइस': ('चालान', 'challan'), 'उपयोग': ('अनुप्रयोग|आवेदन', 'appl'), 'धारा': ('खंड', 'clause|section|part|paragraph|block|segment|volume'),
+            'परंतुक': ('प्रावधान|उपबंध', 'provi'), 'शमन': ('चक्रवृद्धि', 'compound|interest'), 'संकल्प': ('प्रस्ताव|समाधान', 'propos|offer|motion|sol|settle|remed|address'),
+            'धर्मार्थ': ('परोपकारी', 'philanthrop|benevolen'), 'उद्देश्य': ('वस्तु', 'object|good|item|article|thing|commodit|product|kind'),
+            'सोसायटी': ('समाज|समिति|संस्था', 'soci|communit|committee|institut|organi|associat|bod|entit|agenc|establish|foundation|non-?profit|charit'),
+            'उपरिव्यय': ('अधिभार', 'surcharge|cess'), 'प्रतिष्ठान': ('स्थापना|संस्थान', 'establish|set|incorporat|form|creat|institut|organi|found'),
+            'ग्रेच्युटी': ('उपदान', 'subsid|grant'), 'भावी प्रभाव से': ('संभावित रूप से', 'possib|potential|likel|probab|prospect'),
+            'वस्तु के रूप में': ('(?:किसी )?प्रकार (?:में|के|से)', 'kind|type|manner|way|nature|sort|such'),
+        },
     },
 }
 
@@ -304,7 +316,13 @@ def words(language, item, related=()):
 def with_terms(language, source, text):
     """The translation with the fixed terms in place of the words that Bhashini may use for them, in the plural where those are. Not where
     there are more of those words than terms are missing: some then stand for another word."""
-    for term, others in {term: others for _, term, others in LANGUAGES[language]['terms'] if others}.items():
+    pattern, rows = TERMS[language]
+    for term, others in {term: others for _, term, others in rows}.items():
+        shared, right_for = LANGUAGES[language]['shared'].get(term, ('', ''))
+        rest = pattern.sub(lambda match: '' if rows[match.lastindex - 1][1] == term else match[0], source)
+        others = '|'.join(filter(None, [others, '' if re.search(rf'\b(?:{right_for})', rest, re.I) else shared]))
+        if not others:
+            continue
         other = re.compile(rf'(?<![ऀ-ॣ])(?:{others.replace("ी", "[ीि]")})({"|".join(PLURAL)})?(?![ऀ-ॣ])')
         if len(other.findall(text)) <= lost_terms(language, source, text).get(term, 0):
             text = other.sub(lambda match: term + PLURAL[match[1]].get(term[-1], PLURAL[match[1]]['']) if match[1] else term, text)
