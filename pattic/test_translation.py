@@ -70,6 +70,9 @@ class TranslationTests(SiteTestCase):
             ('Dated 11.11.2026, for clause (b) of the EPF & MP Act, 1952', 'Dated _, for clause _ of the _', ['11.11.2026', '(b)', 'EPF & MP Act, 1952']),
             ('Donations under Rs. 2,000 in F.Y. 2025-26', 'Donations below _ in financial year 2025-26', ['Rs. 2,000']),
             ('No TDS applies', 'No any _ applies', ['TDS']),
+            ('File Form No 10BD and Form No. 10BE', 'File Form number _ and Form number _', ['10BD', '10BE']),
+            ('Give the Registration No and PAN No of the donor', 'Give the Registration number and _ number of the donor', ['PAN']),
+            ('Under Section 5 no tax applies', 'Under Section 5 no tax applies', []),
             # An address stays as it is, also where it holds an abbreviation.
             ('See https://a.in/Form10BD_FY2025.pdf for FY2025', 'See _ for financial year 2025', ['https://a.in/Form10BD_FY2025.pdf']),
             ('Write {1} or {27} in the FC-4', 'Write _ or _ in the _', ['{1}', '{27}', 'FC-4']),
@@ -340,8 +343,31 @@ class TranslationTests(SiteTestCase):
             with self.subTest(source):
                 self.assertEqual(translation.problem('hi', source, good), '')
                 self.assertEqual(translation.problem('hi', source, bad), translation.LOST_NOT)
-        for source in ['Pay no later than May', 'Give no more than half', 'See No. {1}', 'Is it yes or no', 'Allowed unless', 'Whether or not it pays']:
+        for source in ['Pay no later than May', 'Give no more than half', 'See No. {1}', 'Get a No Objection Certificate', 'Is it yes or no', 'Allowed unless', 'Whether or not it pays']:
             self.assertEqual(translation.problem('hi', source, '{1} शब्द' if '{1}' in source else 'शब्द'), '', source)
+
+    def test_a_word_with_two_signs_of_a_not_counts_once(self):
+        for language, words in {'ml': 'ഇല്ലാതെ ഇല്ലാത്ത അനുമതിയില്ലാതെ അല്ലാത്ത', 'kn': 'ಇಲ್ಲದಿದ್ದರೆ ಇಲ್ಲದಿರುವ', 'ta': 'அல்லாத அல்லாமல்', 'hi': 'नहीं', 'mni': 'ꯌꯥꯔꯣꯏꯗꯕꯅꯤ'}.items():
+            for word in words.split():
+                self.assertEqual(translation.negatives(language, word), 1, word)
+        self.assertEqual(translation.negatives('ml', 'അനുമതിയില്ലാതെ പണം നൽകരുത്'), 2)
+        for language, text in {'ml': 'അനുമതിയില്ലാതെ പണം നൽകാം', 'kn': 'ಅನುಮತಿ ಇಲ್ಲದಿದ್ದರೆ ಪಾವತಿಸಿ', 'ta': 'அனுமதி அல்லாமல் செலுத்தவும்'}.items():
+            self.assertEqual(translation.problem(language, 'Do not pay without permission', text), translation.LOST_NOT, language)
+
+    def test_the_word_for_non_profit_and_other_common_words_do_not_hide_a_lost_not(self):
+        for language, words in {'ml': 'വില്ലേജ് കൊല്ലം ലാഭേച്ഛയില്ലാത്ത ലാഭേച്ഛയില്ലാതെ', 'kn': 'ಜಾಗದ ಗಿಡದ ಬಲ್ಲ ಲಾಭರಹಿತ', 'te': 'లాభాపేక్షలేని'}.items():
+            for word in words.split():
+                self.assertEqual(translation.negatives(language, word), 0, word)
+
+    def test_a_term_may_have_the_endings_of_its_language(self):
+        for language, endings in {
+            'ne': 'हरु हरुको पछि अघि अनुसार सहित देखि', 'bn': 'গণ সমূহ সমূহের সহ', 'mr': 'न्वये विना करिता संबंधी', 'as': 'সমূহৰ বিলাক গণ সহ', 'gu': 'પછી મુજબ સહિત', 'kn': 'ಯಾನುಸಾರ ಸಹಿತ',
+            'or': 'ଗଣ ସମୂହ ସହିତ', 'pa': 'ੋਂ ਯੋਗ', 'te': 'నుండి కోసం ప్రకారం',
+        }.items():
+            for ending in endings.split():
+                with self.subTest(language, ending=ending):
+                    term = translation.LANGUAGES[language]['terms']['registration'][0]
+                    self.assertEqual(translation.problem(language, 'The registration', re.sub(f'[{translation.SILENT}]$', '', term) + ending), '')
 
     def test_another_word_that_begins_like_a_term_is_not_the_term(self):
         for language, trust in {'as': 'ন্যাসৰ', 'bn': 'ট্রাস্টের', 'gu': 'ટ્રસ્ટના', 'kn': 'ಟ್ರಸ್ಟ್‌ನ', 'ml': 'ട്രസ്റ്റിന്റെ', 'mr': 'ट्रस्टच्या', 'or': 'ଟ୍ରଷ୍ଟର', 'pa': 'ਟਰੱਸਟ', 'te': 'ట్రస్టుకు',
@@ -451,6 +477,8 @@ class TranslationTests(SiteTestCase):
         with patch('pattic.pdf.lay_out', side_effect=pdf.PdfError('422', refused=True)):
             self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
         self.assertNotContains(self.page(self.qa), ENTRY)
+        with patch('pattic.pdf.VERSION', 'another'):  # The refusal was for the card as it was.
+            self.assertContains(self.page(self.qa), ENTRY)
 
     def test_one_language_that_fails_does_not_stop_the_others(self):
         def translate(language, sources):

@@ -25,6 +25,9 @@ BATCH, BATCH_CHARACTERS = 24, 6000  # What one request may hold.
 STRESSED = (r'NOT|NO(?![. ]*\d)|NOR|NEVER|NONE|NOTHING|CANNOT|WITHOUT|UNLESS|EXCEPT|ONLY|MUST|SHALL|SHOULD|MAY(?= (?:NOT|ONLY|not|only|be)\b)|CAN|WILL|DO|DOES|IS|ARE|BE|HAS|HAVE|AND|OR|BUT|IF|ANY|ALL|EACH|EVERY|BOTH|'
             'EITHER|ALWAYS|BEFORE|AFTER|ABOVE|BELOW|WITHIN|UNTIL|THE|THIS|THAT|TO|OF|FOR|FROM|IN|ON|BY|AT|WITH|ALSO|YES|NEW|OLD|FREE|NOTE|IMPORTANT|MANDATORY|REQUIRED|'
             'OPTIONAL|ALLOWED|PERMITTED|PROHIBITED|EXEMPT|VALID|INVALID')
+# What has a number, so that "No" after it is not a "not".
+NUMBERED = ('Form|Notification|Registration|PAN|TAN|GSTIN|UDIN|Circular|Rule|Section|Clause|Act|Order|Account|Certificate|Receipt|Challan|Invoice|Application|Reference|Ref|Reg|'
+            'Serial|Sl|Sr|Phone|Mobile|Page|Item|Point|Case|File|Schedule|Annexure|Table|Policy|Licence|License')
 # Abbreviations that the model garbles or that look like the end of a sentence.
 WRITTEN_OUT = [(re.compile(pattern), text) for pattern, text in [
     (rf'(?P<opens>^|[.?!:]\s+)?(?<![\w&-])(?P<word>{STRESSED})(?![\w&-])',
@@ -34,8 +37,8 @@ WRITTEN_OUT = [(re.compile(pattern), text) for pattern, text in [
     (r'\bA\.?Y\.? ?(?=\d)', 'assessment year '), (r'\b[Ss]ec\. ?(?=\d)', 'section '), (r'\bForm(?=\d)', 'Form '), (r'\bvs\. |(?<=\w )v\. (?=[A-Z])', 'versus '),
     # It takes "under" before an amount for "under" a law.
     (r'\b(U|u)nder (?=₹|Rs\b|INR\b)', 'below '),
-    # "No TDS" would be a number.
-    (r'\b([Nn]o) (?=[A-Z]{2,}|\d+[A-Z]+ )(?<!Form No )', r'\1 any '),
+    # A "No" that is a number, and then one that is not: Bhashini takes "No TDS" for a number.
+    (rf'\b({NUMBERED}) (?:No|no(?=:? ?[A-Z/]*\d))(s?)\b(?!\.)', r'\1 number\2'), (r'\b([Nn]o) (?=[A-Z]{2,}|\d+[A-Z]+ )', r'\1 any '),
     # To draw wages is to pull or to sketch them.
     (r'\bdraw(s|ing|) (?=(?:wages|salary|a salary|more|less|up to)\b)', r'earn\1 ')]]
 
@@ -74,15 +77,14 @@ TERMS = {language: (re.compile(rf'(?<![\w-])(?:{"|".join(f"({TERM_PATTERNS[name]
 FORMS = {(language, term[0]): term[2] for language, strings in LANGUAGES.items() for term in strings['terms'].values() if term[2:]}
 # Letters of every Indian script here, without its digits and full stops, and the vowel signs and the like among them.
 SCRIPTS = 'ऀ-ॣॱ-ॿঀ-ৣৰৱਁ-੣ੰ-ੵઁ-ૣଁ-ୣୱஂ-ௗఀ-ౣಀ-ೣഀ-ൣൺ-ൿꯀ-ꯪ꯬꯭'
-MARKS = 'ऀ-ः़ा-ॏঁ-ঃ়া-্ਁ-ਃ਼ਾ-੍ઁ-ઃ઼ા-્ଁ-ଃ଼ା-୍ஂா-்ఀ-ఃా-్ಁ-ಃ಼ಾ-್ഀ-ഃാ-്ꯣ-ꯪ꯬꯭'
 SILENT = '\u094d\u09cd\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0bc1\u0902\u0982\u0a02\u0a82\u0b02\u0c02\u0c82\u0d02\u0903'  # Signs at the end of a word that are gone, or change, before an ending. A vowel stays: it tells a trustee from a trust.
 JOINERS = dict.fromkeys([0x200c, 0x200d])  # Not seen, and not always written.
 
 
 # Where English says "not", "no" or "without" and the translation has to. Not in a set phrase that other languages say in another way, and not
-# the "No." of a number.
+# the "No." of a number or a No Objection Certificate.
 NOT = re.compile(r"(?<!whether or )(?<!yes or )\b(?:not(?!-for-| for profit| only| just| merely| less than| more than| later than| exceed\w*| chargeable to tax)"
-                 r"|no(?![.-]| (?:later|more|less|fewer|earlier) than\b)|neither(?!.*\bnor\b)|nor|none|nothing|nobody|cannot|never|without|unless(?!$)|\w+n['’]t)\b", re.I)
+                 r"|no(?![.-]| objection\b| (?:later|more|less|fewer|earlier) than\b)|neither(?!.*\bnor\b)|nor|none|nothing|nobody|cannot|never|without|unless(?!$)|\w+n['’]t)\b", re.I)
 NEGATIVES = {language: re.compile(strings['not'].replace(r'\b', f'(?:(?<![{SCRIPTS}])(?=[{SCRIPTS}])|(?<=[{SCRIPTS}])(?![{SCRIPTS}]))'))
              for language, strings in LANGUAGES.items()}
 LOST_NOT = '"not" is missing'
@@ -153,7 +155,7 @@ def problem(language, source, text):
         return f'numbers missing: {", ".join(before - after) or "none"}; added: {", ".join(after - before) or "none"}'
     if missing := lost_terms(language, source, text):
         return f'fixed terms missing: {", ".join(missing)}'
-    if len(NEGATIVES[language].findall(text)) < len(NOT.findall(source)):
+    if negatives(language, text) < len(NOT.findall(source)):
         return LOST_NOT
     words, own = (PLACEHOLDER.sub(' ', part) for part in [text, source])
     letters = LANGUAGES[language]['letters']
@@ -162,6 +164,11 @@ def problem(language, source, text):
     if re.search('[A-Za-z]{2,}', words) or not re.search(f'[{letters}]', words) and re.search(r'\b(?!(?:the|an?)\b)[a-z]{2,}', own, re.I):
         return 'not translated'
     return '' if text.strip() else 'empty'
+
+
+def negatives(language, text):
+    """How many words of a translation say "not". A word counts once, also where it says so with two endings, like the Malayalam ഇല്ലാതെ."""
+    return len(re.findall(f'[{SCRIPTS}]*¬[{SCRIPTS}¬]*', NEGATIVES[language].sub('¬', text.translate(JOINERS))))
 
 
 @lru_cache(1)

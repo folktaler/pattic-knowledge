@@ -211,8 +211,10 @@ def translated_pdfs(request, item, status, rows):
     languages = caches['pdf'].get(key)
     if languages is None:
         found = translation.words(translation.OFFERED, item, rows, known)
-        languages = [language for language, words in found.items() if words and not pdf.refused(request, item, status, rows, words)]
-        caches['pdf'].set(key, languages, pdf.KEEP_REFUSED)
+        translated = [language for language, words in found.items() if words]
+        languages = [language for language in translated if not pdf.refused(request, item, status, rows, found[language])]
+        if languages == translated:  # A refusal may end sooner, with a change to the card.
+            caches['pdf'].set(key, languages, pdf.KEEP_REFUSED)
     return [{'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'name': translation.LANGUAGES[language]['name'],
              'language': language} for language in languages]
 
