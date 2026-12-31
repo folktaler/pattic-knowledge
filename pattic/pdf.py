@@ -52,67 +52,88 @@ def day(value):
     return date_format(timezone.localtime(value) if hasattr(value, 'hour') else value, 'j M Y') if value else ''
 
 
+class English:
+    """The words of the card as they are. translation.Words has the same methods for another language."""
+    language, strings = 'en', None
+
+    def label(self, text, *values):
+        return text.format(*values)
+
+    def text(self, text):
+        return text
+
+    day = markdown = text
+
+
 def passed(item):
     return bool(item.last_due and not item.next_due)
 
 
-def due_dates(item):
-    today = timezone.localdate()
-    rows = [[day(due.due_on), due.label, PASSED if due.due_on < today else ''] for due in item.all_due_dates]
+def due_dates(item, words):
+    today, date, label = timezone.localdate(), words.label('Date'), words.label('For')
+    rows = [[words.day(day(due.due_on)), words.text(due.label), words.label(PASSED) if due.due_on < today else ''] for due in item.all_due_dates]
     if not any(mark for *_, mark in rows):
-        return {'columns': ['Date', 'For'], 'rows': [row[:2] for row in rows]}
-    return {'columns': ['Date', 'For', ''], 'rows': rows}
+        return {'columns': [date, label], 'rows': [row[:2] for row in rows]}
+    return {'columns': [date, label, ''], 'rows': rows}
 
 
-def card(request, item, status, related):
-    """The template's data. Nothing here that the record page does not show; item comes from public.with_details."""
-    area = item.public_law_area.name if item.public_law_area else ''
+def card(request, item, status, related, words=English()):
+    """The template's data. Nothing here that the record page does not show; item comes from public.with_details. Names of contributors,
+    sections of law and addresses are the same in every language."""
+    def at(value):
+        return words.day(day(value))
+    label, status = words.label, words.label(status)
+    area = words.text(item.public_law_area.name) if item.public_law_area else ''
     credits = ', '.join(credit.contributor.name for credit in item.public_credits)
-    credit_label = 'Answered by' if item.kind == c.Kind.QA else 'Credit'
-    source = f'PATTIC {item.get_source_display()}'.strip()
+    credit_label = label('Answered by' if item.kind == c.Kind.QA else 'Credit')
+    source = label(f'PATTIC {item.get_source_display()}'.strip())
     if item.kind == c.Kind.DEADLINE:
-        boxes = [('Due', day(item.next_due or item.last_due) or 'No date listed', PASSED if passed(item) else ''),
-                 ('Applies to', item.applies_to or 'See the original page', ''),
-                 ('Where to file', item.portal or 'See the original page', '')]
+        boxes = [(label('Due'), at(item.next_due or item.last_due) or label('No date listed'), label(PASSED) if passed(item) else ''),
+                 (label('Applies to'), words.text(item.applies_to) or label('See the original page'), ''),
+                 (label('Where to file'), item.portal or label('See the original page'), '')]
     else:
         boxes = []
         if item.sections_cited or area:
-            boxes.append(('Law', *((item.sections_cited[0], area) if item.sections_cited else (area, ''))))
+            boxes.append((label('Law'), *((item.sections_cited[0], area) if item.sections_cited else (area, ''))))
         if item.kind == c.Kind.CONCEPT:
             if item.applies_to:
-                boxes.append(('Applies to', item.applies_to, ''))
+                boxes.append((label('Applies to'), words.text(item.applies_to), ''))
         elif item.status != c.Status.AWAITING_ANSWER:
-            dated = day(item.shown_date['at']) if item.shown_date and (item.kind != c.Kind.QA or item.answered_at) else ''
+            dated = at(item.shown_date['at']) if item.shown_date and (item.kind != c.Kind.QA or item.answered_at) else ''
             boxes.append((credit_label, credits or source, ', '.join(filter(None, [credits and source, dated]))))
-        boxes.append(('Status', status, f'Checked {day(item.last_verified_at)}' if item.last_verified_at else ''))
+        boxes.append((label('Status'), status, label('Checked {}', at(item.last_verified_at)) if item.last_verified_at else ''))
     sections = []
+    if words.strings:
+        heading, notice = words.strings['notice']
+        sections.append({'heading': heading, 'lines': [notice]})
     if item.kind == c.Kind.QA and item.question:
-        sections.append({'heading': 'Question', 'lines': [item.question]})
+        sections.append({'heading': label('Question'), 'lines': [words.text(item.question)]})
     if item.body:
         heading = {c.Kind.QA: 'Short answer', c.Kind.CONCEPT: 'In plain words'}.get(item.kind, 'Summary')
-        sections.append({'heading': heading, 'markdown': NOT_HTML.sub(lambda match: '\\<' if match[0] == '<' else match[0], item.body)})
+        sections.append({'heading': label(heading), 'markdown': NOT_HTML.sub(lambda match: '\\<' if match[0] == '<' else match[0],
+                                                                              words.markdown(item.body))})
     if item.kind == c.Kind.DEADLINE and item.all_due_dates:
-        sections.append({'heading': 'Due dates', 'table': due_dates(item)})
-    sections.append({'heading': 'Details', 'details': [[label, text] for label, text in [
-        ('Law area', area), ('Sections cited', '; '.join(item.sections_cited)), (credit_label, credits),
-        ('Asked', day(item.asked_at)), ('Answered', day(item.answered_at)),
-        ('Published', '' if item.asked_at else day(item.published_at)),
-        ('Original last updated', day(item.source_updated_at)), ('Status', status)] if text]})
+        sections.append({'heading': label('Due dates'), 'table': due_dates(item, words)})
+    sections.append({'heading': label('Details'), 'details': [[name, text] for name, text in [
+        (label('Law area'), area), (label('Sections cited'), '; '.join(item.sections_cited)), (credit_label, credits),
+        (label('Asked'), at(item.asked_at)), (label('Answered'), at(item.answered_at)),
+        (label('Published'), '' if item.asked_at else at(item.published_at)),
+        (label('Original last updated'), at(item.source_updated_at)), (label('Status'), status)] if text]})
     if related:
-        sections.append({'heading': 'Related', 'lines': [
-            f'{row.get_kind_display()}: {row.title}'
-            + (f', due {day(row.next_due or row.last_due)}' if row.kind == c.Kind.DEADLINE and row.last_due else '')
-            + (f' ({PASSED.lower()})' if row.kind == c.Kind.DEADLINE and passed(row) else '')
-            + (' (ended)' if row.over else '')
+        sections.append({'heading': label('Related'), 'lines': [
+            f'{label(row.get_kind_display())}: {words.text(row.title)}'
+            + (label(', due {}', at(row.next_due or row.last_due)) if row.kind == c.Kind.DEADLINE and row.last_due else '')
+            + (label(f' ({PASSED.lower()})') if row.kind == c.Kind.DEADLINE and passed(row) else '')
+            + (label(' (ended)') if row.over else '')
             for row in related]})
     site = PipelineSettings.load(request_or_site=request).site_name
     return {
-        'site': site, 'title': item.title, 'summary': item.summary, 'area': area,
-        'kind': {'name': item.get_kind_display(), 'colour': COLOURS[item.kind]},
+        'site': site, 'lang': words.language, 'title': words.text(item.title), 'summary': words.text(item.summary), 'area': area,
+        'kind': {'name': label(item.get_kind_display()), 'colour': COLOURS[item.kind]},
         'boxes': [dict(zip(('label', 'value', 'note'), box)) for box in boxes], 'sections': sections,
-        'foot': [*([{'text': 'Source: ', 'url': item.source_url}] if item.source_url else []),
-                 {'text': 'Read the latest version at ', 'url': request.build_absolute_uri(item.get_absolute_url())},
-                 {'text': DISCLAIMER, 'url': ''}],
+        'foot': [*([{'text': label('Source: '), 'url': item.source_url}] if item.source_url else []),
+                 {'text': label('Read the latest version at '), 'url': request.build_absolute_uri(item.get_absolute_url())},
+                 {'text': label(DISCLAIMER), 'url': ''}],
     }
 
 
@@ -147,9 +168,9 @@ def cache_key(data):
     return f'pattic-pdf:{hashlib.sha256(printed).hexdigest()}'
 
 
-def refused(request, item, status, related):
+def refused(request, item, status, related, words=English()):
     """Whether the service has said that it cannot lay this record out as it is now."""
-    return caches['pdf'].get(f'{cache_key(card(request, item, status, related))}:failed') == 'refused'
+    return caches['pdf'].get(f'{cache_key(card(request, item, status, related, words))}:failed') == 'refused'
 
 
 def kept(key):
@@ -171,11 +192,11 @@ def make(key, data):
     return pdf
 
 
-def render(request, item, status, related):
+def render(request, item, status, related, words=English()):
     """The PDF, kept until something printed on it changes, which includes a credited name or the next due date."""
     if not settings.PATTIC_TYPST_KEY:
         raise PdfError('PATTIC_TYPST_KEY is not set.')
-    data = card(request, item, status, related)
+    data = card(request, item, status, related, words)
     key = cache_key(data)
     if pdf := kept(key):
         return pdf
@@ -191,7 +212,7 @@ def render(request, item, status, related):
             if pdf := kept(key):
                 return pdf
         try:
-            return kept(key) or make(key, {**data, 'made': f'{request.get_host()} · PDF made {day(timezone.now())}'})
+            return kept(key) or make(key, {**data, 'made': f'{request.get_host()} · {words.label("PDF made {}", words.day(day(timezone.now())))}'})
         finally:
             caches['pdf'].delete(making)
     finally:

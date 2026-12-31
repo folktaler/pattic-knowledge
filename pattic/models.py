@@ -389,6 +389,20 @@ class SourceRecord(models.Model):
         return f'{self.source} {self.source_id}'
 
 
+class Translation(models.Model):
+    """One sentence as translation.py sent it, and the machine translation that came back."""
+    language = models.CharField(max_length=16)
+    key = models.CharField(max_length=64)  # Of the source, which can be too long for an index.
+    source = models.TextField()
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['language', 'key'], name='one_translation_per_sentence')]
+
+    def __str__(self):
+        return f'{self.language}: {self.source}'
+
 
 class PublishRun(models.Model):
     """What one run of publish_drafts published, so that the run can be undone."""
