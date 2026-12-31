@@ -35,9 +35,9 @@ class TranslationTests(SiteTestCase):
         return BytesIO(json.dumps({'pipelineResponse': [{'output': [{'source': source, 'target': self.hindi(source)} for source in sources]}]}).encode())
 
     def said(self, source):
-        """The source with the Hindi of its fixed terms, as a good translation has it."""
+        """The source with the Hindi of its fixed terms and no other English word, as a good translation has it."""
         pattern, rows = translation.TERMS['hi']
-        return pattern.sub(lambda match: rows[match.lastindex - 1][1], source)
+        return re.sub(r'(?<![<{\w])[A-Za-z]+(?![\w}>])', 'शब्द', pattern.sub(lambda match: rows[match.lastindex - 1][1], source))
 
     def translate(self, *options):
         out = StringIO()
@@ -64,6 +64,12 @@ class TranslationTests(SiteTestCase):
             ('Dated 11.11.2026, for clause (b) of the EPF & MP Act, 1952', 'Dated _, for clause _ of the _', ['11.11.2026', '(b)', 'EPF & MP Act, 1952']),
             ('Donations under Rs. 2,000 in F.Y. 2025-26', 'Donations below _ in financial year 2025-26', ['Rs. 2,000']),
             ('No TDS applies', 'No any _ applies', ['TDS']),
+            # An address stays as it is, also where it holds an abbreviation.
+            ('See https://a.in/Form10BD_FY2025.pdf for FY2025', 'See _ for financial year 2025', ['https://a.in/Form10BD_FY2025.pdf']),
+            ('Write {1} or {27} in the FC-4', 'Write _ or _ in the _', ['{1}', '{27}', 'FC-4']),
+            # Capitals for stress are not an abbreviation.
+            ('You must NOT use the SBI account AND/OR pay', 'You must not use the _ account and/or pay', ['SBI']),
+            ('Pay vs. Rao v. State', 'Pay versus Rao versus State', []), ('v. it', 'v. it', []), ('On 31 MAY you MAY NOT use Form NO 5', 'On 31 _ you may not use Form _ 5', ['MAY', 'NO']),
         ]:
             with self.subTest(text):
                 self.assertEqual(self.shown(text), [(sent, held)])
@@ -71,18 +77,31 @@ class TranslationTests(SiteTestCase):
     def test_sentences_are_sent_one_by_one_and_abbreviations_do_not_end_one(self):
         self.assertEqual([source for source, _ in self.shown('Deposit: see No. 5. Pay Rs. 500, e.g. by post. Is it due? Yes.')],
                          ['Deposit:', 'see number 5.', 'Pay _, for example by post.', 'Is it due?', 'Yes.'])
+        self.assertEqual([source for source, _ in self.shown('Pay it. DO NOT wait.')], ['Pay it.', 'Do not wait.'])
         self.assertEqual([source for source, _ in self.shown('No. AY 2026-27 covers it.')], ['No.', 'assessment year 2026-27 covers it.'])
 
     def test_the_marks_of_a_list_are_kept_out(self):
         words = translation.Words('hi')
-        body = 'You need:\n\n- **EPF:** a safe fund. It lasts.\n1. **Wages** are fixed.\n\n**A heading**'
+        body = 'You need:\n\n- **EPF:** a safe fund. It lasts.\n1. **Wages** are fixed.\niv. Fill it.\nv. Send it.\nb) Wait.\n\n**A heading**'
         self.assertEqual(words.markdown(body), body.replace('**Wages**', 'Wages'))
-        self.assertEqual(words.missing, {'You need', 'a safe fund.', 'It lasts.', 'Wages are fixed.', 'A heading'})
+        self.assertEqual(words.missing, {'You need', 'a safe fund.', 'It lasts.', 'Wages are fixed.', 'Fill it.', 'Send it.', 'Wait.', 'A heading'})
 
     def test_a_translation_is_checked_against_its_source(self):
         self.assertEqual(translation.problem('hi', 'Keep {1} for 3 years, from 4:00', '{1} को ३ वर्ष, 4 बजे से'), '')
         for text in ['को 3 वर्ष, 4', '{1} {1} को 3 वर्ष, 4', '{1} को वर्ष, 4', '{1} को 8 वर्ष, 4', '{1} को 3 वर्ष, 4, 5']:
             self.assertNotEqual(translation.problem('hi', 'Keep {1} for 3 years, from 4:00', text), '', text)
+
+    def test_a_sentence_that_is_still_in_english_fails(self):
+        for source, text in [('Keep the books.', 'Keep the books.'), ('Keep the books.', 'the books रखें।'), ('Pay {1} now', '{1}')]:
+            self.assertIn('not translated', translation.problem('hi', source, text))
+        self.assertEqual(translation.problem('hi', 'The {1}', '{1}'), '')
+
+    def test_a_record_with_braces_of_its_own_has_a_page(self):
+        KnowledgeItem.objects.filter(pk=self.qa.pk).update(body='Replace {1} and {9} with the name of the NGO.')
+        self.assertEqual(self.page(self.qa).status_code, 200)
+        self.translate()
+        self.client.get(self.url(self.qa))
+        self.assertIn('{1} शब्द {9}', json.dumps(self.cards[-1], ensure_ascii=False))
 
     def test_a_record_with_a_whole_translation_has_a_second_pdf(self):
         self.assertNotContains(self.page(self.qa), BUTTON)
@@ -106,7 +125,7 @@ class TranslationTests(SiteTestCase):
         english, hindi = [self.client.get(url) and self.cards[-1] for url in [f'/answers/{self.qa.slug}.pdf', self.url(self.qa)]]
         self.assertEqual(hindi['sections'][0], dict(zip(('heading', 'lines'), [translation.LANGUAGES['hi']['notice'][0],
                                                                                [translation.LANGUAGES['hi']['notice'][1]]])))
-        self.assertEqual(hindi['title'], 'हिन्दी Can a trust use FCRA funds abroad?')
+        self.assertEqual(hindi['title'], 'हिन्दी शब्द शब्द शब्द शब्द FCRA शब्द शब्द?')
         self.assertEqual((english['lang'], hindi['lang']), ('en', 'hi'))
         printed = json.dumps(hindi, ensure_ascii=False)
         for fact in ['Asha Rao', 'Section 7', 'https://source.example/answer', 'http://testserver/answers/answer/']:
@@ -165,11 +184,11 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(self.client.get(self.url(self.qa)).status_code, 404)
 
     def test_a_lost_placeholder_is_tried_once_more_with_another(self):
-        self.hindi = lambda source: re.sub(r'\{\d\}', '', source).replace('<ID1>', '<आईडी1>')
-        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'File {1} now.'})
+        self.hindi = lambda source: re.sub(r'\{\d\}', '', self.said(source)).replace('<ID1>', '<आईडी1>')
+        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'शब्द {1} शब्द.'})
         self.assertEqual(self.sent, ['File {1} now.', 'File <ID1> now.'])
-        self.hindi = lambda source: re.sub(r'(?<!")\{\d\}|<ID1>|X1', '', source)
-        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'File {1} now.'})
+        self.hindi = lambda source: re.sub(r'(?<!")\{\d\}|<ID1>|X1', '', self.said(source))
+        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'शब्द {1} शब्द.'})
         self.assertEqual(self.sent[2:], ['File {1} now.', 'File <ID1> now.', 'File X1 now.', 'File "{1}" now.'])
 
     def test_a_fixed_term_is_in_the_translation_or_the_sentence_fails(self):
@@ -177,6 +196,9 @@ class TranslationTests(SiteTestCase):
             ('File annual returns.', 'वार्षिक रिटर्न दाखिल करें।', 'रिटर्न दाखिल करें।'), ('Board resolutions', 'बोर्ड के संकल्पों', 'बोर्ड के समाधान'),
             ('Key functionaries', 'प्रमुख पदाधिकारियों', 'प्रमुख लोग'), ('A tax audit by an auditor', 'लेखा परीक्षक की कर लेखा-परीक्षा', 'लेखा परीक्षक का कर'),
             ('Section {1}: file Form {2}', 'धारा {1}: फॉर्म {2} भरें', 'खंड {1}: फॉर्म {2} भरें'),
+            # A term inside another word is not the term.
+            ('A donation', 'एक दान', 'एक अनुदान, योगदान या प्रदान'), ('A donor', 'दाताओं', 'करदाता'), ('Forms 1 and pension', 'फॉर्म 1 और पेंशनें', 'प्लेटफॉर्म 1 और पेंशन'),
+            ('Section 2, sub-section 1', 'धारा 2, उपधारा 1', '2, उप-धारा 1'),
         ]:
             with self.subTest(source):
                 self.assertEqual(translation.problem('hi', source, good), '')
@@ -195,20 +217,25 @@ class TranslationTests(SiteTestCase):
             ('The return is due.', ['रिटर्न']), ('It gets nothing in return for high returns, returns earned or 100% of returns.', []),
             ('Income tax returns', ['आयकर रिटर्न']), ('Deemed application and the application form', ['उपयोग']), ('This section of the form', []),
             ('A society for civil society', ['सोसायटी']), ('Our objects and objects of art', ['उद्देश्य']), ('A sub-grant to non-auditors', []),
+            ('It opens documents and returns any it receives.', []), ('They must return the money, and it returns the form', []), ('Fees apply to returns', ['रिटर्न']),
+            ('That return', ['रिटर्न']), ('He objects to dispute resolution', []), ('Comptroller and Auditor General', []),
         ]:
             self.assertEqual(translation.terms('hi', source), found, source)
 
     def test_what_bhashini_says_for_a_fixed_term_is_replaced(self):
         for source, said, text in [
             ('Foreign contributions', 'विदेशी योगदानों', 'विदेशी अंशदानों'), ('Due dates of returns', 'विवरणियों की नियत तिथियाँ', 'रिटर्नों की अंतिम तिथियाँ'),
-            ('Our objects', 'हमारी वस्तुएं', 'हमारी उद्देश्य'), ('Trustees', 'ट्रस्टियों', 'न्यासियों'), ('An audit', 'ऑडिटर', 'ऑडिटर'),
-            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'), ('The return.', 'वापसी।', 'रिटर्न।'),
+            ('Trustees', 'ट्रस्टियों', 'न्यासियों'), ('An audit', 'ऑडिटर', 'ऑडिटर'),
+            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'), ('The return.', 'विवरणी।', 'रिटर्न।'),
+            # Not when it may stand for another word of the sentence.
+            ('Section {1}, clause {2}', 'अनुभाग {1}, खंड {2}', 'धारा {1}, खंड {2}'), ('Section {1}, clause {2}', '{1}, खंड {2}', '{1}, खंड {2}'),
+            ('The provision and the proviso', 'प्रावधान और प्रावधान', 'प्रावधान और प्रावधान'), ('An audit by an auditor', 'ऑडिट ऑडिट', 'ऑडिट ऑडिट'),
         ]:
             self.assertEqual(translation.with_terms('hi', source, said), text)
 
     def test_a_term_that_is_lost_is_sent_in_hindi_and_the_others_in_english(self):
-        self.hindi = lambda source: source.replace('Trustees', 'न्यासी').replace('resolution', 'x')
-        self.assertEqual(translation.translate('hi', ['Trustees pass a resolution.']), {'Trustees pass a resolution.': 'न्यासी pass a संकल्प.'})
+        self.hindi = lambda source: self.said(source.replace('resolution', 'x'))
+        self.assertEqual(translation.translate('hi', ['Trustees pass a resolution.']), {'Trustees pass a resolution.': 'न्यासी शब्द शब्द संकल्प.'})
         self.assertEqual(self.sent, ['Trustees pass a resolution.', 'Trustees pass a संकल्प.'])
 
     def test_a_changed_term_makes_its_sentences_new(self):
