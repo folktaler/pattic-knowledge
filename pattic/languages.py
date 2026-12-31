@@ -90,7 +90,7 @@ TERM_PATTERNS = {
 #   not        a pattern for the words and endings that say "not", "no" or "without". They are counted, so it must not fit part of another word:
 #              Nepali दिन (day) ends like a verb with "not". \b is the edge of a word in this script
 #   endings    what the language writes on to a noun, one after another: a pattern for each. Without it anything may follow a term
-#   repairs    [(pattern, text), ...] for marks that Bhashini gets wrong
+#   repairs    [(pattern, text), ...] for marks and words that Bhashini gets wrong. A third is a pattern for the English that the repair is not for
 #   terms      {name in TERM_PATTERNS: (the term, what Bhashini may say instead), ...}. The second is a pattern, and holds only words that the term can
 #              stand for without a change to the rest of the sentence. A third is a pattern for the term in all its grammatical forms, up to
 #              its endings, that does not fit another word: a trust is not a trustee. A name that is missing has no word here that is sure
@@ -848,7 +848,8 @@ LANGUAGES = {
         'not': r'\b(?:न|मा)\b|नास्ति|नासीत्|\bनैव|\bनहि|अयोग्य|(?<!लाभ)(?<!मुख)(?<!्)रहित|\bविना\b|अनुपलब्ध',
         'answers': {'Yes.': 'आम्।', 'No.': 'न।'},
         'dates': {'by': (' द्वारा', ' पर्यन्तम्')},
-        'repairs': [('(?<![ऀ-ॣ])(?:अनुभागः|अनुभाग|खण्डः)(?= ?[0-9{])', 'धारा'), ('(?<![ऀ-ॣ])(?:अनुभागस्य|खण्डस्य)(?= ?[0-9{])', 'धारायाः'), ('(?<![ऀ-ॣ])(?:अनुभागे|खण्डे)(?= ?[0-9{])', 'धारायाम्')],
+        'repairs': [('(?<![ऀ-ॣ])(?:अनुभागः|अनुभाग)(?= ?[0-9{])', 'धारा'), ('(?<![ऀ-ॣ])अनुभागस्य(?= ?[0-9{])', 'धारायाः'), ('(?<![ऀ-ॣ])अनुभागे(?= ?[0-9{])', 'धारायाम्'),
+                    ('(?<![ऀ-ॣ])खण्डः(?= ?[0-9{])', 'धारा', r'\bclause'), ('(?<![ऀ-ॣ])खण्डस्य(?= ?[0-9{])', 'धारायाः', r'\bclause'), ('(?<![ऀ-ॣ])खण्डे(?= ?[0-9{])', 'धारायाम्', r'\bclause')],
         'terms': {
             'annual return': ('वार्षिकविवरणपत्रम्', '', 'वार्षिक[ऀ-ॣ]* (?:[ऀ-ॣ]+ )?(?:विवरणपत्र|रिटर्न)'),
             'income tax return': ('आयकरविवरणपत्रम्', '', '(?:आय[ऀ-ॣ]* )?कर[ऀ-ॣ]* (?:विवरणपत्र|रिटर्न)|आय[ऀ-ॣ]* (?:विवरणपत्र|रिटर्न)'),

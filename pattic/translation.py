@@ -317,11 +317,12 @@ def with_terms(language, source, text):
     return text
 
 
-def tidy(language, text):
+def tidy(language, source, text):
     """What Bhashini said, with Western digits, as in the rest of a PDF, and without the marks that it gets wrong in this language."""
     text = re.sub(r'\d', lambda digit: str(int(digit[0])), text)
-    for wrong, right in LANGUAGES[language].get('repairs', []):
-        text = re.sub(wrong, right, text)
+    for wrong, right, *unless in LANGUAGES[language].get('repairs', []):
+        if not (unless and re.search(unless[0], source, re.I)):
+            text = re.sub(wrong, right, text)
     return text.strip()
 
 
@@ -359,7 +360,7 @@ def ask(language, sources):
                 found = [row['target'] for row in json.load(response)['pipelineResponse'][0]['output']]
             if len(found) != len(sources):
                 raise ValueError(f'{len(found)} translations for {len(sources)} sentences')
-            return [tidy(language, text) for text in found]
+            return [tidy(language, source, text) for source, text in zip(sources, found)]
         except (OSError, HTTPException, ValueError, LookupError, TypeError) as error:
             refused = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code != 429
             if refused or attempt == TRIES:
