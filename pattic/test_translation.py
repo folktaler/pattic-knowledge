@@ -284,6 +284,24 @@ class TranslationTests(SiteTestCase):
             with self.subTest(language, said=said):
                 self.assertEqual(translation.problem(language, source, said), wrong)
 
+    def test_a_translation_that_lost_its_not_says_the_opposite_and_fails(self):
+        for language, source, good, bad in [
+            ('hi', 'Do not delete it.', 'इसे न हटाएँ।', 'इसे हटाएँ। नकद नाम'), ('ne', 'Do not delete it.', 'यसलाई मेटाउनु हुँदैन।', 'यसलाई मेटाउनुहोस्।'),
+            ('ne', 'I did not get it.', 'मैले पाएनँ।', 'मैले नियम पाएँ।'), ('as', 'It is not kept.', 'ইয়াক ৰখা নহয়।', 'নতুন নিয়ম ৰাখে।'),
+            ('sa', 'He does not go.', 'सः न गच्छति।', 'सः नियमेन गच्छति।'), ('te', 'It cannot be sent.', 'పంపలేము.', 'పంపవచ్చు.'),
+            ('ta', 'It is not automatic.', 'தானாக வருவதல்ல.', 'நல்ல பதில்.'), ('kn', 'Those who do not pay', 'ಪಾವತಿಸದ', 'ಪಾವತಿಸಿದ'),
+        ]:
+            with self.subTest(language, source=source):
+                self.assertEqual(translation.problem(language, source, good), '')
+                self.assertEqual(translation.problem(language, source, bad), translation.LOST_NOT)
+        for source in ['A not-for-profit company', 'Whether or not it pays', 'It is not only this']:
+            self.assertEqual(translation.problem('hi', source, 'शब्द'), '')
+
+    def test_a_do_not_that_is_lost_is_sent_as_you_must_not(self):
+        self.hindi = lambda source: 'इसे न हटाएँ।' if source.startswith('You must') else 'इसे हटाएँ।'
+        self.assertEqual(translation.translate('hi', ['Do not delete it.']), {'Do not delete it.': 'इसे न हटाएँ।'})
+        self.assertEqual(self.sent, ['Do not delete it.', 'You must not delete it.'])
+
     def test_an_answer_is_put_right_in_the_way_of_its_language(self):
         for language, said, text in [
             ('bn', '১০ দিন', '10 দিন'), ('ne', '१० दिन', '10 दिन'), ('mni', '꯱꯰ ꯅꯨꯃꯤꯠ', '10 ꯅꯨꯃꯤꯠ'), ('or', 'ଦାନ |', 'ଦାନ।'), ('as', "হ 'ব", 'হ’ব'), ('sa', 'अनुभागस्य 8', 'धारायाः 8'),
