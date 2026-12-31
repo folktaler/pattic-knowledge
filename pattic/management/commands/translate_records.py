@@ -10,7 +10,7 @@ class Command(BaseCommand):
             'that are not offered in the language because a number, name, code or fixed term was lost.')
 
     def add_arguments(self, parser):
-        parser.add_argument('language', choices=translation.LANGUAGES)
+        parser.add_argument('language', choices=[*translation.LANGUAGES, 'all'], help='"all" takes one language after another.')
         parser.add_argument('--slugs', nargs='+', metavar='SLUG', help='Only these records.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. Nothing is sent or saved.')
 
@@ -22,6 +22,12 @@ class Command(BaseCommand):
             rows = rows.filter(slug__in=slugs)
             if unknown := set(slugs) - {item.slug for item in rows}:
                 raise CommandError(f'No public record: {", ".join(sorted(unknown))}')
+        for each in translation.LANGUAGES if language == 'all' else [language]:
+            if language == 'all':
+                self.stdout.write(f'== {each}')
+            self.translate(each, rows, dry_run)
+
+    def translate(self, language, rows, dry_run):
         words, wanted = translation.Words(language), {}
         for item in rows:
             words.missing = set()
