@@ -7,7 +7,7 @@ from pattic.models import Translation
 
 class Command(BaseCommand):
     help = ('Translate the public records with Bhashini, for their PDFs. A sentence that has a translation is not sent again. Lists the records '
-            'that are not offered in the language because a number, name or code was lost.')
+            'that are not offered in the language because a number, name, code or fixed term was lost.')
 
     def add_arguments(self, parser):
         parser.add_argument('language', choices=translation.LANGUAGES)
@@ -27,7 +27,7 @@ class Command(BaseCommand):
             words.missing = set()
             words.read(item)
             wanted[item] = words.missing
-        sources = {source: translation.key(source) for source in sorted(set().union(*wanted.values()))}
+        sources = {source: translation.key(language, source) for source in sorted(set().union(*wanted.values()))}
         kept = dict(Translation.objects.filter(language=language, key__in=sources.values()).values_list('source', 'text'))
         new = [source for source in sources if source not in kept]
         self.stdout.write(f'{len(rows):,} records, {len(sources):,} sentences, {len(new):,} to send ({sum(map(len, new)):,} characters)')
@@ -41,7 +41,7 @@ class Command(BaseCommand):
             Translation.objects.bulk_create([Translation(language=language, key=sources[source], source=source, text=text)
                                              for source, text in found.items()], ignore_conflicts=True)
             kept.update(found)
-        lost = {source: reason for source in sources if (reason := translation.problem(source, kept[source]))}
+        lost = {source: reason for source in sources if (reason := translation.problem(language, source, kept[source]))}
         held = {item: sorted(sentences & lost.keys()) for item, sentences in wanted.items() if sentences & lost.keys()}
         self.stdout.write(f'{len(wanted) - len(held):,} records are offered, {len(held):,} are not. {len(lost):,} sentences failed the check.')
         for item, sentences in held.items():
