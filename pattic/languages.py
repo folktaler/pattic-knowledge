@@ -1,5 +1,8 @@
 """What the translated PDFs need to know about each language: the words that a reader sees, and what the check asks of a translation."""
 
+# Languages that are not offered for now: no link, no PDF, and "translate_records all" leaves them out. Take one off the list to offer it.
+HELD = ['mni']
+
 # The fixed terms. Wherever the English is in a text, its translation must hold the term of its language, or the record is not offered. These are
 # patterns; a plural "s" is found too, and the first that fits counts. A word with two senses is here only as far as the words around it tell
 # them apart. {n} is a part that is not translated, such as a number.
@@ -920,3 +923,4 @@ LANGUAGES = {
         },
     },
 }
+OFFERED = [language for language in LANGUAGES if language not in HELD]
