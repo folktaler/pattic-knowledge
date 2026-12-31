@@ -39,6 +39,8 @@ LANGUAGES = {
         },
         'months': ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'],
         'units': {'lakh': 'लाख', 'crore': 'करोड़', 'thousand': 'हज़ार'},
+        # The word that Bhashini puts after a date where English has "by" or "on" before it, and the right one. It does not see that {n} is a date.
+        'dates': {'by': ('द्वारा', 'तक'), 'on': ('पर', 'को')},
         # Fixed terms: (English, Hindi, what Bhashini may say instead). Wherever the English is in a text, its translation must hold the
         # Hindi, or the record is not offered. The first and the last are patterns; a plural "s" is found too, and the first that fits counts.
         # {n} is a part that is not translated, such as a number. A word with two senses is here only as far as the words around it tell them
@@ -53,9 +55,10 @@ LANGUAGES = {
             ('tax year', 'कर वर्ष', ''), ('financial year', 'वित्तीय वर्ष', 'वित्त वर्ष'), ('assessing officer', 'निर्धारण अधिकारी', '(?:मूल्यांकन|आकलन) अधिकारी'),
             ('assessee', 'निर्धारिती', 'करदाता'), ('advance tax', 'अग्रिम कर', ''), ('deductor', 'कटौतीकर्ता', 'डिडक्टर'), ('exemption', 'छूट', ''),
             ('deduction', 'कटौती', ''), ('challan', 'चालान', ''), ('invoice(?! to)', 'इनवॉइस', 'चालान|बीजक'),
-            (r'application(?= of (?:the |that |its )?income)|(?<=deemed )application|(?<=count as )application|(?<=counts as )application', 'उपयोग', 'अनुप्रयोग|आवेदन'),
+            (r'application(?= of (?:the |that |its )?(?:income|funds)|(?: and| or) accumul| schedule)|(?<=income )application|(?<=85% )application|(?<=deemed )application|'
+             r'(?<=deemed to be )application|(?<= as )application', 'उपयोग', 'अनुप्रयोग|आवेदन'),
             ('audit', 'लेखापरीक्षा', 'ऑडिट|लेखा[- ]?परीक्षण'), ('auditor', 'लेखापरीक्षक', 'ऑडिटर'), ('compliance', 'अनुपालन', ''),
-            (r'forms?(?= (?:number )?[\d{])', 'फॉर्म', 'प्रपत्र|फार्म'), (r'sections?(?= [\d{])', 'धारा', 'सेक्शन|अनुभाग|खंड'), ('proviso', 'परंतुक', 'प्रावधान|परन्तुक|उपबंध'),
+            (r'forms?(?= (?:number )?[\d{])', 'फॉर्म', 'प्रपत्र|फार्म'), (r'sections?(?= (?:numbers?\b|[\d{]))', 'धारा', 'सेक्शन|अनुभाग|खंड'), ('proviso', 'परंतुक', 'प्रावधान|परन्तुक|उपबंध'),
             ('compounding', 'शमन', 'चक्रवृद्धि|कंपाउंडिंग'),
             # Registration
             ('provisional registration', 'अनंतिम पंजीकरण', 'अस्थायी पंजीकरण'), ('provisional approval', 'अनंतिम अनुमोदन', '(?:अनंतिम|अस्थायी) (?:अनुमोदन|मंजूरी)'),
@@ -96,7 +99,9 @@ WRITTEN_OUT = [(re.compile(pattern), text) for pattern, text in [
     (r'\b(?:S|Sl|Sr)\. ?[Nn]o(s?)\.', r'serial number\1'), (r'\b[Nn]o(s?)\. ?(?=\d)', r'number\1 '), (r'\bF\.?Y\.? ?(?=\d)', 'financial year '),
     (r'\bA\.?Y\.? ?(?=\d)', 'assessment year '), (r'\b[Ss]ec\. ?(?=\d)', 'section '), (r'\bForm(?=\d)', 'Form '), (r'\bvs?\. ', 'versus '),
     # It takes "under" before an amount for "under" a law.
-    (r'\b(U|u)nder (?=₹|Rs\b|INR\b)', 'below ')]]
+    (r'\b(U|u)nder (?=₹|Rs\b|INR\b)', 'below '),
+    # To draw wages is to pull or to sketch them.
+    (r'\bdraw(s|ing|) (?=(?:wages|salary|a salary|more|less|up to)\b)', r'earn\1 ')]]
 
 MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 MONTH = rf'(?:{"|".join(MONTHS)})'
@@ -182,6 +187,7 @@ class Words:
         names = sorted(filter(None, Contributor.objects.values_list('name', flat=True)), key=len, reverse=True)
         known = rf'(?<!\w)(?:{"|".join(map(re.escape, names))})(?!\w)|' if names else ''
         self.fixed = re.compile(f'(?P<address>{ADDRESS})|(?P<name>{known}{LAW}|{NAME})|(?P<date>{DATE})|(?P<money>{MONEY})|(?P<code>{CODES})')
+        self.dated = re.compile(rf'{"|".join(self.strings["months"])}|^[\d./-]+$')
         self.known, self.missing = {}, set()
 
     def label(self, text, *values):
@@ -230,6 +236,11 @@ class Words:
                     self.missing.add(source)
                     whole = False
                 found = self.known.get(source, source)
+            for number, part in enumerate(held, 1):
+                if self.dated.search(part) and (before := re.search(rf'\b(by|on) \{{{number}\}}', source, re.I)):
+                    wrong, right = self.strings['dates'][before[1].lower()]
+                    found = re.sub(rf'(\{{{number}\}}) {wrong}(?![ऀ-ॣ])', rf'\1 {right}', found)
+            found = re.sub(r'(?<=[ऀ-ॣ])\.$', '।', found)
             done.append(PLACEHOLDER.sub(lambda match: held[int(match[0][1:-1]) - 1], found) + colon)
         return ' '.join(done) if whole else text
 
@@ -269,7 +280,7 @@ def with_terms(language, source, text):
     """The translation with the fixed terms in place of the words that Bhashini may use for them, in the plural where those are."""
     for term, others in {term: others for _, term, others in LANGUAGES[language]['terms'] if others}.items():
         if term in lost_terms(language, source, text):
-            text = re.sub(rf'(?<![ऀ-ॿ])(?:{others.replace("ी", "[ीि]")})({"|".join(PLURAL)})?(?![ऀ-ॿ])',
+            text = re.sub(rf'(?<![ऀ-ॣ])(?:{others.replace("ी", "[ीि]")})({"|".join(PLURAL)})?(?![ऀ-ॣ])',
                           lambda match: term + PLURAL[match[1]].get(term[-1], PLURAL[match[1]]['']) if match[1] else term, text)
             text = re.sub('ी(?=ि)', '', text)
     return text

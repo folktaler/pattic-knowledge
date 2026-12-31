@@ -180,10 +180,18 @@ class TranslationTests(SiteTestCase):
                 self.assertEqual(translation.problem('hi', source, good), '')
                 self.assertIn('fixed terms missing', translation.problem('hi', source, bad))
 
+    def test_the_word_after_a_date_is_the_one_for_a_date(self):
+        words = translation.Words('hi')
+        words.known = {'File {1} by {2} on {3}.': '{3} पर {2} द्वारा {1} भरें।', 'Paid by {1} on {2}.': '{1} द्वारा {2} पर भुगतान.',
+                       'On {1} projects end.': '{1} परियोजनाएं समाप्त।'}
+        self.assertEqual(words.text('File Form CSR-1 by 31 March 2026 on 1.4.2026.'.replace('Form ', '')), '1.4.2026 को 31 मार्च 2026 तक CSR-1 भरें।')
+        self.assertEqual(words.text('Paid by NGOs on https://a.in.'), 'NGO द्वारा https://a.in पर भुगतान।')
+        self.assertEqual(words.text('On 1.4.2026 projects end.'), '1.4.2026 परियोजनाएं समाप्त।')
+
     def test_a_word_with_two_senses_is_fixed_only_where_they_can_be_told_apart(self):
         for source, found in [
             ('The return is due.', ['रिटर्न']), ('It gets nothing in return for high returns, returns earned or 100% of returns.', []),
-            ('Income tax returns', ['आयकर रिटर्न']), ('Deemed application of the application form', ['उपयोग']), ('This section of the form', []),
+            ('Income tax returns', ['आयकर रिटर्न']), ('Deemed application and the application form', ['उपयोग']), ('This section of the form', []),
             ('A society for civil society', ['सोसायटी']), ('Our objects and objects of art', ['उद्देश्य']), ('A sub-grant to non-auditors', []),
         ]:
             self.assertEqual(translation.terms('hi', source), found, source)
@@ -192,7 +200,7 @@ class TranslationTests(SiteTestCase):
         for source, said, text in [
             ('Foreign contributions', 'विदेशी योगदानों', 'विदेशी अंशदानों'), ('Due dates of returns', 'विवरणियों की नियत तिथियाँ', 'रिटर्नों की अंतिम तिथियाँ'),
             ('Our objects', 'हमारी वस्तुएं', 'हमारी उद्देश्य'), ('Trustees', 'ट्रस्टियों', 'न्यासियों'), ('An audit', 'ऑडिटर', 'ऑडिटर'),
-            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'),
+            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'), ('The return.', 'वापसी।', 'रिटर्न।'),
         ]:
             self.assertEqual(translation.with_terms('hi', source, said), text)
 
