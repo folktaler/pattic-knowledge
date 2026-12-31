@@ -128,6 +128,17 @@ button.link {
   > #google_translate_element { clear: both; padding: var(--space-3); }
 }
 
+.pdf-languages { display: flex; }
+
+#pdf-languages {
+  width: min(300px, calc(100vw - 2rem));
+  max-height: 70vh;
+  overflow-y: auto;
+
+  > a { width: 50%; justify-content: flex-start; float: inline-start; }
+  > p { clear: both; margin: 0; padding: var(--space-3); font-size: var(--text-7); }
+}
+
 .grant-list .col-3 .ghost { margin-inline-start: var(--quiet-button-shift); }
 [data-save][aria-pressed=true] svg { fill: var(--primary); stroke: var(--primary); }
 
@@ -216,8 +227,9 @@ button.link {
 
 @media (max-width: 900px) {
   /* The header scrolls away here, and oat.js puts the list beside the header's button with inline styles, also when a
-     button further down the page opened it. So the list sits in the middle of the screen. */
-  #languages {
+     button further down the page opened it. So the list sits in the middle of the screen. The PDFs' list may be longer than what is
+     left of the screen below its button. */
+  :is(#languages, #pdf-languages) {
     inset: 0 !important;
     height: fit-content;
     margin: auto;
