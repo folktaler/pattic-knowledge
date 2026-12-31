@@ -1,13 +1,15 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
+from django.db import transaction
 
 from pattic import public, translation
 from pattic.models import Translation
 
 
 class Command(BaseCommand):
-    help = ('Translate the public records with Bhashini, for their PDFs. A sentence that has a translation is not sent again. Lists the records '
-            'that are not offered in the language because a number, name, code or fixed term was lost.')
+    help = ('Translate the public records with Bhashini, for their PDFs. A sentence that has a translation is not sent again, except '
+            'once more after a change to the checks that it fails. Lists the records that are not offered in the language because a number, name, code, '
+            'fixed term or "not" was lost.')
 
     def add_arguments(self, parser):
         parser.add_argument('language', choices=[*translation.LANGUAGES, 'all'], help='"all" takes one language after another.')
@@ -22,10 +24,18 @@ class Command(BaseCommand):
             rows = rows.filter(slug__in=slugs)
             if unknown := set(slugs) - {item.slug for item in rows}:
                 raise CommandError(f'No public record: {", ".join(sorted(unknown))}')
+        failed = {}
         for each in translation.LANGUAGES if language == 'all' else [language]:
             if language == 'all':
                 self.stdout.write(f'== {each}')
-            self.translate(each, rows, dry_run)
+            try:
+                self.translate(each, rows, dry_run)
+            except translation.TranslationError as error:
+                self.stdout.write(f'Stopped: {error}')
+                failed[each] = error
+        if failed:
+            raise CommandError(f'Bhashini: {"; ".join(f"{each}: {error}" for each, error in failed.items())}. What it answered before is kept. '
+                               'Run the command again for the rest.')
 
     def translate(self, language, rows, dry_run):
         words, wanted = translation.Words(language), {}
@@ -34,18 +44,24 @@ class Command(BaseCommand):
             words.read(item)
             wanted[item] = words.missing
         sources = {source: translation.key(language, source) for source in sorted(set().union(*wanted.values()))}
-        kept = dict(Translation.objects.filter(language=language, key__in=sources.values()).values_list('source', 'text'))
+        failed = {source: translation.failed_key(language, source) for source in sources}
+        kept = {}
+        for source, key, text in Translation.objects.filter(language=language, key__in=[*sources.values(), *failed.values()]).values_list('source', 'key', 'text'):
+            # One that failed before the checks changed is sent again.
+            if key == failed[source] or not translation.problem(language, source, text):
+                kept[source] = text
         new = [source for source in sources if source not in kept]
         self.stdout.write(f'{len(rows):,} records, {len(sources):,} sentences, {len(new):,} to send ({sum(map(len, new)):,} characters)')
         if dry_run:
             return
         for batch in translation.batches(new):
-            try:
-                found = translation.translate(language, batch)
-            except translation.TranslationError as error:
-                raise CommandError(f'Bhashini: {error}. What it answered before is kept. Run the command again for the rest.') from error
-            Translation.objects.bulk_create([Translation(language=language, key=sources[source], source=source, text=text)
-                                             for source, text in found.items()], ignore_conflicts=True)
+            found = translation.translate(language, batch)
+            with transaction.atomic():
+                Translation.objects.filter(language=language, source__in=batch).delete()
+                Translation.objects.bulk_create([
+                    Translation(language=language, source=source, text=text,
+                                key=(failed if translation.problem(language, source, text) else sources)[source])
+                    for source, text in found.items()], ignore_conflicts=True)
             kept.update(found)
         lost = {source: reason for source in sources if (reason := translation.problem(language, source, kept[source]))}
         held = {item: sorted(sentences & lost.keys()) for item, sentences in wanted.items() if sentences & lost.keys()}

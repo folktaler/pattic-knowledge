@@ -327,6 +327,15 @@ button.link {
   }
 }
 
+/* oat.js puts the list above its button where there is too little room below, and on a low window that can be off the screen. */
+@media (max-height: 700px) {
+  #pdf-languages {
+    inset: 0 !important;
+    height: fit-content;
+    margin: auto;
+  }
+}
+
 @media (max-width: 900px) {
   /* oat.js puts the list below its button with inline styles, and it may be longer than what is left of the screen there. So it sits in
      the middle of the screen. */

@@ -52,13 +52,13 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 ## PDFs in other languages
 
-A record page offers its PDF in a language of `pattic/languages.py` once `translate_records` has a translation of every sentence of it that keeps the numbers, names, codes and fixed terms. `deploy.sh` puts the key for Bhashini in `.env` on every run, from `~/_work/bhashini-inference.json` on the mini. It translates nothing. After a deploy, and after records are added, edited or loaded, run:
+A record page offers its PDF in a language of `pattic/languages.py` once `translate_records` has a translation of every sentence of it that keeps the numbers, names, codes, fixed terms and every "not". `deploy.sh` puts the key for Bhashini in `.env` on every run, from `~/_work/bhashini-inference.json` on the mini. It translates nothing. After a deploy, and after records are added, edited or loaded, run:
 
 ```sh
 ssh root@178.105.172.243 docker exec pattic-knowledge python manage.py translate_records all
 ```
 
-It takes one language after another; a code such as `hi` in place of `all` takes that one alone. It sends only sentences that have no translation yet, and says how many before it starts; `--dry-run` stops there. The first run, of about 10,300 sentences, takes about 15 minutes for each language. What it has done is kept when it stops halfway: run it again for the rest. It ends with the records that are not offered, and why. An edited record keeps its English PDF and loses the others until the command has run. Nothing runs the command by itself, because this site has no regular jobs.
+It takes one language after another; a code such as `hi` in place of `all` takes that one alone. It sends only sentences that have no translation yet, and says how many before it starts. A sentence whose translation failed the checks is sent once more after `pattic/translation.py` or the language's part of `pattic/languages.py` has changed; `--dry-run` stops there. The first run, of about 10,300 sentences, takes about 15 minutes for each language. What it has done is kept when it stops halfway: run it again for the rest. With `all`, a language that Bhashini fails on does not stop the others; the command then ends with an error that names it. It ends with the records that are not offered, and why. An edited record keeps its English PDF and loses the others until the command has run. Nothing runs the command by itself, because this site has no regular jobs.
 
 ## Launch at pattic.org
 

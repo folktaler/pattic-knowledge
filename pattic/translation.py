@@ -9,8 +9,10 @@ import urllib.request
 from collections import Counter
 from functools import cache, lru_cache
 from http.client import HTTPException
+from pathlib import Path
 
 from django.conf import settings
+from django.db.models import Max
 
 from .languages import LANGUAGES, TERM_PATTERNS
 from .models import Contributor, Translation
@@ -73,15 +75,19 @@ FORMS = {(language, term[0]): term[2] for language, strings in LANGUAGES.items()
 # Letters of every Indian script here, without its digits and full stops, and the vowel signs and the like among them.
 SCRIPTS = 'ऀ-ॣॱ-ॿঀ-ৣৰৱਁ-੣ੰ-ੵઁ-ૣଁ-ୣୱஂ-ௗఀ-ౣಀ-ೣഀ-ൣൺ-ൿꯀ-ꯪ꯬꯭'
 MARKS = 'ऀ-ः़ा-ॏঁ-ঃ়া-্ਁ-ਃ਼ਾ-੍ઁ-ઃ઼ા-્ଁ-ଃ଼ା-୍ஂா-்ఀ-ఃా-్ಁ-ಃ಼ಾ-್ഀ-ഃാ-്ꯣ-ꯪ꯬꯭'
+SILENT = '\u094d\u09cd\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0bc1\u0902\u0982\u0a02\u0a82\u0b02\u0c02\u0c82\u0d02\u0903'  # Signs at the end of a word that are gone, or change, before an ending. A vowel stays: it tells a trustee from a trust.
 JOINERS = dict.fromkeys([0x200c, 0x200d])  # Not seen, and not always written.
 
 
-# Where English says "not" and the translation has to. Not in a set phrase that other languages say in another way.
-NOT = re.compile(r"(?<!whether or )\b(?:not(?!-for-| for profit| only| just| merely| less than| more than| later than| exceed\w*| chargeable to tax)"
-                 r"|cannot|never|\w+n['’]t)\b", re.I)
+# Where English says "not", "no" or "without" and the translation has to. Not in a set phrase that other languages say in another way, and not
+# the "No." of a number.
+NOT = re.compile(r"(?<!whether or )(?<!yes or )\b(?:not(?!-for-| for profit| only| just| merely| less than| more than| later than| exceed\w*| chargeable to tax)"
+                 r"|no(?![.-]| (?:later|more|less|fewer|earlier) than\b)|neither(?!.*\bnor\b)|nor|none|nothing|nobody|cannot|never|without|unless(?!$)|\w+n['’]t)\b", re.I)
 NEGATIVES = {language: re.compile(strings['not'].replace(r'\b', f'(?:(?<![{SCRIPTS}])(?=[{SCRIPTS}])|(?<=[{SCRIPTS}])(?![{SCRIPTS}]))'))
              for language, strings in LANGUAGES.items()}
 LOST_NOT = '"not" is missing'
+# Changes with the checks, the terms and the repairs of a language. An answer that failed is asked for again after that, and not before.
+CHECKS = {language: hashlib.sha256(f'{Path(__file__).read_text()}{TERM_PATTERNS}{strings}'.encode()).hexdigest() for language, strings in LANGUAGES.items()}
 
 
 class TranslationError(Exception):
@@ -99,21 +105,31 @@ def key(language, source):
     return hashlib.sha256('\n'.join([source, *terms(language, source)]).encode()).hexdigest()
 
 
+def failed_key(language, source):
+    """What an answer that fails the checks is kept under. A page does not look for it there."""
+    return hashlib.sha256(f'{key(language, source)}{CHECKS[language]}'.encode()).hexdigest()
+
+
 def numbers(text):
     # int() reads the digits of every script. A number that is grouped anew, eg: 1,00,000 for 100,000, counts as changed.
     return Counter(str(int(number)) for number in re.findall(r'\d+', re.sub(r'(?<=\d):00\b', '', PLACEHOLDER.sub(' ', text))))
 
 
+def ending(language):
+    """What may follow a term in its word: the language's endings, or anything where it has too many to list."""
+    endings = LANGUAGES[language].get('endings')
+    return f'(?:{endings})*(?![{SCRIPTS}])' if endings else f'[{SCRIPTS}]*'
+
+
 @cache
 def written(language, term):
     """Finds a term as a word of its own: दान is not in अनुदान. Its last vowel sign may change with the grammar, it may have a plural ending,
-    and a compound may be written with a space, a hyphen or neither. Outside Hindi a word may go on after the term, because those languages
-    write their endings and postpositions on to it. What stays the same in all its forms is then the term without its last vowel sign, or
-    the pattern that the language gives with the term."""
+    and a compound may be written with a space, a hyphen or neither. Outside Hindi an ending may be written on to the term, or to the
+    pattern that the language gives for the term's forms."""
     if language != 'hi':
-        stem = FORMS.get((language, term)) or re.escape(re.sub(f'[{MARKS}]$', '', term.translate(JOINERS))).replace('\\-', ' ')
+        stem = FORMS.get((language, term)) or re.escape(re.sub(f'[{SILENT}]$', '', term.translate(JOINERS))).replace('\\-', ' ')
         stem = re.sub(r'\\? ', '[ -]?', stem)
-        return re.compile(f'(?<![{SCRIPTS}])(?:{stem})[{SCRIPTS}]*')
+        return re.compile(f'(?<![{SCRIPTS}])(?:{stem}){ending(language)}')
     letters = [letter for word in re.split(r'[\s-]', term) for letter in [*word[:-1], '[ािीे]' if word[-1] in 'ािीे' else word[-1]]]
     return re.compile(rf'(?<![ऀ-ॣ]){"[ -]?".join(letters)}(?:{"|".join(PLURAL)}|ें|ो)?(?![ऀ-ॣ])')
 
@@ -129,15 +145,15 @@ def lost_terms(language, source, text):
 
 
 def problem(language, source, text):
-    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term, a "not"
-    where English has one, and no English is left."""
+    """What a translation lost of the source, or added to it. '' if every number and placeholder is there once, and every fixed term, as many
+    words for "not" as English has, and no English is left."""
     if (before := Counter(PLACEHOLDER.findall(source))) != (after := Counter(PLACEHOLDER.findall(text))):
         return f'names or codes: {sum(before.values())} in English, {sum(after.values())} in the translation'
     if (before := numbers(source)) != (after := numbers(text)):
         return f'numbers missing: {", ".join(before - after) or "none"}; added: {", ".join(after - before) or "none"}'
     if missing := lost_terms(language, source, text):
         return f'fixed terms missing: {", ".join(missing)}'
-    if NOT.search(source) and not NEGATIVES[language].search(text):
+    if len(NEGATIVES[language].findall(text)) < len(NOT.findall(source)):
         return LOST_NOT
     words, own = (PLACEHOLDER.sub(' ', part) for part in [text, source])
     letters = LANGUAGES[language]['letters']
@@ -217,7 +233,7 @@ class Words:
             # Sent without its colon, which comes back as the vowel sign that looks like one.
             source, colon = (source[:-1], ':') if source.endswith(':') else (source, '')
             found = source
-            if answer := self.strings.get('answers', {}).get(source):
+            if answer := self.strings['answers'].get(source):
                 found = answer
             elif re.search(r'[A-Za-z]', PLACEHOLDER.sub('', source)):
                 if source not in self.known:
@@ -243,26 +259,40 @@ class Words:
 
     def read(self, item):
         """Asks for all of a record's own text that its PDF prints."""
-        for text in [item.title, item.summary, item.question, item.applies_to, item.public_law_area and item.public_law_area.name,
-                     *(due.label for due in item.all_due_dates)]:
+        for text in texts(item):
             self.text(text)
         self.markdown(item.body)
 
-    def load(self):
-        rows = Translation.objects.filter(language=self.language, key__in=[key(self.language, source) for source in self.missing])
-        self.known.update({row.source: row.text for row in rows if not problem(self.language, row.source, row.text)})
-        self.missing = set()
+
+def texts(item):
+    """What a record's PDF prints of the record, without its body."""
+    return [item.title, item.summary, item.question, item.applies_to, item.public_law_area and item.public_law_area.name,
+            *(due.label for due in item.all_due_dates)]
 
 
-def words(language, item, related=(), known=None):
-    """The words for a record's PDF, or None while a sentence of the record has no translation that keeps every number."""
-    found = Words(language, known)
-    found.read(item)
-    for row in related:
-        found.text(row.title)  # One without a translation stays in English.
-    found.load()
-    found.read(item)
-    return None if found.missing else found
+def words(languages, item, related=(), known=None):
+    """{language: the words for a record's PDF, or None while a sentence of the record has no translation that passes the checks}"""
+    known = names() if known is None else known
+    found = {language: Words(language, known) for language in languages}
+    keys = {}
+    for language, each in found.items():
+        each.read(item)
+        for row in related:
+            each.text(row.title)  # One without a translation stays in English.
+        keys[language] = {key(language, source) for source in each.missing}
+        each.missing = set()
+    for row in Translation.objects.filter(language__in=languages, key__in=set().union(*keys.values())):
+        if row.key in keys[row.language] and not problem(row.language, row.source, row.text):
+            found[row.language].known[row.source] = row.text
+    for each in found.values():
+        each.read(item)
+    return {language: None if each.missing else each for language, each in found.items()}
+
+
+def offer_key(item, known):
+    """Where the languages that a record is offered in are kept. Another one once the record, a name, the checks or the translations change."""
+    parts = [[*CHECKS.values()], item.pk, known, Translation.objects.aggregate(last=Max('pk'))['last'], texts(item), item.body]
+    return f'pattic-pdf-languages:{hashlib.sha256(repr(parts).encode()).hexdigest()}'
 
 
 def with_terms(language, source, text):
@@ -276,7 +306,7 @@ def with_terms(language, source, text):
         if not others:
             continue
         if language != 'hi':
-            other = re.compile(f'(?<![{SCRIPTS}])(?:{others})')  # What follows is an ending, and it stays.
+            other = re.compile(f'(?<![{SCRIPTS}])(?:{others})(?={ending(language)})')  # An ending stays.
             if len(other.findall(text)) <= lost_terms(language, source, text).get(term, 0):
                 text = other.sub(term, text)
             continue
@@ -289,9 +319,10 @@ def with_terms(language, source, text):
 
 def tidy(language, text):
     """What Bhashini said, with Western digits, as in the rest of a PDF, and without the marks that it gets wrong in this language."""
+    text = re.sub(r'\d', lambda digit: str(int(digit[0])), text)
     for wrong, right in LANGUAGES[language].get('repairs', []):
         text = re.sub(wrong, right, text)
-    return re.sub(r'\d', lambda digit: str(int(digit[0])), text).strip()
+    return text.strip()
 
 
 def translate(language, sources):
