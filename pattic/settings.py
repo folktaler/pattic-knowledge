@@ -25,6 +25,11 @@ PATTIC_SOURCE_URL = os.getenv('PATTIC_SOURCE_URL', '')
 PATTIC_TYPST_URL = os.getenv('PATTIC_TYPST_URL', 'https://typst.folktaler.com').rstrip('/')
 PATTIC_TYPST_KEY = os.getenv('PATTIC_TYPST_KEY', '')
 
+# Bhashini, which translates the records for their PDFs. Only the command translate_records asks it (pattic.translation).
+PATTIC_BHASHINI_URL = os.getenv('PATTIC_BHASHINI_URL', 'https://dhruva-api.bhashini.gov.in/services/inference/pipeline')
+PATTIC_BHASHINI_SERVICE = os.getenv('PATTIC_BHASHINI_SERVICE', 'ai4bharat/indictrans-v2-all-gpu--t4')
+PATTIC_BHASHINI_KEY = os.getenv('PATTIC_BHASHINI_KEY', '')
+
 # Cloudflare Turnstile, for the newsletter box on the home page (pattic.newsletter) and the form at /ask/ (pattic.ask). Without both keys
 # the home page links to pattic.org's own sign-up instead, and /ask/ shows PATTIC's Tally form. The widget has to list this site's host.
 PATTIC_TURNSTILE_SITE_KEY = os.getenv('PATTIC_TURNSTILE_SITE_KEY', '')

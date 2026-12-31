@@ -44,18 +44,24 @@ def record(request, item):
     if area:
         data['about'] = {'@type': 'Thing', 'name': area.name, 'url': request.build_absolute_uri(area.get_absolute_url())}
     if item.kind == c.Kind.QA:
-        # The person who asked is never named.
-        question = {'@type': 'Question', 'name': item.title, 'answerCount': 0}
+        # The person who asked is never named, so the question is credited to the site, as is an answer without a public credit.
+        publisher = {'@type': 'Organization', 'name': site_name(request), 'url': _url(request, 'home')}
+        question = {'@type': 'Question', 'name': item.title, 'author': publisher, 'answerCount': 0}
         if item.question:
             question['text'] = item.question
-        if item.asked_at:
-            question['datePublished'] = item.asked_at.isoformat()
+        # Dates that are stored are given as they are. Without asked_at the question gets the date it was published, or answered_at if
+        # that is earlier. The answer gets the date it was published only when neither date is stored, as for a library page: when
+        # only asked_at is known, nobody knows when it was answered, so the answer has no date.
+        published = item.published_at or item.first_published_at
+        asked = item.asked_at or min(filter(None, [published, item.answered_at]), default=None)
+        answered = item.answered_at or (None if item.asked_at else published)
+        if asked:
+            question['datePublished'] = asked.isoformat()
         if item.status != c.Status.AWAITING_ANSWER and (item.body or item.summary):
-            answer = {'@type': 'Answer', 'text': unescape(strip_tags(markdown(item.body))).strip() or item.summary, 'url': url}
-            if item.answered_at:
-                answer['datePublished'] = item.answered_at.isoformat()
-            if credited:
-                answer['author'] = credited
+            answer = {'@type': 'Answer', 'text': unescape(strip_tags(markdown(item.body))).strip() or item.summary, 'url': url,
+                      'author': credited or publisher}
+            if answered:
+                answer['datePublished'] = answered.isoformat()
             question.update(answerCount=1, acceptedAnswer=answer)
         return {**data, '@type': 'QAPage', 'mainEntity': question}
     if item.summary:

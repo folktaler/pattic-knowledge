@@ -23,7 +23,7 @@ from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import documents, menu, newsletter, pdf, public, seo
+from . import documents, menu, newsletter, pdf, public, seo, translation
 from .models import AskPage, JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
@@ -203,6 +203,14 @@ def related(item):
     return [*(row for k in KINDS if k != item.kind for row in of(k, 1)), *of(item.kind, 3)][:3]
 
 
+def translated_pdfs(request, item, status, rows):
+    """The PDFs in other languages, for a record whose translation is complete."""
+    for language, strings in translation.LANGUAGES.items():
+        words = translation.words(language, item, rows)
+        if words and not pdf.refused(request, item, status, rows, words):
+            yield {'url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf-{language}', args=[item.slug]), 'label': strings['button'], 'language': language}
+
+
 def record(request, kind, slug):
     item = get_object_or_404(public.with_details(public.items()), slug=slug)
     url = item.get_absolute_url()
@@ -216,6 +224,7 @@ def record(request, kind, slug):
     return render(request, 'pattic/record.html', {
         'item': item, 'status_label': status, 'source_button': source_button(item),
         'pdf_url': reverse(f'{c.KIND_PATHS[item.kind]}-pdf', args=[item.slug]) if has_pdf else '',
+        'translated_pdfs': list(translated_pdfs(request, item, status, rows)) if settings.PATTIC_TYPST_KEY else [],
         'nav_path': reverse(c.KIND_PATHS[item.kind]),
         'crumb': {'label': trail[0][0], 'url': reverse(trail[0][1], args=trail[0][2:])},
         'related': rows,
@@ -227,20 +236,25 @@ def record(request, kind, slug):
 
 
 @never_cache
-def record_pdf(request, kind, slug):
-    """The record as a PDF, for exactly the records that have a page."""
+def record_pdf(request, kind, slug, language=''):
+    """The record as a PDF, for exactly the records that have a page. In another language: for those with a complete translation."""
     item = get_object_or_404(public.with_details(public.items()), slug=slug)
+    suffix = f'-{language}' if language else ''
     if item.kind != kind:
-        return redirect(f'{c.KIND_PATHS[item.kind]}-pdf', item.slug)
+        return redirect(f'{c.KIND_PATHS[item.kind]}-pdf{suffix}', item.slug)
+    rows = related(item)
+    words = translation.words(language, item, rows) if language else pdf.English()
+    if not words:
+        raise Http404
     try:
-        content = pdf.render(request, item, status_label(item), related(item))
+        content = pdf.render(request, item, status_label(item), rows, words)
     except pdf.PdfError as error:
         if not error.known:
             logger.error('No PDF for %s: %s', item.slug, error)
         return render(request, 'pattic/pdf_error.html', {'item': item, 'refused': error.refused},
                       status=404 if error.refused else 503)
     return HttpResponse(content, content_type='application/pdf', headers={
-        'Content-Disposition': f'attachment; filename="{item.slug}.pdf"',
+        'Content-Disposition': f'attachment; filename="{item.slug}{suffix}.pdf"',
         # Search engines should list the page rather than its PDF.
         'Link': f'<{request.build_absolute_uri(item.get_absolute_url())}>; rel="canonical"'})
 
