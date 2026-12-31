@@ -50,6 +50,16 @@ ssh -t root@178.105.172.243 docker exec -it pattic-knowledge python manage.py cr
 
 `deploy.sh` ends with these checks: 200 for the home page (which must show PATTIC and the link to the source code), its styles and the sitemap; `X-Robots-Tag: noindex, nofollow` on each. Once `PATTIC_INDEXING` is on, then also `/robots.txt`, and no such header on what the Worker asks for. By hand, also open a record and use "Download PDF".
 
+## Hindi PDFs
+
+A record page offers its PDF in Hindi once `translate_records` has a translation of every sentence of it that keeps the numbers, names, codes and fixed terms (`LANGUAGES` in `pattic/translation.py`). `deploy.sh` puts the key for Bhashini in `.env` on every run, from `~/_work/bhashini-inference.json` on the mini. It translates nothing. After a deploy, and after records are added, edited or loaded, run:
+
+```sh
+ssh root@178.105.172.243 docker exec pattic-knowledge python manage.py translate_records hi
+```
+
+It sends only sentences that have no translation yet, and says how many before it starts; `--dry-run` stops there. The first run, of about 10,300 sentences, takes about 15 minutes. What it has done is kept when it stops halfway: run it again for the rest. It ends with the records that are not offered, and why. An edited record keeps its English PDF and loses the Hindi one until the command has run. Nothing runs the command by itself, because this site has no regular jobs.
+
 ## Launch at pattic.org
 
 pattic.org stays on Ghost, behind Cloudflare. A Cloudflare Worker sends the addresses below to this site and leaves every other one with Ghost. Three settings in `/opt/pattic-knowledge/.env` do the rest. Without them the site is the test site.

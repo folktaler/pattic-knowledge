@@ -23,7 +23,7 @@ class TranslationTests(SiteTestCase):
     def setUp(self):
         caches['pdf'].clear()
         self.sent, self.cards = [], []
-        self.hindi = lambda source: f'हिन्दी {source}'
+        self.hindi = lambda source: f'हिन्दी {self.said(source)}'
         self.enterContext(patch('pattic.translation.urllib.request.OpenerDirector.open', side_effect=self.bhashini))
         self.enterContext(patch('pattic.translation.time.sleep'))
         self.enterContext(patch('pattic.pdf.lay_out', side_effect=lambda data: self.cards.append(data) or b'%PDF hindi'))
@@ -33,6 +33,11 @@ class TranslationTests(SiteTestCase):
         sources = [row['source'] for row in json.loads(request.data)['inputData']['input']]
         self.sent += sources
         return BytesIO(json.dumps({'pipelineResponse': [{'output': [{'source': source, 'target': self.hindi(source)} for source in sources]}]}).encode())
+
+    def said(self, source):
+        """The source with the Hindi of its fixed terms, as a good translation has it."""
+        pattern, rows = translation.TERMS['hi']
+        return pattern.sub(lambda match: rows[match.lastindex - 1][1], source)
 
     def translate(self, *options):
         out = StringIO()
@@ -73,9 +78,9 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(words.missing, {'You need', 'a safe fund.', 'It lasts.', 'Wages are fixed.', 'A heading'})
 
     def test_a_translation_is_checked_against_its_source(self):
-        self.assertEqual(translation.problem('Keep {1} for 3 years, from 4:00', '{1} को ३ वर्ष, 4 बजे से'), '')
+        self.assertEqual(translation.problem('hi', 'Keep {1} for 3 years, from 4:00', '{1} को ३ वर्ष, 4 बजे से'), '')
         for text in ['को 3 वर्ष, 4', '{1} {1} को 3 वर्ष, 4', '{1} को वर्ष, 4', '{1} को 8 वर्ष, 4', '{1} को 3 वर्ष, 4, 5']:
-            self.assertNotEqual(translation.problem('Keep {1} for 3 years, from 4:00', text), '', text)
+            self.assertNotEqual(translation.problem('hi', 'Keep {1} for 3 years, from 4:00', text), '', text)
 
     def test_a_record_with_a_whole_translation_has_a_second_pdf(self):
         self.assertNotContains(self.page(self.qa), BUTTON)
@@ -100,6 +105,7 @@ class TranslationTests(SiteTestCase):
         self.assertEqual(hindi['sections'][0], dict(zip(('heading', 'lines'), [translation.LANGUAGES['hi']['notice'][0],
                                                                                [translation.LANGUAGES['hi']['notice'][1]]])))
         self.assertEqual(hindi['title'], 'हिन्दी Can a trust use FCRA funds abroad?')
+        self.assertEqual((english['lang'], hindi['lang']), ('en', 'hi'))
         printed = json.dumps(hindi, ensure_ascii=False)
         for fact in ['Asha Rao', 'Section 7', 'https://source.example/answer', 'http://testserver/answers/answer/']:
             self.assertIn(fact, printed)
@@ -149,7 +155,7 @@ class TranslationTests(SiteTestCase):
 
     def test_a_record_that_lost_a_number_is_not_offered(self):
         KnowledgeItem.objects.filter(pk=self.qa.pk).update(body='Keep them for 6 years in Form 10BD.')
-        self.hindi = lambda source: 'हिन्दी ' + re.sub(r'\b6\b', '8', source)
+        self.hindi = lambda source: 'हिन्दी ' + re.sub(r'\b6\b', '8', self.said(source))
         out = self.translate()
         self.assertIn('3 records are offered, 1 are not. 1 sentences failed the check.', out)
         self.assertIn('numbers missing: 6; added: 8', out)
@@ -160,6 +166,51 @@ class TranslationTests(SiteTestCase):
         self.hindi = lambda source: re.sub(r'\{\d\}', '', source).replace('<ID1>', '<आईडी1>')
         self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'File {1} now.'})
         self.assertEqual(self.sent, ['File {1} now.', 'File <ID1> now.'])
+        self.hindi = lambda source: re.sub(r'(?<!")\{\d\}|<ID1>|X1', '', source)
+        self.assertEqual(translation.translate('hi', ['File {1} now.']), {'File {1} now.': 'File {1} now.'})
+        self.assertEqual(self.sent[2:], ['File {1} now.', 'File <ID1> now.', 'File X1 now.', 'File "{1}" now.'])
+
+    def test_a_fixed_term_is_in_the_translation_or_the_sentence_fails(self):
+        for source, good, bad in [
+            ('File annual returns.', 'वार्षिक रिटर्न दाखिल करें।', 'रिटर्न दाखिल करें।'), ('Board resolutions', 'बोर्ड के संकल्पों', 'बोर्ड के समाधान'),
+            ('Key functionaries', 'प्रमुख पदाधिकारियों', 'प्रमुख लोग'), ('A tax audit by an auditor', 'लेखा परीक्षक की कर लेखा-परीक्षा', 'लेखा परीक्षक का कर'),
+            ('Section {1}: file Form {2}', 'धारा {1}: फॉर्म {2} भरें', 'खंड {1}: फॉर्म {2} भरें'),
+        ]:
+            with self.subTest(source):
+                self.assertEqual(translation.problem('hi', source, good), '')
+                self.assertIn('fixed terms missing', translation.problem('hi', source, bad))
+
+    def test_a_word_with_two_senses_is_fixed_only_where_they_can_be_told_apart(self):
+        for source, found in [
+            ('The return is due.', ['रिटर्न']), ('It gets nothing in return for high returns, returns earned or 100% of returns.', []),
+            ('Income tax returns', ['आयकर रिटर्न']), ('Deemed application of the application form', ['उपयोग']), ('This section of the form', []),
+            ('A society for civil society', ['सोसायटी']), ('Our objects and objects of art', ['उद्देश्य']), ('A sub-grant to non-auditors', []),
+        ]:
+            self.assertEqual(translation.terms('hi', source), found, source)
+
+    def test_what_bhashini_says_for_a_fixed_term_is_replaced(self):
+        for source, said, text in [
+            ('Foreign contributions', 'विदेशी योगदानों', 'विदेशी अंशदानों'), ('Due dates of returns', 'विवरणियों की नियत तिथियाँ', 'रिटर्नों की अंतिम तिथियाँ'),
+            ('Our objects', 'हमारी वस्तुएं', 'हमारी उद्देश्य'), ('Trustees', 'ट्रस्टियों', 'न्यासियों'), ('An audit', 'ऑडिटर', 'ऑडिटर'),
+            ('Foreign money', 'विदेशी योगदान', 'विदेशी योगदान'),
+        ]:
+            self.assertEqual(translation.with_terms('hi', source, said), text)
+
+    def test_a_term_that_is_lost_is_sent_in_hindi_and_the_others_in_english(self):
+        self.hindi = lambda source: source.replace('Trustees', 'न्यासी').replace('resolution', 'x')
+        self.assertEqual(translation.translate('hi', ['Trustees pass a resolution.']), {'Trustees pass a resolution.': 'न्यासी pass a संकल्प.'})
+        self.assertEqual(self.sent, ['Trustees pass a resolution.', 'Trustees pass a संकल्प.'])
+
+    def test_a_changed_term_makes_its_sentences_new(self):
+        self.qa.body = 'Ask the trustee. Keep the books.'
+        self.qa.save()
+        self.translate()
+        self.sent.clear()
+        pattern, rows = translation.TERMS['hi']
+        with patch.dict(translation.TERMS, {'hi': (pattern, [(english, 'ट्रस्टी' if english == 'trustee' else term, others) for english, term, others in rows])}):
+            self.assertNotContains(self.page(self.qa), BUTTON)
+            self.translate()
+        self.assertEqual(self.sent, ['Ask the trustee.'])
 
     def test_a_related_title_without_a_translation_stays_in_english(self):
         self.item('qa', 'More on FCRA for July 2025', 'more', law_area=self.fcra)

@@ -18,10 +18,10 @@ HOST = 'pattic.folktaler.com'
 STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
-case "$name $*" in ssh*load.lock*|ssh*.part*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
+case "$name $*" in ssh*load.lock*|ssh*.part*|ssh*PATTIC_BHASHINI_KEY*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
 # What the box is asked to do with files is done, in a folder of the test.
 case "$name $*" in
-    ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*)
+    ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*|ssh*PATTIC_BHASHINI_KEY*)
         script=${*: -1}
         script=${script//\\/opt\\/scribe\\/caddy.d/$TEST_BOX/live}
         bash -c "${script//\\/opt\\/pattic-knowledge/$TEST_BOX/kept}"
@@ -95,7 +95,8 @@ class ScriptTests(SimpleTestCase):
             path.chmod(0o755)
         (self.folder / 'load.dump').write_text('dump')
         (self.folder / '_work').mkdir()
-        (self.folder / '_work/typst_pattic.json').write_text('{"key": "x"}')
+        (self.folder / '_work/typst_pattic.json').write_text('{"key": "typst-key"}')
+        (self.folder / '_work/bhashini-inference.json').write_text('{"inferenceApiKey": "bhashini-key"}')
 
     def box(self, live='before', earlier=None, dotenv=None):
         """The files on the box that the scripts work with. scp is a stand-in, so what it would have copied is there."""
@@ -377,6 +378,22 @@ class ScriptTests(SimpleTestCase):
         # The setting is off again: the closed file.
         code, output, _ = self.script('deploy.sh', live=before, **{**self.LAUNCHED, 'SAYS': 'pattic.org False'})
         self.assertEqual((code, self.live()), (0, self.CLOSED), output)
+
+    def test_the_key_for_the_translations_is_put_in_dotenv_and_nothing_else_there_changes(self):
+        kept = 'DJANGO_SECRET_KEY=a$b\nPATTIC_TYPST_KEY=old\n'
+        for before in [kept, kept.rstrip(), f'PATTIC_BHASHINI_KEY=old\n{kept}', f'{kept}PATTIC_BHASHINI_KEY=bhashini-key\n']:
+            with self.subTest(before=before):
+                code, output, calls = self.script('deploy.sh', dotenv=before)
+                dotenv = self.folder / 'box/kept/.env'
+                self.assertEqual((code, dotenv.read_text(), dotenv.stat().st_mode & 0o777), (0, f'{kept}PATTIC_BHASHINI_KEY=bhashini-key\n', 0o600), output)
+                self.assertNotRegex(output + calls, 'bhashini-key|typst-key')
+        self.assertEqual(self.script('deploy.sh')[0], 0)  # The first run.
+        self.assertRegex(dotenv.read_text(), r'^DJANGO_SECRET_KEY=\w+\nSECRETS_KEY=\S+\nPOSTGRES_PASSWORD=\w+\nPATTIC_TYPST_KEY=typst-key\nPATTIC_BHASHINI_KEY=bhashini-key\n$')
+        for wrong in ['{}', '{"inferenceApiKey": ""}', '{"inferenceApiKey": "a\\nB=c"}']:
+            (self.folder / '_work/bhashini-inference.json').write_text(wrong)
+            code, output, _ = self.script('deploy.sh', dotenv=kept)
+            self.assertEqual((code, dotenv.read_text()), (1, kept), output)
+            self.assertIn('STOPPED (exit 1) at: 6.', output)
 
     def test_a_site_with_a_password_does_not_let_search_engines_in(self):
         folder = self.folder / 'deploy'
