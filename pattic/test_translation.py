@@ -361,7 +361,9 @@ class TranslationTests(SiteTestCase):
             ('bn', '১০ দিন', '10 দিন'), ('ne', '१० दिन', '10 दिन'), ('mni', '꯱꯰ ꯅꯨꯃꯤꯠ', '10 ꯅꯨꯃꯤꯠ'), ('or', 'ଦାନ |', 'ଦାନ।'), ('as', "হ 'ব", 'হ’ব'), ('sa', 'अनुभागस्य 8', 'धारायाः 8'),
             ('sa', 'अनुभागस्य ८', 'धारायाः 8'),
         ]:
-            self.assertEqual(translation.tidy(language, said), text)
+            self.assertEqual(translation.tidy(language, '', said), text)
+        self.assertEqual(translation.tidy('sa', 'In section {1}', 'खण्डे {1}'), 'धारायाम् {1}')
+        self.assertEqual(translation.tidy('sa', 'In clause {1}', 'खण्डे {1}'), 'खण्डे {1}')
         self.assertEqual(translation.with_terms('te', 'The trustees', 'ధర్మకర్తలు'), 'ట్రస్టీలు')
 
     def test_yes_and_no_are_not_sent(self):
