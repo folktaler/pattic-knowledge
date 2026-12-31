@@ -287,6 +287,7 @@ class TranslationTests(SiteTestCase):
     def test_a_translation_that_lost_its_not_says_the_opposite_and_fails(self):
         for language, source, good, bad in [
             ('hi', 'Do not delete it.', 'इसे न हटाएँ।', 'इसे हटाएँ। नकद नाम'), ('ne', 'Do not delete it.', 'यसलाई मेटाउनु हुँदैन।', 'यसलाई मेटाउनुहोस्।'),
+            ('ne', 'Do not mix it without a record.', 'अभिलेख बिना नमिसाउनुहोस्।', 'अभिलेख बिना मिसाउनुहोस्।'),
             ('ne', 'I did not get it.', 'मैले पाएनँ।', 'मैले नियम पाएँ।'), ('as', 'It is not kept.', 'ইয়াক ৰখা নহয়।', 'নতুন নিয়ম ৰাখে।'),
             ('sa', 'He does not go.', 'सः न गच्छति।', 'सः नियमेन गच्छति।'), ('te', 'It cannot be sent.', 'పంపలేము.', 'పంపవచ్చు.'),
             ('ta', 'It is not automatic.', 'தானாக வருவதல்ல.', 'நல்ல பதில்.'), ('kn', 'Those who do not pay', 'ಪಾವತಿಸದ', 'ಪಾವತಿಸಿದ'),
