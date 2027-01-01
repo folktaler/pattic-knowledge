@@ -10,7 +10,7 @@ from django.test import SimpleTestCase, override_settings
 
 from . import extract
 from .management.commands import daily_run
-from .models import KnowledgeItem, PublishRun, SourceRecord
+from .models import JobListing, KnowledgeItem, PublishRun, SourceRecord
 from .sources import SOURCES
 from .test_ingest import IngestTestCase, draft
 
@@ -73,6 +73,21 @@ class DailyRunTests(IngestTestCase):
         self.assertGreater(before, calls)
         out, error = self.daily()
         self.assertEqual((self.row(out, 'forum'), len(self.calls), PublishRun.objects.count(), error), (['2', '0', '0', '0', '0', '0', '0'], before, 2, ''))
+
+    def test_new_jobs_go_onto_the_jobs_page_by_themselves(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.items.update(jobs=[self.job('1'), self.job('2', text='Keep the books of a school')], forum=self.topics(1))
+        self.enterContext(patch.object(SOURCES['jobs'], 'listed', {'1', '2'}, create=True))
+        waiting = JobListing.objects.create(source_id='2', title='Waiting since before', area='audit', source_url='https://aikyamjobs.org/jobs/2', live=False)
+        waiting.save_revision()
+        self.client.get('/jobs/')  # So that a page kept from before the run would show.
+        out, error = self.daily()
+        self.assertEqual((error, self.row(out, 'jobs'), self.row(out, 'forum')), ('', ['2', '2', '0', '2', '2', '0', '0'], ['1', '1', '0', '1', '1', '0', '0']))
+        self.assertIn('Contributors published: 1.', out)
+        self.assertContains(self.client.get('/jobs/'), 'Accountant', count=2)
+        JobListing.objects.get(source_id='1').unpublish()
+        out, _ = self.daily()
+        self.assertEqual((self.row(out, 'jobs')[4:6], JobListing.open_now().count()), (['0', '1'], 1))  # It waits for an editor.
 
     def test_a_second_copy_does_nothing(self):
         other = connection.copy()

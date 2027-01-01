@@ -69,7 +69,8 @@ The command takes one language after another; a code such as `hi` in place of `a
 - **One at a time.** A second copy ends at once with an error. A run that stops halfway keeps what it has done, and the next one reads the rest.
 - **When a step fails** the run ends with an error that names it. One source that cannot be read does not hold up the others. Nothing is published when no source was read without an error, and nothing is translated when publishing failed.
 - **The limit** is 150 LLM calls for all sources together (`MAX_CALLS` in `daily_run.py`). Once it is used up, nothing is published or translated that day, the run ends with an error, and the next run reads on. After a look at the drafts, `--max-calls 500` lets one run go further.
-- **It does not** publish jobs, write search titles (`write_search_fields` needs a file from Search Console) or copy the not-for-profit documents (`update_documents` changes a file in the repository).
+- **Jobs** that are open go onto `/jobs/` by themselves, and later changes in the feed follow. To keep one away, unpublish or delete it in the admin: it does not come back.
+- **It does not** write search titles (`write_search_fields` needs a file from Search Console) or copy the not-for-profit documents (`update_documents` changes a file in the repository).
 - **Not during a deploy or a load.** Both stop the container, and the run with it.
 
 It runs on the box as `pattic-daily.service`. Windmill starts it, as it does every job of the box, so there is no timer.
@@ -100,7 +101,7 @@ On the mini, from this repository, after a `deploy.sh` with this command in it:
    ssh root@178.105.172.243 'systemctl start pattic-daily; journalctl -u pattic-daily -n 40 --no-pager -o cat'
    ```
 
-4. In Windmill, make the schedule `f/box/pattic-daily`: script `f/box/run_unit`, argument `unit` = `pattic-daily.service`, time zone Asia/Kolkata, once a day, no overlap. Copy `f/box/catoos-run` for the rest.
+4. In Windmill, make the schedule `f/box/pattic-daily`: script `f/box/run_unit`, argument `unit` = `pattic-daily.service`, every day at 5:00 am (`0 0 5 * * *`), time zone Asia/Kolkata, no overlap. Copy `f/box/catoos-run` for the rest.
 
 When a morning fails, Windmill marks the run as failed. Its hourly `f/ops/failure_sweep` then hands the failure to the assistant on the mini, as for every other job of the box.
 

@@ -3,14 +3,15 @@ from collections import Counter
 from django.core.cache import cache
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from wagtail.models import Revision
 
 from pattic.choices import Kind, Status
-from pattic.models import Contributor, KnowledgeItem, PublishRun
+from pattic.models import Contributor, JobListing, KnowledgeItem, PublishRun
 
-NEW, WAITING, CONTRIBUTORS = GROUPS = 'New pages', 'Public pages that take their waiting draft', 'Contributors'
-MODELS = {model.__name__: model for model in (KnowledgeItem, Contributor)}
+NEW, WAITING, CONTRIBUTORS, JOBS = GROUPS = 'New pages', 'Public pages that take their waiting draft', 'Contributors', 'Jobs'
+MODELS = {model.__name__: model for model in (KnowledgeItem, Contributor, JobListing)}
 EDITOR = 'an editor is working on it'
 LEFT = f'Left alone for now, because {EDITOR}'
 # Publishing sets these and a revision does not hold them, so an undo gives them back.
@@ -21,9 +22,8 @@ def with_editor(record):
     return bool(record.locked or record.current_workflow_state)
 
 
-def held(item, draft, named=False):
-    """Why this record waits for an editor, or ''. draft is its latest one. named: whoever runs the command asked for this record,
-    so it goes without a summary, or with a note."""
+def kept(item):
+    """Why an editor decides about this record or job, whatever its draft says, or ''."""
     if with_editor(item) or item.latest_revision.user_id:
         return EDITOR
     # Automated filling drafts on top of what an editor has saved and not published.
@@ -33,6 +33,14 @@ def held(item, draft, named=False):
         return 'was taken off the site'
     if item.live and not item.live_revision_id:
         return 'public without a revision to go back to'
+    return ''
+
+
+def held(item, draft, named=False):
+    """Why this record waits for an editor, or ''. draft is its latest one. named: whoever runs the command asked for this record,
+    so it goes without a summary, or with a note."""
+    if reason := kept(item):
+        return reason
     if not draft.kind:
         return 'no kind'
     if item.source_review_required:
@@ -51,7 +59,7 @@ def held(item, draft, named=False):
 
 
 class Command(BaseCommand):
-    help = ('Publish the drafts of automated filling that are complete, and the contributors it added. Prints the counts and changes '
+    help = ('Publish the drafts of automated filling that are complete, the contributors it added and the jobs that are open. Prints the counts and changes '
             'nothing without --apply.')
 
     def add_arguments(self, parser):
@@ -74,7 +82,7 @@ class Command(BaseCommand):
     def publish(self, apply, include):
         chosen, holding = self.choose(include)
         for group in GROUPS:
-            kinds = Counter(draft.get_kind_display() for _, draft in chosen[group])
+            kinds = Counter(draft.get_area_display() if group == JOBS else draft.get_kind_display() for _, draft in chosen[group])
             self.stdout.write(f'{group}: {len(chosen[group]):,}')
             for kind, count in kinds.most_common():
                 self.stdout.write(f'  {kind}: {count:,}')
@@ -111,6 +119,13 @@ class Command(BaseCommand):
                 holding[EDITOR] += 1
             else:
                 chosen[CONTRIBUTORS].append((contributor, contributor.get_latest_revision_as_object()))
+        # The feed owns a job, so there is nothing else to check. One that is over is left as it is.
+        for job in JobListing.objects.filter(Q(closes_at=None) | Q(closes_at__gt=timezone.now()), has_unpublished_changes=True, left_feed_at=None).exclude(
+                latest_revision=None).select_for_update(of=('self',)).select_related('latest_revision').order_by('pk'):
+            if reason := kept(job):
+                holding[reason] += 1
+            else:
+                chosen[JOBS].append((job, job.get_latest_revision_as_object()))
         return chosen, holding
 
     def release(self, record, draft):
@@ -122,7 +137,8 @@ class Command(BaseCommand):
             # Automated: the wording stays automated filling's own, so a later reading may replace it.
             revision = draft.save_revision(automated=True, clean=False)
         else:
-            draft.needs_review = False
+            if isinstance(draft, Contributor):
+                draft.needs_review = False
             revision = draft.save_revision(clean=False)
         revision.publish()
         return {**before, 'published': revision.pk}
@@ -170,7 +186,7 @@ class Command(BaseCommand):
                 draft.as_object().save()
             Revision.objects.filter(pk=latest).delete()
             rows.filter(pk=record.pk).update(latest_revision=draft)
-        elif latest == row['published'] and not earlier:  # A person has to look at it again, as release() no longer asks for.
+        elif latest == row['published'] and not earlier and not isinstance(record, JobListing):  # A person has to look at it again, as release() no longer asks for.
             name, value = ('status', Status.NEEDS_REVIEW) if flags else ('needs_review', True)
             published = Revision.objects.get(pk=latest)
             Revision.objects.filter(pk=latest).update(content={**published.content, name: value})

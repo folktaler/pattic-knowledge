@@ -6,9 +6,10 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
-from django.db.models import Max
+from django.db.models import Max, Q
+from django.utils import timezone
 
-from pattic.models import JobListing, KnowledgeItem, PublishRun, SourceRecord, Translation
+from pattic.models import Contributor, JobListing, KnowledgeItem, PublishRun, SourceRecord, Translation
 
 from . import ingest_source
 
@@ -104,19 +105,20 @@ class Command(BaseCommand):
 
     def report(self, rows, published, translated, skipped, calls, max_calls, seconds):
         runs = list(PublishRun.objects.filter(pk__gt=published))
-        items = [row['id'] for run in runs for row in run.records if row['model'] == 'KnowledgeItem']
+        done = {model: {row['id'] for run in runs for row in run.records if row['model'] == model.__name__}
+                for model in (KnowledgeItem, JobListing, Contributor)}
         self.stdout.write(''.join(['source'.ljust(12), *(name.rjust(10) for name in COLUMNS)]))
         for source, row in rows.items():
-            if source == 'jobs':  # An editor publishes those.
-                row['published'], row['waiting'] = '-', JobListing.objects.filter(live=False, left_feed_at=None).count()
+            if source == 'jobs':  # One that is over waits for nobody.
+                records = JobListing.objects.filter(Q(closes_at=None) | Q(closes_at__gt=timezone.now()), left_feed_at=None)
             else:
                 records = KnowledgeItem.objects.filter(source=source)
-                row['published'] = records.filter(pk__in=items).count()
-                row['waiting'] = records.filter(has_unpublished_changes=True).count()
+            row['published'] = records.filter(pk__in=done[records.model]).count()
+            row['waiting'] = records.filter(has_unpublished_changes=True).count()
             self.stdout.write(''.join([source.ljust(12), *(str(row[name]).rjust(10) for name in COLUMNS)]))
         if skipped:
             self.stdout.write(f'Not published and not translated: {skipped}.')
         for run in runs:
-            self.stdout.write(f'Contributors published: {len(run.records) - len(items)}. To undo: python manage.py publish_drafts --undo {run.pk}')
+            self.stdout.write(f'Contributors published: {len(done[Contributor])}. To undo: python manage.py publish_drafts --undo {run.pk}')
         self.stdout.write(f'Sentences translated: {Translation.objects.filter(pk__gt=translated).count():,}. LLM calls: {calls} of {max_calls}. '
                           f'Seconds: {seconds:.0f}')
