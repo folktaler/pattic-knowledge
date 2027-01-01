@@ -64,11 +64,13 @@ The command takes one language after another; a code such as `hi` in place of `a
 
 ## The daily run
 
-`python manage.py daily_run` reads Aikyam Jobs, the newsletters, the forum and the library, publishes the drafts that pass the checks of `publish_drafts`, translates what is new for the PDFs, and empties the page cache, so the home page shows new records at once. Items that have not changed cost nothing. It ends with one line for each source: items read, new, changed and failed, and records drafted, published and waiting for an editor.
+`python manage.py daily_run` reads Aikyam Jobs, the newsletters, the forum and the library, publishes the drafts that pass the checks of `publish_drafts`, translates what is new for the PDFs, and empties the page cache, so the home page shows new records at once. Items that have not changed cost nothing. Its summary has one line for each source: items read, new, changed and failed, and records drafted, published and waiting for an editor. It comes twice, before the translation and at the end, each time with the command that takes back what was published.
 
 - **One at a time.** A second copy ends at once with an error. A run that stops halfway keeps what it has done, and the next one reads the rest.
+- **The unit ends a run** after 100 minutes. What it published by then is in the first summary.
 - **When a step fails** the run ends with an error that names it. One source that cannot be read does not hold up the others. Nothing is published when no source was read without an error, and nothing is translated when publishing failed.
-- **The limit** is 150 LLM calls for all sources together (`MAX_CALLS` in `daily_run.py`). Once it is used up, nothing is published or translated that day, the run ends with an error, and the next run reads on. After a look at the drafts, `--max-calls 500` lets one run go further.
+- **The limit** is 150 LLM calls for all sources together (`MAX_CALLS` in `daily_run.py`). It guards the spending and nothing else. What was read before the limit is published and translated as on any other day, and nothing is held for a person because of it. The run then ends with an error that says how many items are left, and the next run reads those. The item that reaches the limit is finished, so a run can go past it by one FAQ page, about 150 calls. `--max-calls 500` lets one run go further.
+- **The translation** has up to 40 minutes, and less after a long reading: it starts nothing new later than 80 minutes into the run. What is left is not an error, and the next run sends it. The summary says how many sentences that is.
 - **Jobs** that are open go onto `/jobs/` by themselves, and later changes in the feed follow. To keep one away, unpublish or delete it in the admin: it does not come back.
 - **It does not** write search titles (`write_search_fields` needs a file from Search Console) or copy the not-for-profit documents (`update_documents` changes a file in the repository).
 - **Not during a deploy or a load.** Both stop the container, and the run with it.

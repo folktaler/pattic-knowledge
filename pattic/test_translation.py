@@ -480,6 +480,19 @@ class TranslationTests(SiteTestCase):
         with patch('pattic.pdf.VERSION', 'another'):  # The refusal was for the card as it was.
             self.assertContains(self.page(self.qa), ENTRY)
 
+    def test_it_stops_between_requests_when_its_time_is_over_and_reads_on_later(self):
+        with patch('pattic.translation.BATCH', 1), patch('pattic.management.commands.translate_records.time') as clock:
+            clock.monotonic.side_effect = [0, 1, 5, 10, *[11] * 50]  # When it starts, then before each request.
+            out = self.translate('--seconds', '10')
+        sent = Translation.objects.filter(language='hi').count()
+        self.assertEqual((sent, len(self.sent)), (2, 2))
+        left = int(re.search(r'Out of time\. Left for the next run: (\d+) sentences', out)[1])
+        self.assertGreater(left, 0)
+        self.assertNotIn('are offered', out)
+        self.sent = []
+        self.assertIn('are offered', self.translate('--seconds', '1000'))
+        self.assertEqual(Translation.objects.filter(language='hi').count(), sent + left)
+
     def test_one_language_that_fails_does_not_stop_the_others(self):
         def translate(language, sources):
             if language == 'bn':

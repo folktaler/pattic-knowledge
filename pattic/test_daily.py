@@ -20,7 +20,7 @@ class DailyRunTests(IngestTestCase):
     def setUp(self):
         super().setUp()
         self.answers[extract.EXTRACT] = draft(posts=[2], short_answer='Apply under section 16.')
-        self.items, self.steps, self.broken = {source: [] for source in SOURCES}, [], {}
+        self.items, self.steps, self.broken, self.left = {source: [] for source in SOURCES}, [], {}, 0
         for source, adapter in SOURCES.items():
             self.enterContext(patch.object(adapter, '__init__', lambda adapter, job: None))
             self.enterContext(patch.object(adapter, 'left_out', {}, create=True))
@@ -28,11 +28,13 @@ class DailyRunTests(IngestTestCase):
         real = call_command
 
         def step(command, *args, **options):
-            name = args[0] if isinstance(command, daily_run.ingest_source.Command) else command
+            name = command if isinstance(command, str) else args[0] if args[0] in SOURCES else 'translate_records'
             self.steps.append(name)
             if name in self.broken and name not in SOURCES:
                 raise self.broken[name]
-            if name != 'translate_records':  # Bhashini.
+            if name == 'translate_records':  # Bhashini.
+                self.seconds, command.left = options['seconds'], self.left
+            else:
                 real(command, *args, **options)
 
         self.enterContext(patch.object(daily_run, 'call_command', side_effect=step))
@@ -143,14 +145,61 @@ class DailyRunTests(IngestTestCase):
         self.assertNotIn('Asha', out)
         self.assertEqual(self.row(out, 'forum'), ['2', '1', '0', '1', '1', '0', '1'])
 
-    def test_the_limit_is_for_all_sources_together_and_holds_back_publishing(self):
+    def test_the_limit_is_for_all_sources_together_and_holds_nothing_back(self):
         self.items.update(forum=self.topics(1, 2, 3), library=self.topics(4))  # Two calls each: one to sort, one to read.
         out, error = self.daily('--max-calls', '3')
         self.assertEqual((len(self.calls), SourceRecord.objects.count()), (4, 2))  # The item that reaches it is finished.
-        self.assertEqual(error, 'forum: stopped at the limit of 3 LLM calls; library: stopped at the limit of 3 LLM calls')
-        self.assertEqual((self.steps, KnowledgeItem.objects.filter(live=True).count()), ([*daily_run.ORDER], 0))
-        out, error = self.daily('--max-calls', '4')  # The next run reads on and publishes all of it. What is unchanged does not count.
+        said = 'limit of 3 LLM calls reached, 2 items left for the next run, nothing is held for a person because of it'
+        self.assertEqual(error, said)
+        self.assertIn(f'L{said[1:]}.', out)
+        self.assertEqual((self.steps[-2:], KnowledgeItem.objects.filter(live=True).count()), (['publish_drafts', 'translate_records'], 2))
+        out, error = self.daily('--max-calls', '5')  # The next run reads on. What is unchanged does not count.
         self.assertEqual((error, KnowledgeItem.objects.filter(live=True).count()), ('', 4))
+
+    def test_a_last_item_that_reaches_the_limit_is_published_and_said(self):
+        self.items['library'] = self.topics(1)
+        _, error = self.daily('--max-calls', '1')
+        self.assertEqual((len(self.calls), KnowledgeItem.objects.get().live), (2, True))
+        self.assertIn('limit of 1 LLM calls reached, 0 items left', error)
+
+    def test_a_limit_that_every_source_meets_is_no_failure_of_the_sources(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.items.update({source: self.topics(n) for n, source in enumerate(daily_run.ORDER, 1)})
+        _, error = self.daily('--max-calls', '0')
+        self.assertIn('4 items left', error)
+        self.assertEqual(self.steps[-2:], ['publish_drafts', 'translate_records'])
+
+    def test_a_source_that_breaks_off_after_the_limit_is_named(self):
+        def read(source):
+            if source == 'forum':
+                yield from self.topics(1, 2)
+                raise URLError('no route')
+
+        with patch.object(self, 'read', read):
+            _, error = self.daily('--max-calls', '1')
+        self.assertIn('limit of 1 LLM calls reached, 1 items left', error)
+        self.assertIn('forum: <urlopen error no route>', error)
+
+    def test_a_run_that_is_killed_while_it_translates_has_said_how_to_undo_it(self):
+        self.items['forum'] = self.topics(1)
+        self.broken['translate_records'] = SystemExit()
+        out = StringIO()
+        with self.assertRaises(SystemExit):
+            call_command('daily_run', stdout=out)
+        self.assertEqual(self.row(out.getvalue(), 'forum'), ['1', '1', '0', '1', '1', '0', '0'])
+        self.assertIn(f'publish_drafts --undo {PublishRun.objects.get().pk}\n', out.getvalue())
+
+    def test_the_translation_has_a_time_of_its_own_and_what_is_left_is_no_failure(self):
+        self.left = 7
+        out, error = self.daily()
+        self.assertEqual((error, self.seconds), ('', daily_run.TRANSLATE_SECONDS))
+        self.assertIn('Left for the next run: 7 sentences.', out)
+        with patch.object(daily_run.time, 'monotonic', side_effect=[0, daily_run.STOP_SECONDS - 60, 5000, 5000, 5000]):  # Reading took long.
+            self.daily()
+        self.assertEqual(self.seconds, 60)
+        with patch.object(daily_run.time, 'monotonic', side_effect=[0, daily_run.STOP_SECONDS + 60, 5000, 5000, 5000]):
+            self.daily()
+        self.assertEqual(self.seconds, 0)
 
 
 class UnitTests(SimpleTestCase):
@@ -160,3 +209,4 @@ class UnitTests(SimpleTestCase):
         self.assertIn('Type=oneshot\n', unit)
         self.assertIn('TimeoutStartSec=6300\n', unit)
         self.assertNotIn('[Install]', unit)
+        self.assertLess(daily_run.STOP_SECONDS + 1000, 6000)  # The last request and its repeats can take about 1,000 seconds.

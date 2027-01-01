@@ -1,3 +1,5 @@
+import time
+
 from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from django.db import transaction
@@ -10,13 +12,17 @@ class Command(BaseCommand):
     help = ('Translate the public records with Bhashini, for their PDFs. A sentence that has a translation is not sent again, except '
             'once more after a change to the checks that it fails. Lists the records that are not offered in the language because a number, name, code, '
             'fixed term or "not" was lost.')
+    left = 0  # Sentences that --seconds left for the next run, for daily_run.
 
     def add_arguments(self, parser):
         parser.add_argument('language', choices=[*translation.LANGUAGES, 'all'], help='"all" takes one language after another, without those that are held.')
         parser.add_argument('--slugs', nargs='+', metavar='SLUG', help='Only these records.')
+        parser.add_argument('--seconds', type=int, help='Send nothing more after this time. The sentences that are left are no error: the next run '
+                                                        'sends them.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. Nothing is sent or saved.')
 
-    def handle(self, language, slugs, dry_run, **options):
+    def handle(self, language, slugs, seconds, dry_run, **options):
+        self.deadline = float('inf') if seconds is None else time.monotonic() + seconds
         if not (settings.PATTIC_BHASHINI_KEY or dry_run):
             raise CommandError('PATTIC_BHASHINI_KEY is not set.')
         rows = public.with_details(public.items()).order_by('pk')
@@ -55,6 +61,8 @@ class Command(BaseCommand):
         if dry_run:
             return
         for batch in translation.batches(new):
+            if time.monotonic() >= self.deadline:
+                break
             found = translation.translate(language, batch)
             with transaction.atomic():
                 Translation.objects.filter(language=language, source__in=batch).delete()
@@ -63,6 +71,10 @@ class Command(BaseCommand):
                                 key=(failed if translation.problem(language, source, text) else sources)[source])
                     for source, text in found.items()], ignore_conflicts=True)
             kept.update(found)
+        if left := sum(source not in kept for source in new):
+            self.left += left
+            self.stdout.write(f'Out of time. Left for the next run: {left:,} sentences.')
+            return
         lost = {source: reason for source in sources if (reason := translation.problem(language, source, kept[source]))}
         held = {item: sorted(sentences & lost.keys()) for item, sentences in wanted.items() if sentences & lost.keys()}
         self.stdout.write(f'{len(wanted) - len(held):,} records are offered, {len(held):,} are not. {len(lost):,} sentences failed the check.')
