@@ -5,11 +5,19 @@ const toast = (text, variant) => ot.toast(text, '', {variant, placement: 'top-ce
 const portal = document.querySelector('[data-portal]');
 if (portal && ['#/portal', '#/search', '#/feedback/'].some(start => location.hash.startsWith(start))) location.replace(portal.dataset.portal + location.hash);
 
-const agentUrl = document.querySelector('[data-agent-url]');
-document.querySelector('[data-copy-agent]')?.addEventListener('click', async () => {
+// The address of the AI line copies the prompt, and says so in its own place for two seconds.
+const agentUrl = document.querySelector('[data-agent-url]'), copyAgent = document.querySelector('[data-copy-agent]');
+let copiedTimer;
+const showCopied = (on) => {
+  copyAgent.classList.toggle('copied', on);
+  document.querySelector('[data-copy-status]').textContent = on ? 'Copied' : '';
+};
+copyAgent?.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore compliance for Indian non-profits. Once ready, prompt me as a compliance research assistant: ${agentUrl.textContent.trim()}`);
-    toast('Prompt copied. Paste into your AI agent', 'success');
+    showCopied(true);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(showCopied, 2000, false);
   } catch {
     toast('Could not copy the prompt. Please try again.', 'error');
   }
