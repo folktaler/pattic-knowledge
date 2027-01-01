@@ -1,5 +1,5 @@
 {% load pattic %}{% url 'saved' as saved_url %}<ot-dropdown class="nav-menu">
-  <button type="button" popovertarget="my-pattic" class="ghost tool" aria-expanded="false"{% if request.path == saved_url %} aria-current="true"{% endif %}>{% lucide 'bookmark' %}<span class="word notranslate" translate="no">My PATTIC{% lucide 'chevron-down' %}</span></button>
+  <button type="button" popovertarget="my-pattic" class="ghost tool" aria-expanded="false"{% if request.path == saved_url or menus.mine.current %} aria-current="true"{% endif %}>{% lucide 'bookmark' %}<span class="word notranslate" translate="no">My PATTIC{% lucide 'chevron-down' %}</span></button>
   <div popover id="my-pattic">
     <p class="menu-kicker notranslate" translate="no">My PATTIC</p>
     <a class="menu-row" href="{{ saved_url }}"{% if request.path == saved_url %} aria-current="page"{% endif %}>{% lucide 'bookmark' %}<span class="menu-text"><span class="menu-name">Saved <span data-saved-count></span></span> <small>Kept on this browser</small></span></a>
@@ -18,6 +18,9 @@
         <button type="button" class="ghost" data-theme-set="dark">Dark</button>
         <button type="button" class="ghost" data-theme-set="auto">Auto</button>
       </span></span></div>
+    <hr>
+    {% with group=menus.mine %}<p class="menu-kicker" id="heading-{{ group.id }}">{{ group.label }}</p>
+    {% include 'pattic/includes/menu-rows.html' with heading='heading' %}{% endwith %}
     {% if request.user.is_authenticated %}
     <hr>
     <a href="{% url 'wagtailadmin_home' %}" class="menu-row">{% lucide 'layout-dashboard' %}<span class="menu-name">Dashboard</span></a>

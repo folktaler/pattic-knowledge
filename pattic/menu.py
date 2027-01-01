@@ -1,4 +1,4 @@
-"""The four menus of the header. Pages have them in the header, and on a narrow screen in its one menu."""
+"""The menus of the header, which on a narrow screen are in its one menu, and the group of links in My PATTIC."""
 from datetime import timedelta
 
 from django.contrib.humanize.templatetags.humanize import intcomma
@@ -36,7 +36,8 @@ def counts():
 
 
 def groups(path, nav_path=''):
-    """The menus, with the page at path marked in them: 'page' for itself, 'true' for the list or the area that it belongs to.
+    """The menus of the bar and the group of My PATTIC, with the page at path marked in them: 'page' for itself, 'true' for the list or the
+    area that it belongs to.
     nav_path is that of the list a view names, for a page whose own address does not say it, eg: /browse/?kind=qa."""
     found = counts()
 
@@ -60,17 +61,15 @@ def groups(path, nav_path=''):
             *((LAW_ICONS.get(url.split('/')[-2], 'scale'), name, url, f'{intcomma(number)} item{"" if number == 1 else "s"}') for name, url, number in found['laws']),
             ('list', 'All laws', reverse('laws'), 'The full list'),
         ]),
-        ('community', 'users', 'Community', 'From the PATTIC community', [
-            ('messages-square', 'Forum', 'https://forum.pattic.org/', 'Questions and discussion between non-profits'),
-            ('library', 'Library', 'https://library.pattic.org/', 'Handbooks, guides and FAQs'),
-            ('newspaper', 'Newsletters', 'https://pattic.org/topic/newsletters/', 'Past issues'),
+        ('community', '', 'Community', '', [
             ('message-circle', 'WhatsApp channel', 'https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
             ('heart-handshake', 'Contributors', reverse('contributors'), f'{intcomma(found["contributors"])} people and organisations credited here'),
         ]),
     ]
     urls = [url for *_, rows in menus for _, _, url, _ in rows]
     here = next((max(above, key=len) for page in (path, nav_path) if (above := [url for url in urls if page.startswith(url)])), '')
-    return [{'id': key, 'icon': icon, 'label': label, 'kicker': kicker, 'current': here in [url for _, _, url, _ in rows],
-             'rows': [{'icon': sign, 'name': name, 'url': url, 'line': line, 'away': url.startswith('https:'),
-                       'current': ('page' if url == path else 'true') if url == here else ''} for sign, name, url, line in rows]}
-            for key, icon, label, kicker, rows in menus]
+    *bar, mine = [{'id': key, 'icon': icon, 'label': label, 'kicker': kicker, 'current': here in [url for _, _, url, _ in rows],
+                   'rows': [{'icon': sign, 'name': name, 'url': url, 'line': line, 'away': url.startswith('https:'),
+                             'current': ('page' if url == path else 'true') if url == here else ''} for sign, name, url, line in rows]}
+                  for key, icon, label, kicker, rows in menus]
+    return {'bar': bar, 'mine': mine}
