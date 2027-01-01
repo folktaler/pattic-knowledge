@@ -781,7 +781,7 @@ class BrowserTests(SiteTestCase):
             page.locator('#search-panel:popover-open').wait_for()
             self.assertEqual((focused(), page.locator('#panel-search').input_value()), ('panel-search', 'gst'))
             page.locator('#panel-search').fill('fc')
-            page.get_by_role('option').wait_for()
+            page.locator('#search-panel').get_by_role('option').wait_for()
             self.assertEqual(page.locator('#search-panel:popover-open').count(), 1)
             page.keyboard.press('Escape')  # The suggestions, then the field.
             page.keyboard.press('Escape')

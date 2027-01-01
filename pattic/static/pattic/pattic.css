@@ -322,9 +322,15 @@ button.link {
 #search-panel {
   inset-inline: var(--container-pad) !important;  /* oat.js sets its place inline, at the button. */
   width: auto;
+  margin-block-start: var(--space-3);
   padding: var(--space-3);
 
   search { max-width: none; }
+}
+/* Google's bar of a translated page lies over the top 40 px, and its script moves the body down by that. */
+body[style*="top: 40px"] {
+  .site-header { top: 40px; }
+  :is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 10rem); }
 }
 @media (max-width: 900px), (pointer: coarse) {
   .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
