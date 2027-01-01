@@ -49,7 +49,7 @@ def attempt(command, *args, **options):
 
 def why(error):
     """Only an error about a service is quoted. One about an item can quote the item."""
-    return f'{type(error).__name__}: {error}'[:120] if ingest_source.service_failed(error) else type(error).__name__
+    return f'{type(error).__name__}: {error}' if ingest_source.service_failed(error) else type(error).__name__
 
 
 def last(model):
@@ -72,11 +72,11 @@ class Command(BaseCommand):
     def handle(self, max_calls, **options):
         with only_one():
             problems = self.run(max_calls)
-        if problems:
-            raise CommandError('; '.join(problems)[:MESSAGE])
+        if problems:  # Cut so that each of them is named. All of it is in the summary.
+            raise CommandError('; '.join(problem[:MESSAGE // len(problems) - 2] for problem in problems))
 
     def run(self, max_calls):
-        start, rows, problems, calls, broken, left = time.monotonic(), {}, [], 0, 0, 0
+        start, rows, problems, failures, calls, broken, left = time.monotonic(), {}, [], [], 0, 0, 0
         published, translated = last(PublishRun), last(Translation)
         for source in ORDER:
             before, reader = known(source), ingest_source.Command()
@@ -92,17 +92,19 @@ class Command(BaseCommand):
                             'drafted': counts.get('records created', 0) + counts.get('records updated', 0)}
             if reader.failed:
                 problems.append(f'{source}: {len(reader.failed)} failed, such as ' + ', '.join(
-                    f'{source_id} ({why(each)})' for source_id, each in list(reader.failed.items())[:2]))
+                    f'{source_id} ({why(each)[:120]})' for source_id, each in list(reader.failed.items())[:2]))
+                failures += [f'{source} {source_id}: {why(each)}' for source_id, each in reader.failed.items()]
             elif error:
                 problems.append(f'{source}: {error}')
+                failures.append(problems[-1])
         limit = (f'limit of {max_calls} LLM calls reached, {left} items left for the next run, nothing is held for a person because of it'
                  if calls >= max_calls else '')
-        if limit:
-            problems.insert(0, limit)
 
         def report(title, translation=''):
             self.stdout.write(title)
             self.report(rows, published, skipped)
+            for failure in failures:
+                self.stdout.write(f'Failed: {failure}')
             if limit:
                 self.stdout.write(f'L{limit[1:]}.')
             self.stdout.write(f'{translation}LLM calls: {calls} of {max_calls}. Seconds: {time.monotonic() - start:.0f}')
@@ -113,16 +115,18 @@ class Command(BaseCommand):
         if not skipped and (error := attempt('publish_drafts', '--apply')):
             skipped = 'it failed'
             problems.append(f'publish: {why(error)}')
+            failures.append(problems[-1])
         translator = translate_records.Command()
         if not skipped:
             seconds = max(0, min(TRANSLATE_SECONDS, STOP_SECONDS - int(time.monotonic() - start)))
             report('Before the translation:')  # With the way to undo it, in case the run is ended before it is through.
             if error := attempt(translator, 'all', seconds=seconds):
                 problems.append(f'translate: {error}')
+                failures.append(problems[-1])
         cache.clear()  # Pages kept for anonymous readers, also when only a job has changed.
         report('At the end:', f'Sentences translated: {Translation.objects.filter(pk__gt=translated).count():,}. '
                               f'Left for the next run: {translator.left:,} sentences. ')
-        return problems
+        return [*problems, limit] if limit else problems  # The limit last: it is no failure of a step.
 
     def report(self, rows, published, skipped):
         runs = list(PublishRun.objects.filter(pk__gt=published))

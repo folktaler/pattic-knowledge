@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +13,7 @@ from . import extract
 from .management.commands import daily_run
 from .models import JobListing, KnowledgeItem, PublishRun, SourceRecord
 from .sources import SOURCES
-from .test_ingest import IngestTestCase, draft
+from .test_ingest import NOW, IngestTestCase, draft
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-daily'}})
@@ -155,6 +156,47 @@ class DailyRunTests(IngestTestCase):
         self.assertEqual((self.steps[-2:], KnowledgeItem.objects.filter(live=True).count()), (['publish_drafts', 'translate_records'], 2))
         out, error = self.daily('--max-calls', '5')  # The next run reads on. What is unchanged does not count.
         self.assertEqual((error, KnowledgeItem.objects.filter(live=True).count()), ('', 4))
+
+    def test_what_failed_is_named_before_the_limit_and_printed_in_full(self):
+        self.items.update(newsletter=self.topics(1), forum=self.topics(2, 3), library=self.topics(4))
+        long = 'no route to the host ' * 20
+        self.broken = {'jobs': URLError(long), 'publish_drafts': ValueError('How to renew?')}
+        self.answers[extract.ANONYMOUS] = lambda text: 1 / 0
+        out, error = self.daily('--max-calls', '4')
+        self.assertLessEqual(len(error), daily_run.MESSAGE)
+        places = [error.index(name) for name in ('jobs: ', 'newsletter: 1 failed', 'forum: 1 failed', 'publish: ValueError', 'limit of 4')]
+        self.assertEqual(places, sorted(places))
+        for line in (f'jobs: <urlopen error {long}>', 'newsletter 1: ZeroDivisionError', 'forum 2: ZeroDivisionError', 'publish: ValueError'):
+            self.assertIn(f'Failed: {line}\n', out)
+        self.assertNotIn('How to renew', out + error)
+
+    def test_every_item_that_failed_is_printed_before_the_translation_too(self):
+        self.items['forum'] = self.topics(1, 2, 3, 4)
+        self.answers[extract.ANONYMOUS] = lambda text: 1 / 0
+        out, error = self.daily()
+        for n in range(1, 5):
+            self.assertEqual(out.count(f'Failed: forum {n}: ZeroDivisionError\n'), 2)
+        self.assertIn('forum: 4 failed, such as 1 (ZeroDivisionError), 2 (ZeroDivisionError)', error)
+
+    def test_what_needs_no_call_is_done_past_the_limit(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.enterContext(patch.object(SOURCES['jobs'], 'listed', {'1', '2', '3', '4'}, create=True))
+        self.items.update(jobs=[self.job('1'), self.job('2')], forum=self.topics(1))
+        self.daily()
+        KnowledgeItem.objects.get().delete()
+        JobListing.objects.get(source_id='2').delete()
+        later = NOW + timedelta(days=1)
+        calls, closes = len(self.calls), datetime.now(timezone.utc) + timedelta(days=5)
+        changed = self.job('1', title='Accountant, better paid', updated_at=later, closes_at=closes)
+        # One that changed, one that was deleted, one that is over, and a new one, which alone needs a call.
+        self.items.update(jobs=[changed, self.job('2', updated_at=later), self.job('3', closes_at=NOW), self.job('4', text='Keep the books of a school')],
+                          forum=[self.topic(source_id='1', title='How to renew, 1?', text='Changed', updated_at=later)])
+        out, error = self.daily('--max-calls', '0')
+        self.assertIn('1 items left', error)
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual([(job.source_id, job.title, job.closes_at) for job in JobListing.open_now()], [('1', 'Accountant, better paid', closes)])
+        self.assertFalse(KnowledgeItem.objects.exists())
+        self.assertEqual(self.row(out, 'jobs')[0], '3')
 
     def test_a_last_item_that_reaches_the_limit_is_published_and_said(self):
         self.items['library'] = self.topics(1)

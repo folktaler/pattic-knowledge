@@ -38,8 +38,8 @@ class Command(BaseCommand):
         parser.add_argument('source', choices=SOURCES)
         parser.add_argument('--limit', type=int, help='Stop after this many new or changed items, not counting any that '
                                                               'failed. An FAQ page is one item.')
-        parser.add_argument('--max-calls', type=int, help='Read no more new or changed items once this many LLM calls were made, and end with '
-                                                          'an error that counts those that are left. One FAQ page can make more than a hundred.')
+        parser.add_argument('--max-calls', type=int, help='Once this many LLM calls were made, leave the items that need another, and end with '
+                                                          'an error that counts them. One FAQ page can make more than a hundred.')
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
                                                                  'still answered from the stored responses, but after a change to the '
@@ -78,7 +78,7 @@ class Command(BaseCommand):
             if dry_run:
                 self.done += self.count(ingest, item, expected)
                 continue
-            if max_calls is not None and ingest.counts['LLM calls'] >= max_calls and not ingest.unchanged(item):
+            if max_calls is not None and ingest.counts['LLM calls'] >= max_calls and ingest.needs_call(item):
                 self.left += 1
                 continue
             self.read += 1
