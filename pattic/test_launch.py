@@ -118,7 +118,7 @@ class LaunchTests(SiteTestCase):
             self.assertEqual('target="_blank"' in new_tab(link, 'pattic.org'), outward, path)
         with override_settings(PATTIC_PUBLIC_HOST=''):
             self.assertNotIn('target', new_tab('<a href="https://pattic.org/topic/newsletters/">x</a>', 'pattic.org'))
-        self.assertRegex(self.text('/'), '<a [^>]*href="https://pattic.org/topic/newsletters/"[^>]*target="_blank"')
+        self.assertRegex(self.text('/'), '<a [^>]*href="https://pattic.org/topic/newsletters/#/portal/signup"[^>]*target="_blank"')
 
     def test_only_a_launched_home_page_passes_ghosts_windows_on(self):
         self.assertNotIn('data-portal', self.text('/'))

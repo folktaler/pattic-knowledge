@@ -552,7 +552,12 @@ class OtherPageTests(SiteTestCase):
                 seen.add(href)
         self.assertLessEqual({'https://fcraonline.nic.in/a?b=1&c=2', 'https://www.incometax.gov.in', 'mailto:a@example.org',
                               'http://testserver/answers/answer/', 'https://fcraonline.nic.in/home', 'https://helpful.example/',
-                              'https://forum.pattic.org/t/form/7', 'https://forum.pattic.org/'}, seen)
+                              'https://forum.pattic.org/t/form/7'}, seen)
+
+    def test_the_footer_has_four_links_under_pattic(self):
+        columns = BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select('.site-footer nav > div')
+        self.assertEqual([link['href'] for link in columns[1].select('a')],
+                         ['/ask/', 'https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', '/proudly-not-for-profit/', '/contact/'])
 
     def test_calendar_shows_each_due_date_on_its_day(self):
         day = self.today + timedelta(days=10)
