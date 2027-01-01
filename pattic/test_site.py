@@ -463,6 +463,10 @@ class OtherPageTests(SiteTestCase):
         self.assertEqual([part.get('class', ['h1'])[0] for part in parts], ['h1', 'hero-stats', 'hero-join', 'button', 'agent-line'])
         self.assertEqual(page.find(id=page.select_one('.home-stage section')['aria-labelledby']).get_text(), 'Join 30,000 active members')
         self.assertEqual(page.get_text().count('30,000'), 1)
+        laws = page.select_one('.home-stage [aria-labelledby=law-heading]')
+        self.assertEqual([laws.h2.get_text(), *(' '.join(law.get_text(' ').split()) for law in laws.select('li'))], ['By law', 'FCRA 2', 'GST 2'])
+        self.assertEqual([link['href'] for link in laws.select('a')], ['/law/fcra/', '/law/gst/', '/law/'])
+        self.assertEqual([heading.get_text() for heading in page.main.select('h2')], ['By law', 'Latest answers', 'Announcements', 'Due soon'])
 
     def test_library_books_under_courses_are_marked_as_handbooks(self):
         self.item('course', 'CSR law', 'csr-law', source='library', source_id='book-2')
@@ -598,7 +602,7 @@ class OtherPageTests(SiteTestCase):
         home = self.client.get('/')
         self.assertNotContains(home, 'aikyamjobs.org')
         page = home.content.decode()
-        order = [page.index(f'id="{name}-heading"') for name in ['qa', 'an', 'due', 'type']]
+        order = [page.index(f'id="{name}-heading"') for name in ['law', 'qa', 'an', 'due']]
         self.assertEqual(order, sorted(order))
 
     @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-home'}})
@@ -740,6 +744,23 @@ class HeaderTests(SiteTestCase):
 @skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 class BrowserTests(SiteTestCase):
+    def test_the_laws_stand_beside_the_sign_up_on_a_desktop_and_below_it_on_narrow_screens(self):
+        with browser_page(self.client.get('/').content.decode()) as page:
+            for width, beside in [(320, False), (390, False), (768, False), (769, False), (900, False), (901, True), (1024, True), (1440, True)]:
+                with self.subTest(width=width):
+                    page.set_viewport_size({'width': width, 'height': 900})
+                    heading, agent, laws, answers, join = (page.locator(selector).bounding_box() for selector in [
+                        'h1', '.agent-line', '[aria-labelledby=law-heading]', '[aria-labelledby=qa-heading]', '.hero-join'])
+                    if beside:
+                        self.assertAlmostEqual(laws['y'], heading['y'], delta=1)
+                        self.assertGreater(laws['x'], heading['x'] + heading['width'])
+                    else:
+                        self.assertGreater(laws['y'], agent['y'] + agent['height'])
+                        self.assertEqual((laws['x'], laws['width']), (answers['x'], answers['width']))
+                    self.assertAlmostEqual(laws['x'] + laws['width'], answers['x'] + answers['width'], delta=1)  # The lists are as wide as the page.
+                    self.assertEqual(answers['x'], join['x'])
+                    self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+
     def test_the_prompt_for_an_ai_agent_is_copied_from_a_line_of_small_text(self):
         with browser_page(self.client.get('/').content.decode(), 'Pixel 7') as page:
             page.evaluate('Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) => { window.copied = text; }}})')

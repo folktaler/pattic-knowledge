@@ -173,7 +173,6 @@ def home(request):
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
         'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts.get(k, 0)} for k, label in HERO_COUNTS.items()],
         'languages': len(LANGUAGES),
-        'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
         'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(), 'portal': newsletter.portal(),
         'ld': seo.website(request),
