@@ -82,6 +82,8 @@ class SignUpTests(SiteTestCase):
         self.assertNotContains(page, '1x0000000000000000000000000000000AA')
         self.assertContains(page, 'By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.', 1)
         self.assertNotContains(page, 'type="checkbox"')
+        self.assertContains(page, '<label for="newsletter-email" class="visually-hidden">Your email address</label>', 1, html=True)
+        self.assertContains(page, 'data-newsletter=', 1)
         self.assertEqual(self.client.get('/newsletter/').status_code, 405)
 
 

@@ -43,7 +43,7 @@
 /* Links in running text are underlined in both. */
 a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .hero-stats :is(a, button.link) { text-decoration: var(--link-line); }
-.hero-stats strong { color: var(--primary); }  /* Also the number that is no link. */
+:is(.hero-stats, .hero-join) strong { color: var(--primary); }  /* Also the number that is no link. */
 :is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
 :is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
 .agent-line {
@@ -55,6 +55,9 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   font-size: var(--text-7);
 
 }
+/* The sign-up at the top of the home page. */
+.hero-join { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-5); }
+
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
   color: light-dark(var(--primary-foreground), var(--_variant-color));
@@ -263,7 +266,7 @@ button.link {
   h4 { font-size: var(--text-5); }
   h5, h6 { font-size: inherit; }
 }
-.home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
+.record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
 .index-columns { column-gap: var(--space-16); }
 .index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
