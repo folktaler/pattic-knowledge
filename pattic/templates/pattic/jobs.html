@@ -1,0 +1,15 @@
+{% extends 'pattic/base.html' %}
+{% load web %}
+{% block title %}Finance jobs at non-profits · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Finance jobs at non-profits' description='Finance jobs at non-profits, from Aikyam Jobs.' %}{% endblock %}
+
+{% block content %}
+<div class="container">
+  <header class="page-heading">
+    <h1>Finance jobs at non-profits</h1>
+    <p><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></p>
+  </header>
+  {% if jobs %}<ol class="unstyled grant-list mb-8">{% for job in jobs %}{% include 'pattic/includes/job-row.html' %}{% endfor %}</ol>
+  {% else %}<p class="mb-8">No finance jobs are open right now.</p>{% endif %}
+</div>
+{% endblock %}

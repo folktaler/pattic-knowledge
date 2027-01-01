@@ -255,7 +255,6 @@ button.link {
 }
 .home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
-.home-sections > aside + div { margin-top: calc(var(--space-14) - var(--grid-gap)); }
 .index-columns { column-gap: var(--space-16); }
 .index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
 

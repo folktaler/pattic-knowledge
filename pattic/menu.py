@@ -64,6 +64,7 @@ def groups(path, nav_path=''):
         ('community', '', 'Community', '', [
             ('message-circle', 'WhatsApp channel', 'https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
             ('heart-handshake', 'Contributors', reverse('contributors'), f'{intcomma(found["contributors"])} people and organisations credited here'),
+            ('briefcase', 'Jobs', reverse('jobs'), 'Finance jobs at non-profits'),
         ]),
     ]
     urls = [url for *_, rows in menus for _, _, url, _ in rows]

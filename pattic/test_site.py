@@ -541,20 +541,31 @@ class OtherPageTests(SiteTestCase):
         response = self.client.get('/contributors/helpful-trust/')
         self.assertContains(response, 'Members: <a href="/contributors/asha-rao/">Asha Rao</a></p>')
 
-    def test_home_links_open_jobs_to_aikyam_jobs(self):
+    def test_the_jobs_page_links_open_jobs_to_aikyam_jobs(self):
+        everywhere = new_tab('<a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a>', '')
+        empty = self.client.get('/jobs/')
+        self.assertContains(empty, 'No finance jobs are open right now.')
+        self.assertContains(empty, everywhere, html=True)
         now = timezone.now()
         for number, fields in enumerate([{}, {'closes_at': now - timedelta(days=1)}, {'left_feed_at': now}, {'live': False}]):
             JobListing.objects.create(source_id=str(number), title=f'Accountant {number}', area='accounts',
                                       source_url=f'https://aikyamjobs.org/jobs/{number}', **fields)
-        response = self.client.get('/')
+        for number in range(10, 20):  # More than the home page once had.
+            JobListing.objects.create(source_id=str(number), title=f'Auditor {number}', area='audit', source_url=f'https://aikyamjobs.org/jobs/{number}')
+        response = self.client.get('/jobs/')
+        self.assertContains(response, '<h1>Finance jobs at non-profits</h1>', html=True)
+        self.assertNotContains(response, 'No finance jobs')
+        self.assertContains(response, '>Auditor ', 10)
         self.assertContains(response, '<a class="unstyled" href="https://aikyamjobs.org/jobs/0" target="_blank" rel="noopener">Accountant 0'
                                       '<span class="visually-hidden"> (opens in a new tab)</span></a>', html=True)
-        self.assertContains(response, new_tab('<a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a>', ''), html=True)
-        page = response.content.decode()
-        order = [page.index(f'id="{name}-heading"') for name in ['qa', 'an', 'due', 'type', 'jobs']]
-        self.assertEqual(order, sorted(order))
+        self.assertContains(response, everywhere, html=True)
         for number in '123':
             self.assertNotContains(response, f'Accountant {number}')
+        home = self.client.get('/')
+        self.assertNotContains(home, 'aikyamjobs.org')
+        page = home.content.decode()
+        order = [page.index(f'id="{name}-heading"') for name in ['qa', 'an', 'due', 'type']]
+        self.assertEqual(order, sorted(order))
 
     @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'pattic-home'}})
     def test_home_is_kept_for_ten_minutes_for_visitors_only(self):
@@ -587,7 +598,7 @@ class OtherPageTests(SiteTestCase):
         response = self.client.get('/sitemap.xml')
         self.assertEqual(response['Content-Type'], 'application/xml')
         for path in ['/', '/answers/', '/answers/answer/', '/updates/news/', '/deadlines/fc-4/', '/courses/gst-basics/', '/law/fcra/',
-                     '/contributors/asha-rao/']:
+                     '/contributors/asha-rao/', '/jobs/']:
             self.assertContains(response, f'<loc>http://testserver{path}</loc>')
         self.assertNotContains(response, '/concepts/')  # Empty for now.
 
@@ -636,7 +647,8 @@ class HeaderTests(SiteTestCase):
     def test_my_pattic_holds_what_a_reader_set_and_an_editors_links(self):
         rows = lambda: [' '.join(row.get_text().split()) for row in BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select('#my-pattic .menu-row')]
         reader = ['Saved Kept on this browser', 'Language English', 'Theme Light Dark Auto',
-                  'WhatsApp channel Updates on your phone (opens in a new tab)', 'Contributors 2 people and organisations credited here']
+                  'WhatsApp channel Updates on your phone (opens in a new tab)', 'Contributors 2 people and organisations credited here',
+                  'Jobs Finance jobs at non-profits']
         self.assertEqual(rows(), reader)
         self.client.force_login(get_user_model().objects.create_user('editor'))
         self.assertEqual(rows(), [*reader, 'Dashboard', 'Log out editor'])
@@ -657,7 +669,7 @@ class HeaderTests(SiteTestCase):
                 ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
                 ('/compliance-calendar/', 'Calendar', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
                 ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/', 'My PATTIC', '/contributors/', 'page'),
-                ('/contributors/asha-rao/', 'My PATTIC', '/contributors/', 'true'),
+                ('/contributors/asha-rao/', 'My PATTIC', '/contributors/', 'true'), ('/jobs/', 'My PATTIC', '/jobs/', 'page'),
                 ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
             with self.subTest(url=url):
                 header = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')

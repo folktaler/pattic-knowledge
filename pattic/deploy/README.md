@@ -104,6 +104,7 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 | `/ask/` | exact, with and without the last `/` |
 | `/contact/` | exact, with and without the last `/` |
 | `/proudly-not-for-profit/` | exact, with and without the last `/` |
+| `/jobs/` | exact, with and without the last `/` |
 | `/saved/` | exact, with and without the last `/` |
 | `/api-mcp/` | exact, with and without the last `/` |
 | `/knowledge-feed/` | exact, with and without the last `/` |

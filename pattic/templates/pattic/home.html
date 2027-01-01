@@ -81,13 +81,6 @@
         </div>{% else %}<a class="button" href="{{ sign_up_page }}">Subscribe</a>{% endif %}
       </section>
     </aside>
-
-    {% if jobs %}<div class="col-8">
-      <section aria-labelledby="jobs-heading">
-        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></header>
-        <ol class="unstyled grant-list">{% for job in jobs %}{% include 'pattic/includes/job-row.html' %}{% endfor %}</ol>
-      </section>
-    </div>{% endif %}
   </div>
 </div>
 {% endblock %}
