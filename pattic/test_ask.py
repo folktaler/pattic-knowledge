@@ -13,6 +13,8 @@ from openpyxl import load_workbook
 from wagtail.admin.rich_text.converters.contentstate import ContentstateConverter
 from wagtail.contrib.forms.models import FormSubmission
 
+from web.views import PER_PAGE
+
 from .models import AskField, AskPage, KnowledgeItem
 from .test_newsletter import KEYS, widget
 from .test_site import browser_page
@@ -75,7 +77,7 @@ class QuestionTests(AskTestCase):
         self.assertEqual([each.get_text() for each in page.select('h1')], ['Q&A'])
         self.assertLess(str(page).index('question-form'), str(page).index('id="results-count"'))
         self.assertNotIn('Set-Cookie', self.client.get('/answers/'))
-        for number in range(30):
+        for number in range(PER_PAGE + 1):
             KnowledgeItem.objects.create(kind='qa', title=f'Question {number}', slug=f'question-{number}', status='current')
         for url, form in [('/answers/', 1), ('/answers/?page=1', 1), ('/answers/?utm_source=x', 1), ('/answers/?page=2', 0), ('/answers/?q=question', 0),
                           ('/answers/?law=fcra', 0), ('/browse/?kind=qa', 0), ('/browse/', 0), ('/updates/', 0)]:
