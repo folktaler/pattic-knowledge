@@ -217,6 +217,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 #my-pattic .theme-choice button[aria-pressed=true] { background: var(--foreground); color: var(--background); }
 #my-pattic { white-space: normal; }
 #my-pattic > hr { margin-block: var(--space-2); }
+#my-pattic > hr + .menu-kicker { margin-block-start: var(--space-3); }
 #my-pattic[data-away] { inset: 0 !important; height: fit-content; margin: auto; }  /* oat.js sets its place inline. */
 @media (scripting: none) {
   #languages, .menu-theme { display: none !important; }

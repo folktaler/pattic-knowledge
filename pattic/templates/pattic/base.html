@@ -32,7 +32,7 @@
       <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
       <nav aria-label="Main">
         <ul class="unstyled hstack">
-          {% for group in menus %}
+          {% for group in menus.bar %}
           <li><ot-dropdown class="nav-menu">
             <button type="button" popovertarget="menu-{{ group.id }}" class="ghost tool" aria-expanded="false"{% if group.current %} aria-current="true"{% endif %}>{% lucide group.icon %}<span class="word">{{ group.label }}{% lucide 'chevron-down' %}</span></button>
             <div popover id="menu-{{ group.id }}">
@@ -53,7 +53,7 @@
           <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
           <nav class="menu-nav" aria-label="Menu">
             <a class="button menu-ask" href="{% url 'ask' %}">{% lucide 'message-circle-question-mark' %}Ask a question</a>
-            {% for group in menus %}<details>
+            {% for group in menus.bar %}<details>
               <summary{% if group.current %} aria-current="true"{% endif %}>{% lucide group.icon %}<span id="heading-{{ group.id }}">{{ group.label }}</span></summary>
               {% include 'pattic/includes/menu-rows.html' with heading='heading' %}
             </details>{% endfor %}

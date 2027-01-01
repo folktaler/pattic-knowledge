@@ -600,7 +600,7 @@ class HeaderTests(SiteTestCase):
                     ' '.join(row.select_one('.menu-name').get_text().split()): (row['href'], row.small.get_text())
                     for row in group.select('.menu-row')} for group in page.select(place)}
 
-    def test_the_four_menus_and_what_they_count(self):
+    def test_the_three_menus_and_what_they_count(self):
         found = self.menus('/contact/')
         self.assertEqual(found, {
             'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'),
@@ -608,12 +608,7 @@ class HeaderTests(SiteTestCase):
                           'Announcements': ('/updates/', '1 changes in law and rules')},
             'Calendar': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
                          'All deadlines': ('/deadlines/', '1 filings, the next due first')},
-            'Laws': {'FCRA': ('/law/fcra/', '2 items'), 'GST': ('/law/gst/', '2 items'), 'All laws': ('/law/', 'The full list')},
-            'Community': {'Forum': ('https://forum.pattic.org/', 'Questions and discussion between non-profits'),
-                          'Library': ('https://library.pattic.org/', 'Handbooks, guides and FAQs'),
-                          'Newsletters': ('https://pattic.org/topic/newsletters/', 'Past issues'),
-                          'WhatsApp channel': ('https://whatsapp.com/channel/0029Vaveemh2phHL8rh4uZ1V', 'Updates on your phone'),
-                          'Contributors': ('/contributors/', '2 people and organisations credited here')}})
+            'Laws': {'FCRA': ('/law/fcra/', '2 items'), 'GST': ('/law/gst/', '2 items'), 'All laws': ('/law/', 'The full list')}})
         self.assertEqual(self.menus('/contact/', '.menu-nav > details'), found)
 
     def test_concepts_are_in_the_menus_once_there_is_one_to_read(self):
@@ -634,17 +629,21 @@ class HeaderTests(SiteTestCase):
                 self.assertIn('lucide', part.svg['class'])
         self.assertEqual({icon.get('aria-hidden') for icon in header.select('svg')}, {'true'})
         self.assertEqual([bool(button.select('.lucide-chevron-down')) for button in header.select('.nav-menu > button, .header-tools .tool')],
-                         [True] * 5)  # Where a menu opens: the four, and My PATTIC.
+                         [True] * 4)  # Where a menu opens: the three, and My PATTIC.
         self.assertTrue(header.select_one('[href="/law/new-law/"] .lucide-scale'))  # A law without an icon of its own.
         self.assertTrue(header.select_one('[href="/law/gst/"] .lucide-percent'))
 
     def test_my_pattic_holds_what_a_reader_set_and_an_editors_links(self):
         rows = lambda: [' '.join(row.get_text().split()) for row in BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select('#my-pattic .menu-row')]
-        reader = ['Saved Kept on this browser', 'Language English', 'Theme Light Dark Auto']
+        reader = ['Saved Kept on this browser', 'Language English', 'Theme Light Dark Auto',
+                  'WhatsApp channel Updates on your phone (opens in a new tab)', 'Contributors 2 people and organisations credited here']
         self.assertEqual(rows(), reader)
         self.client.force_login(get_user_model().objects.create_user('editor'))
         self.assertEqual(rows(), [*reader, 'Dashboard', 'Log out editor'])
         header = BeautifulSoup(self.client.get('/saved/').content, 'html.parser').select_one('.site-header')
+        group = header.select_one('#my-pattic .menu-rows')
+        self.assertEqual(header.find(id=group['aria-labelledby']).get_text(), 'Community')
+        self.assertFalse(header.select('[href*="forum.pattic.org"], [href*="library.pattic.org"], [href*="/newsletters/"]'))
         self.assertEqual([(each.name, each['aria-current']) for each in header.select('[aria-current]')], [('button', 'true'), ('a', 'page')])
 
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
@@ -657,12 +656,14 @@ class HeaderTests(SiteTestCase):
                 ('/answers/', 'Knowledge', '/answers/', 'page'), ('/answers/answer/', 'Knowledge', '/answers/', 'true'),
                 ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
                 ('/compliance-calendar/', 'Calendar', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
-                ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/asha-rao/', 'Community', '/contributors/', 'true'),
+                ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/', 'My PATTIC', '/contributors/', 'page'),
+                ('/contributors/asha-rao/', 'My PATTIC', '/contributors/', 'true'),
                 ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
             with self.subTest(url=url):
                 header = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
-                self.assertEqual([button.get_text(strip=True) for button in header.select(':is(button, summary)[aria-current=true]')], [group] * 2 if group else [])
-                self.assertEqual([(link['href'], link['aria-current']) for link in header.select('a[aria-current]')], [(row, value)] * 2 if row else [])
+                places = 0 if not group else 1 if group == 'My PATTIC' else 2  # The phone's menu has the others once more.
+                self.assertEqual([button.get_text(strip=True) for button in header.select(':is(button, summary)[aria-current=true]')], [group] * places)
+                self.assertEqual([(link['href'], link['aria-current']) for link in header.select('a[aria-current]')], [(row, value)] * places)
 
     def test_the_counts_are_read_once_for_all_pages(self):
         self.client.get('/contact/')
@@ -725,7 +726,7 @@ class BrowserTests(SiteTestCase):
 
     def test_header_menus_are_on_screen_and_large_enough_for_a_finger(self):
         html = self.client.get('/answers/').content.decode()
-        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'menu-community', 'my-pattic']), ('Pixel 7', ['site-menu', 'my-pattic'])]:
+        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic']), ('Pixel 7', ['site-menu', 'my-pattic'])]:
             with browser_page(html, device) as page:
                 for name in names:
                     with self.subTest(name=name):
@@ -747,7 +748,7 @@ class BrowserTests(SiteTestCase):
             page.locator('[popovertarget=site-menu]').tap()
             page.locator('#site-menu:popover-open').wait_for()
             shown = lambda: page.locator('#site-menu .menu-row').evaluate_all('(rows) => rows.filter((row) => row.checkVisibility()).length')
-            self.assertEqual((shown(), page.locator('#site-menu summary').all_inner_texts()), (0, ['Knowledge', 'Calendar', 'Laws', 'Community']))
+            self.assertEqual((shown(), page.locator('#site-menu summary').all_inner_texts()), (0, ['Knowledge', 'Calendar', 'Laws']))
             self.assertTrue(page.locator('#site-menu').evaluate('(menu) => menu.scrollHeight <= menu.clientHeight'))
             page.locator('#site-menu summary').nth(1).tap()
             self.assertEqual(shown(), 2)

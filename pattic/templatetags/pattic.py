@@ -36,7 +36,7 @@ def languages(where=''):
 
 @register.simple_tag(takes_context=True)
 def site_menus(context):
-    """The four menus of the header, with this page marked in them."""
+    """The links of the header's menus, with this page marked in them."""
     request = context.get('request')
     return menu.groups(request.path if request else '', context.get('nav_path') or '')
 
