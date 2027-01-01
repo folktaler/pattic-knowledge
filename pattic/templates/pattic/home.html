@@ -18,7 +18,8 @@
     </search>
     <p class="agent-line text-light">
       or point your AI agent to:
-      <span><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><button type="button" class="ghost" data-copy-agent aria-label="Copy prompt" title="Copy prompt">{% include 'web/includes/copy-icon.html' %}</button></span>
+      <button type="button" class="link" data-copy-agent aria-label="Copy prompt: {{ request.scheme }}://{{ request.get_host }}/api-mcp?txt"><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><span class="done">Copied</span></button>
+      <span class="visually-hidden" role="status" data-copy-status></span>
     </p>
     <div class="hstack justify-between mt-6">
       <p class="hero-stats hstack gap-2 text-light">

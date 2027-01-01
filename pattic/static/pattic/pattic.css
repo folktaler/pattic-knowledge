@@ -46,7 +46,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .hero-stats strong { color: var(--primary); }  /* Also the number that is no link. */
 :is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
 :is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
-/* The address and its copy button stay together when a narrow screen has the line on two. */
 .agent-line {
   display: flex;
   flex-wrap: wrap;
@@ -55,9 +54,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   margin: 0;
   font-size: var(--text-7);
 
-  > span { display: inline-flex; align-items: center; min-width: 0; }
-  [data-agent-url] { overflow-wrap: anywhere; color: var(--foreground); user-select: all; }
-  button.ghost:not([role=menuitem]) { flex: none; width: 44px; height: 44px; padding: 0; border-color: transparent; }
 }
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
@@ -227,6 +223,21 @@ button.link {
   color: var(--primary);
   font: inherit;
   text-decoration: underline;
+}
+
+/* The address, which copies the prompt. "Copied" stands in the same cell, so that nothing moves. */
+.agent-line button.link {
+  display: inline-grid;
+  align-items: center;
+  justify-items: start;
+  min-width: 0;
+  min-height: 44px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+
+  > span { grid-area: 1 / 1; }
+  &:not(.copied) > .done, &.copied > [data-agent-url] { visibility: hidden; }
 }
 
 .pdf-languages { display: flex; }
