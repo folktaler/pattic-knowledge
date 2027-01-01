@@ -94,7 +94,7 @@ class Command(BaseCommand):
                 problems.append(f'{source}: {len(reader.failed)} failed, such as ' + ', '.join(
                     f'{source_id} ({why(each)[:120]})' for source_id, each in list(reader.failed.items())[:2]))
                 failures += [f'{source} {source_id}: {why(each)}' for source_id, each in reader.failed.items()]
-            elif error:
+            if error and not isinstance(error, ingest_source.ItemsFailed):  # The source itself, also after an item that failed.
                 problems.append(f'{source}: {error}')
                 failures.append(problems[-1])
         limit = (f'limit of {max_calls} LLM calls reached, {left} items left for the next run, nothing is held for a person because of it'

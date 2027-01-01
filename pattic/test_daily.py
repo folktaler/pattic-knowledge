@@ -170,6 +170,20 @@ class DailyRunTests(IngestTestCase):
             self.assertIn(f'Failed: {line}\n', out)
         self.assertNotIn('How to renew', out + error)
 
+    def test_a_source_that_breaks_off_after_a_failed_item_is_named_too(self):
+        def read(source):
+            if source == 'forum':
+                yield from self.topics(5)
+                raise URLError('no route')
+
+        self.answers[extract.ANONYMOUS] = lambda text: 1 / 0
+        with patch.object(self, 'read', read):
+            out, error = self.daily()
+        self.assertEqual(error, 'forum: 1 failed, such as 5 (ZeroDivisionError); forum: <urlopen error no route>')
+        for line in ('forum 5: ZeroDivisionError', 'forum: <urlopen error no route>'):
+            self.assertEqual(out.count(f'Failed: {line}\n'), 2)
+        self.assertNotIn('Items that failed', out)
+
     def test_every_item_that_failed_is_printed_before_the_translation_too(self):
         self.items['forum'] = self.topics(1, 2, 3, 4)
         self.answers[extract.ANONYMOUS] = lambda text: 1 / 0

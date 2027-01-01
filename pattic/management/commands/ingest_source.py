@@ -25,6 +25,10 @@ def service_failed(error):
     return isinstance(error, (OSError, HTTPException, OperationalError, InterfaceError))
 
 
+class ItemsFailed(CommandError):
+    """Every item was tried, or too many failed in a row. Which ones is in `failed`."""
+
+
 class LimitReached(CommandError):
     """Every item went well, and --max-calls left some for the next run."""
 
@@ -96,7 +100,7 @@ class Command(BaseCommand):
             ingest.follow_feed(adapter.listed)
         self.report(ingest, adapter, self.done, expected, dry_run)
         if self.failed:
-            raise CommandError(f'Items that failed: {", ".join(self.failed)}')
+            raise ItemsFailed(f'Items that failed: {", ".join(self.failed)}')
         if self.left:
             raise LimitReached(f'Limit of {max_calls} LLM calls reached. Left for the next run: {self.left} items.')
 
