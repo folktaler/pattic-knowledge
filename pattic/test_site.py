@@ -849,6 +849,11 @@ class BrowserTests(SiteTestCase):
                                 tools.filter((each) => each.querySelector('.word').scrollWidth > each.querySelector('.word').clientWidth).length]}''')
                     self.assertEqual((shown, tops, small, cut), ([search, field, menus, one, True, True], 1, 0, 0))
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+                    if menus:
+                        page.locator('[popovertarget=menu-laws]').click()
+                        box = page.locator('#menu-laws').bounding_box()
+                        self.assertTrue(box['x'] >= 0 and box['x'] + box['width'] <= width, box)
+                        page.keyboard.press('Escape')
 
     def test_a_phones_menus_are_as_wide_as_the_screen_and_one_is_open_at_a_time(self):
         with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:

@@ -364,7 +364,7 @@ body[style*="top: 40px"] {
   :is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 10rem); }
 }
 @media (max-width: 900px), (pointer: coarse) {
-  .site-header :is(button, .button, input), .home-stage section :is(input, button, .button) { min-width: 44px; min-height: 44px; }  /* For a finger. */
+  .site-header :is(button, .button, input), :is(.home-stage section, .question-form) :is(input, button, .button) { min-width: 44px; min-height: 44px; }  /* For a finger. */
 }
 
 /* Where the bar is full the search box keeps room for a few words. */
@@ -444,6 +444,7 @@ body[style*="top: 40px"] {
 @media (min-width: 768px) and (max-width: 900px) {
   .site-header > .hstack { flex-wrap: nowrap; gap: var(--space-2); }
   .site-header .qa { margin-inline-end: calc(-1 * var(--space-2)); }
+  .nav-menu > #menu-laws { width: 36rem; }  /* Its right edge is under its button, so a wider one goes past the left of the screen. */
 }
 @media (min-width: 901px) {
   .site-header .qa { margin-inline-end: calc(-1 * var(--space-6)); }  /* As far from the first menu as the menus from each other. */

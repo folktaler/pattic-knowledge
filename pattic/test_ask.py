@@ -206,6 +206,8 @@ class QuestionInBrowserTests(AskTestCase):
             with self.subTest(url=url), self.page(widget(), url) as page:
                 page.wait_for_function('window.turnstile')
                 self.assertForm(page)
+                page.set_viewport_size({'width': 390, 'height': 844})
+                self.assertGreaterEqual(page.evaluate("Math.min(...[...document.querySelectorAll('.question-form :is(textarea, input:not([type=hidden]), button)')].map((each) => each.offsetHeight))"), 44)
                 self.fill(page)
                 page.evaluate("const button = document.querySelector('.question-form button'); button.click(); button.click()")
                 page.get_by_text('The next page').wait_for()
