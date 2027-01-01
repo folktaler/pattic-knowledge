@@ -21,8 +21,8 @@ for option in "$@"; do
 done
 DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
 # Everything somebody can have made on the site needs an account, or is a record, a job listing or a message from a reader.
-# An image from before the question form has no table for what it sends, and a plain count would then fail. Migration 0015 copied those
-# questions to a table of their own, so that one counts once it is there.
+# An image from before the question form has no table for what it sends, and a plain count would then fail. After migration 0015
+# setup_pattic copies those questions to a table of their own, so that one counts once it is there.
 # LOCK takes the lock, or refuses. The shell that took it and what it starts hold it until they end. The file names the log.
 LOG=backups/load-$STAMP.log
 PART=load.dump.$STAMP-$$.part

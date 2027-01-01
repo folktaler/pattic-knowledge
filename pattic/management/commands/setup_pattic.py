@@ -5,6 +5,7 @@ from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from wagtail.contrib.forms.models import FormSubmission
 from wagtail.models import Site, Workflow, WorkflowContentType
 
 from catalog.models import InformationPage, PipelineSettings
@@ -55,7 +56,8 @@ API_PAGE = Path(__file__).resolve().parents[2] / 'api_mcp.md'
 
 class Command(BaseCommand):
     help = 'Give the editorial roles and review workflow the knowledge records, and seed law areas, contributors, the ' \
-           'website settings, the API & MCP page and the Ask a question form (idempotent). ' \
+           'website settings, the API & MCP page and the Ask a question form. Copies the questions that an image from before migration 0015 ' \
+           'received (idempotent). ' \
            'Run after setup_catalog.'
 
     @transaction.atomic
@@ -95,6 +97,14 @@ class Command(BaseCommand):
             contributor.save()
             contributor.save_revision().publish()
         self.setup_site()
+        self.copy_questions()
+
+    def copy_questions(self):
+        """The originals stay, for the earlier image. One is deleted with its question (models.delete_original)."""
+        copied = Question.objects.exclude(original=None).values('original')
+        for sent in FormSubmission.objects.filter(page__in=AskPage.objects.values('pk')).exclude(pk__in=copied).order_by('pk'):
+            question = Question.objects.create(page_id=sent.page_id, form_data=sent.form_data, original=sent)
+            Question.objects.filter(pk=question.pk).update(submit_time=sent.submit_time)  # create sets it to now.
 
     def setup_site(self):
         """Only what is still empty: editors change these in the admin."""

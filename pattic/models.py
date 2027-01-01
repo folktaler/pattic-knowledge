@@ -9,11 +9,12 @@ from django.dispatch import receiver
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.utils.text import Truncator, slugify
 from modelcluster.fields import ParentalKey
 from modelcluster.models import ClusterableModel
-from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
-from wagtail.contrib.forms.models import AbstractForm, AbstractFormField, AbstractFormSubmission
+from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.contrib.forms.models import AbstractForm, AbstractFormField, AbstractFormSubmission, FormSubmission
 from wagtail.contrib.forms.panels import FormSubmissionsPanel
 from wagtail.fields import RichTextField
 from wagtail.models import Orderable
@@ -111,6 +112,22 @@ class Contributor(EditorialRecord, index.Indexed):
             raise ValidationError({'parent': 'A contributor cannot be its own parent.'})
 
 
+class ReaderQuestionPanel(HelpPanel):
+    """The words of the reader whose question this record answers. They are shown only: a name in them must not reach the record."""
+    class BoundPanel(HelpPanel.BoundPanel):
+        @cached_property
+        def question(self):
+            if not (self.request and self.request.user.has_perm('pattic.change_question')):
+                return None
+            if self.instance.pk:
+                return Question.objects.filter(item=self.instance.pk).first()
+            asked = self.request.GET.get('question', '')  # As wagtail_hooks.AnswerView has it.
+            return Question.objects.filter(pk=asked).first() if asked.isdecimal() else None
+
+        def is_shown(self):
+            return bool(self.question)
+
+
 class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     """One question, announcement, deadline, course or concept. Fields a kind does not use stay empty."""
     kind = models.CharField(max_length=16, choices=c.Kind.choices)
@@ -159,6 +176,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         ObjectList([
             FieldRowPanel([FieldPanel('kind'), FieldPanel('status')]),
             FieldPanel('review_note', read_only=True),
+            ReaderQuestionPanel(template='pattic/admin/reader_question.html', heading='What the reader sent'),
             # The slug comes from the title, so drafts need one too.
             FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('question'), FieldPanel('body'),
             FieldPanel('law_area'), FieldPanel('sections_cited'),
@@ -484,6 +502,11 @@ class AskField(AbstractFormField):
 
 class Question(AbstractFormSubmission):
     """What a reader sent with the form at /ask/, and the record that answers it. The reader's address stays here: nothing public reads this."""
+    # Read from form_data once, when it is saved: editors can change the fields of the form afterwards.
+    text = models.TextField(blank=True, editable=False)
+    email = models.TextField(blank=True, editable=False)
+    # Where it was copied from (setup_pattic), for one that an image from before migration 0015 received.
+    original = models.OneToOneField(FormSubmission, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='+')
     item = models.OneToOneField(KnowledgeItem, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='reader_question', verbose_name='answer')
     closed = models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')
 
@@ -496,15 +519,17 @@ class Question(AbstractFormSubmission):
     def __str__(self):
         return Truncator(' '.join(self.text.split())).chars(140) or f'Question {self.pk}'
 
-    def sent(self, field_type):
-        """What is in the form's first field of this type."""
-        field = AskField.objects.filter(page=self.page_id, field_type=field_type).first()
-        return self.form_data.get(field.clean_name) or '' if field else ''
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            names = dict(AskField.objects.filter(page=self.page_id).order_by('-sort_order').values_list('field_type', 'clean_name'))  # The first of each type.
+            # One sent before the form was changed can lack today's names. Then its address is what looks like one, and the rest is the question.
+            values = [str(value) for value in self.form_data.values() if value]
+            self.email = self.form_data.get(names.get('email')) or next((value for value in values if re.fullmatch(r'\S+@\S+', value)), '')
+            self.text = self.form_data.get(names.get('multiline')) or '\n'.join(value for value in values if value != self.email)
+        super().save(*args, **kwargs)
 
-    @property
-    def text(self):
-        return self.sent('multiline')
 
-    @property
-    def email(self):
-        return self.sent('email')
+@receiver(post_delete, sender=Question)
+def delete_original(sender, instance, **kwargs):
+    """Otherwise the question and the address would stay where no screen shows them, and setup_pattic would copy them again."""
+    FormSubmission.objects.filter(pk=instance.original_id).delete()

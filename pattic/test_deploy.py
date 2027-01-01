@@ -305,6 +305,10 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
 
+    def test_questions_are_copied_again_once_the_new_image_answers(self):
+        _, output, calls = self.script('deploy.sh')
+        self.in_order(calls, 'setup_pattic', self.START + ' --no-build --wait', 'setup_pattic', 'cache.clear')
+
     LAUNCHED = {'SAYS': 'pattic.org True', 'BAD_PATH': '', 'PAGE': 'PATTIC <link href="/static/a.css"> <a href="https://github.com/folktaler/pattic-knowledge">\n'
                 '<loc>https://pattic.org/</loc>\nSitemap: https://pattic.org/knowledge-sitemap.xml'}
     CLOSED = (DEPLOY / 'pattic-knowledge.caddy').read_text()

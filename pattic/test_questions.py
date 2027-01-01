@@ -8,13 +8,15 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from wagtail.contrib.forms.models import FormSubmission
 
 from . import pdf, public
 from .management.commands.publish_drafts import EDITOR, held
-from .models import AskPage, Contributor, KnowledgeItem, Question
+from .models import AskField, AskPage, Contributor, KnowledgeItem, Question
 from .test_ask import EMAIL, QUESTION
 from .test_ingest import IngestTestCase
 
@@ -77,11 +79,49 @@ class AnswerTests(TestCase):
         response = self.client.get(self.start)
         data = filled(response)
         self.assertEqual({name: data[name] for name in ('kind', 'status', 'source', 'question', 'title', 'slug', 'asked_at')}, {
-            'kind': 'qa', 'status': 'current', 'source': 'team', 'question': ASKED, 'title': '', 'slug': '', 'asked_at': '2026-12-30 15:00'})
+            'kind': 'qa', 'status': 'current', 'source': 'team', 'question': '', 'title': '', 'slug': '', 'asked_at': '2026-12-30 15:00'})
         self.assertNotContains(response, ADDRESS)
         self.assertFalse(KnowledgeItem.objects.exists())
         self.assertEqual(self.status(), 'new')
         self.assertNotIn('source', {name for name, each in filled(self.client.get(ADD)).items() if each == 'team'})  # A record without a question.
+
+    def test_the_readers_words_stand_beside_the_answer_and_are_never_in_it(self):
+        def asked(url):
+            return ' '.join(panel.get_text(' ').split()) if (panel := page(self.client.get(url)).select_one('#reader-question')) else None
+
+        words = f'What the reader sent {ASKED} Write the question in your own words, without names of people or organisations.'
+        self.assertEqual(asked(self.start), words)
+        self.client.post(self.start, {**filled(self.client.get(self.start)), 'title': 'Is a trust liable?', 'body': 'Yes, it is.', 'action-publish': '1'})
+        item = KnowledgeItem.objects.get()
+        self.assertTrue(item.live)
+        for text in [self.client.get(item.get_absolute_url()).content.decode(), str([vars(item), *(revision.content for revision in item.revisions.all())])]:
+            self.assertNotIn('Asha', text)
+        edit = reverse('wagtailsnippets_pattic_knowledgeitem:edit', args=[item.pk])
+        self.assertEqual(asked(edit), words)
+        other = KnowledgeItem.objects.create(kind='qa', title='Another', slug='another')
+        self.assertEqual([asked(ADD), asked(reverse('wagtailsnippets_pattic_knowledgeitem:edit', args=[other.pk]))], [None, None])
+
+    def test_a_question_keeps_its_words_when_the_form_changes(self):
+        AskField.objects.filter(field_type='multiline').update(clean_name='other', field_type='singleline')
+        AskField.objects.filter(field_type='email').delete()
+        question = Question.objects.get()
+        self.assertEqual((question.text, question.email), (ASKED, ADDRESS))
+        late = self.ask('Sent before the form changed')  # As setup_pattic copies it later.
+        self.assertEqual((late.text, late.email), ('Sent before the form changed', ADDRESS))
+
+    def test_the_list_asks_for_no_form_fields_and_no_more_for_more_questions(self):
+        def queries():
+            with CaptureQueriesContext(connection) as found:
+                self.assertEqual(self.client.get(LIST).status_code, 200)
+            return [query['sql'] for query in found]
+
+        queries()  # Fills the caches.
+        one = queries()
+        for number in range(5):
+            self.ask(f'Question {number}')
+        many = queries()
+        self.assertEqual(len(many), len(one))
+        self.assertEqual([query for query in many if 'pattic_askfield' in query], [])
 
     def test_the_status_follows_the_answer(self):
         self.answer()
@@ -183,8 +223,8 @@ class AnswersAndImportTests(IngestTestCase):
         self.assertEqual(held(item, item.get_latest_revision_as_object()), EDITOR)
 
 
-class MigrationTests(TestCase):
-    """Migration 0015, on the models as they are now."""
+class EarlierQuestionTests(TestCase):
+    """Those that the site kept in Wagtail's own table before migration 0015, which setup_pattic copies, and the words of the form."""
     step = import_module('pattic.migrations.0015_questions')
 
     def setUp(self):
@@ -192,13 +232,35 @@ class MigrationTests(TestCase):
         call_command('setup_pattic', stdout=StringIO())
         self.page = AskPage.objects.get()
 
-    def test_earlier_questions_are_copied_with_their_time(self):
-        sent = FormSubmission.objects.create(page=self.page, form_data={QUESTION: ASKED, EMAIL: ADDRESS})
+    def sent(self, text=ASKED):
+        sent = FormSubmission.objects.create(page=self.page, form_data={QUESTION: text, EMAIL: ADDRESS})
         FormSubmission.objects.filter(pk=sent.pk).update(submit_time=SENT)
-        self.step.copy_submissions(apps, None)
+        return sent
+
+    def test_earlier_questions_are_copied_once_with_their_time(self):
+        self.sent()
+        call_command('setup_pattic', stdout=StringIO())
         question = public.with_status(Question.objects.all()).get()
         self.assertEqual((question.text, question.email, question.submit_time, question.status), (ASKED, ADDRESS, SENT, 'new'))
-        self.assertEqual(FormSubmission.objects.count(), 1)
+        Question.objects.update(closed=True)
+        self.sent()  # The same words at the same time, to the earlier image while the new one starts.
+        for _ in range(2):
+            call_command('setup_pattic', stdout=StringIO())
+        self.assertEqual(sorted(Question.objects.values_list('closed', flat=True)), [False, True])
+        self.assertEqual(FormSubmission.objects.count(), 2)
+
+    def test_deleting_a_question_deletes_what_the_reader_sent(self):
+        kept = self.sent('Another one')
+        for _ in range(2):
+            self.sent()
+        call_command('setup_pattic', stdout=StringIO())
+        first, second = Question.objects.exclude(original=kept)
+        self.client.force_login(get_user_model().objects.create_superuser('owner', password='x'))
+        self.client.post(reverse('wagtailsnippets_pattic_question:delete', args=[first.pk]))
+        self.client.post(f'{reverse("wagtailforms:delete_submissions", args=[self.page.pk])}?selected-submissions={second.pk}')
+        call_command('setup_pattic', stdout=StringIO())
+        self.assertEqual([question.text for question in Question.objects.all()], ['Another one'])
+        self.assertEqual(FormSubmission.objects.get(), kept)
 
     def test_only_words_that_nobody_changed_are_replaced(self):
         words = self.step.WORDS

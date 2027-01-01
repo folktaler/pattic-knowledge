@@ -19,14 +19,6 @@ WORDS = {
 }
 
 
-def copy_submissions(apps, schema_editor):
-    """What readers sent before, with the time they sent it. The originals stay where they are."""
-    Question, AskPage = apps.get_model('pattic', 'Question'), apps.get_model('pattic', 'AskPage')
-    for sent in apps.get_model('wagtailforms', 'FormSubmission').objects.filter(page__in=AskPage.objects.values('pk')).order_by('pk'):
-        question = Question.objects.create(page_id=sent.page_id, form_data=sent.form_data)
-        Question.objects.filter(pk=question.pk).update(submit_time=sent.submit_time)  # create sets it to now.
-
-
 def change_words(apps, schema_editor):
     """Of a page whose words nobody changed. Wagtail's editor opens the latest revision, so that one changes too."""
     def changed(get):
@@ -63,8 +55,11 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('form_data', models.JSONField(encoder=django.core.serializers.json.DjangoJSONEncoder)),
                 ('submit_time', models.DateTimeField(auto_now_add=True, verbose_name='submit time')),
+                ('text', models.TextField(blank=True, editable=False)),
+                ('email', models.TextField(blank=True, editable=False)),
                 ('closed', models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')),
                 ('item', models.OneToOneField(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='reader_question', to='pattic.knowledgeitem', verbose_name='answer')),
+                ('original', models.OneToOneField(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailforms.formsubmission')),
                 ('page', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to=settings.WAGTAIL_PAGE_MODEL)),
             ],
             options={
@@ -74,6 +69,5 @@ class Migration(migrations.Migration):
                 'abstract': False,
             },
         ),
-        migrations.RunPython(copy_submissions, migrations.RunPython.noop),
         migrations.RunPython(change_words, migrations.RunPython.noop),
     ]

@@ -59,9 +59,8 @@ class AnswerView(CreateView):
         return f'{super().get_add_url()}?question={self.question.pk}' if self.question else super().get_add_url()
 
     def get_initial_form_instance(self):
-        # No title: the public address is made from it, and the reader's words can name them. Current is public only once it is published.
-        return KnowledgeItem(kind=Kind.QA, status=Status.CURRENT, source=Source.TEAM, question=self.question.text,
-                             asked_at=self.question.submit_time) if self.question else super().get_initial_form_instance()
+        # Nothing of the reader's words, which can name them: ReaderQuestionPanel shows those. Current is public only once it is published.
+        return KnowledgeItem(kind=Kind.QA, status=Status.CURRENT, source=Source.TEAM, asked_at=self.question.submit_time) if self.question else super().get_initial_form_instance()
 
     def is_valid(self, form):
         if self.question and self.question.status != QuestionStatus.NEW:
