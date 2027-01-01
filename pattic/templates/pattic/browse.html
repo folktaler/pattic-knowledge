@@ -3,13 +3,26 @@
 {% block meta %}{% include 'pattic/includes/meta.html' with title=heading description=intro %}{% endblock %}
 
 {% block content %}
+{% if ask_here %}
+<div class="stage ask-band">
+  <div class="container row">
+    <div class="col-5">
+      <h1>{{ heading }}</h1>
+      <p class="text-light">{{ intro }}</p>
+      <h2 class="mt-8">Ask a question</h2>
+      <p class="text-light">Ask the community. Peers and subject-matter experts answer on the forum.</p>
+    </div>
+    <div class="col-7">{% include 'pattic/includes/ask-form.html' with page=ask_page form=ask_form %}</div>
+  </div>
+</div>
+{% endif %}
 <div class="container">
-  <header class="page-heading">
+  {% if not ask_here %}<header class="page-heading">
     <h1>{{ heading }}</h1>
     <p class="text-light">{{ intro }}{% if kind == 'deadline' %} <a href="{% url 'deadline-calendar' %}">Full calendar →</a>{% endif %}</p>
     {% if kind == 'qa' %}<a class="button" href="{% url 'ask' %}">Ask a question</a>{% endif %}
-  </header>
-  <div class="row listing mb-8">
+  </header>{% endif %}
+  <div class="row listing {% if ask_here %}mt-8 {% endif %}mb-8">
     {% include 'pattic/includes/filters.html' %}
     {% include 'pattic/includes/results.html' %}
   </div>

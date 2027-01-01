@@ -13,7 +13,7 @@ class PageSitemap(Sitemap):
     def items(self):
         kinds = set(public.items().values_list('kind', flat=True))
         return ['home', 'browse', *[path for kind, path in c.KIND_PATHS.items() if kind in kinds],
-                'deadline-calendar', 'laws', 'contributors', 'not-for-profit', 'contact', 'ask']
+                'deadline-calendar', 'laws', 'contributors', 'jobs', 'not-for-profit', 'contact', 'ask']
 
     def location(self, name):
         return reverse(name)

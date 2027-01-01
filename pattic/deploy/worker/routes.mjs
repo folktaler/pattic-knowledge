@@ -4,7 +4,7 @@
 // The word with and without its last "/", and everything below that "/".
 export const BELOW = ['answers', 'updates', 'deadlines', 'courses', 'concepts', 'law', 'contributors', 'browse', 'api', 'mcp', 'static'];
 // The word with and without its last "/", and nothing below it.
-export const PAGES = ['compliance-calendar', 'ask', 'contact', 'proudly-not-for-profit', 'saved', 'api-mcp', 'knowledge-feed'];
+export const PAGES = ['compliance-calendar', 'ask', 'contact', 'proudly-not-for-profit', 'jobs', 'saved', 'api-mcp', 'knowledge-feed'];
 export const FILES = ['/knowledge-sitemap.xml', '/robots.txt'];
 
 // The old addresses of the forum. The list and the rule are the ones of the Worker that held the route before: legacy/pattic-org-forum.js.

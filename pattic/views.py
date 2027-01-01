@@ -24,7 +24,7 @@ from web.cache import anonymous_page_cache
 from web.views import PER_PAGE, Facet, value_counts
 
 from . import choices as c
-from . import documents, newsletter, pdf, public, seo, translation
+from . import documents, menu, newsletter, pdf, public, seo, translation
 from .models import AskPage, JobListing, KnowledgeItem, LawArea
 from .public import DEFAULT_STATUSES
 from .templatetags.pattic import LANGUAGES
@@ -130,7 +130,8 @@ def filtered_items(request, base, kind='', skip=()):
     return results, {'query': query, 'facets': facets, 'filtered': bool(query or changed or any(selected.values()))}
 
 
-def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html', extra=None):
+def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html', extra=None, first=dict):
+    """first: gives what only the first page of the whole list has, without a search or a filter."""
     results, context = filtered_items(request, base, kind, skip)
     query = context['query']
     if search.wants_suggestions(request):
@@ -149,33 +150,42 @@ def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html',
     results = {'relevance': lambda: ranked(results, query), 'due': lambda: public.by_due_date(results),
                'open': lambda: public.over_last(results), 'newest': lambda: public.newest(results)}[sort]()
     plural, text = KINDS.get(shown, ('Browse', 'Answers, announcements, deadlines, courses and concepts.'))
+    results = Paginator(results, PER_PAGE).get_page(request.GET.get('page'))
     return render(request, template, {
         **context, 'kind': shown, 'heading': plural, 'intro': INTROS.get(shown, text if not shown else text + '.'),
         'nav_path': reverse(c.KIND_PATHS[shown]) if shown else '',
         'form_action': reverse('browse') if kind else '',
         'default_sort': sorts[0][0], 'sort': sort, 'sorts': sorts,
         'default_statuses': set(selected['status']) == set(DEFAULT_STATUSES),
-        'results': Paginator(results, PER_PAGE).get_page(request.GET.get('page')), **(extra or {})})
+        'results': results, **(extra or {}), **(first() if results.number == 1 and not context['filtered'] else {})})
+
+
+def ask_page():
+    """The form in Wagtail once the two keys of Turnstile are set, or else nothing: PATTIC's Tally form then takes its place."""
+    return AskPage.objects.live().first() if newsletter.site_key() else None
 
 
 def browse(request, kind=''):
-    return item_list(request, public.items(), kind=kind)
+    def ask_first():
+        page = ask_page()
+        return {'ask_here': True, 'ask_page': page, 'ask_form': page and page.get_form(page=page, user=request.user),
+                'turnstile_site_key': newsletter.site_key()}
+    return item_list(request, public.items(), kind=kind, first=ask_first if kind == c.Kind.QA else dict)
 
 
 @anonymous_page_cache(600)
 def home(request):
     items = public.items()
     current = public.with_details(items.filter(status=c.Status.CURRENT))
-    counts = value_counts('kind')(items.filter(status__in=DEFAULT_STATUSES))  # As the Type filter of /browse/.
+    counts = menu.counts()['kinds']
     return render(request, 'pattic/home.html', {
         'due': public.by_due_date(current.filter(kind=c.Kind.DEADLINE, next_due__isnull=False))[:5],
         'answers': public.newest(current.filter(kind=c.Kind.QA, answered_at__isnull=False))[:4],
         'announcements': public.newest(current.filter(kind=c.Kind.ANNOUNCEMENT))[:3],
-        'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts[k]} for k, label in HERO_COUNTS.items()],
+        'counts': [{'url': reverse(c.KIND_PATHS[k]), 'label': label, 'number': counts.get(k, 0)} for k, label in HERO_COUNTS.items()],
         'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
-        'jobs': JobListing.open_now()[:6],
         'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(), 'portal': newsletter.portal(),
         'ld': seo.website(request),
     })
@@ -298,6 +308,10 @@ def law(request, slug):
         'law': area, 'breadcrumbs': seo.breadcrumbs(request, ('Laws', 'laws'), (area.name, 'law', area.slug))})
 
 
+def jobs(request):
+    return render(request, 'pattic/jobs.html', {'jobs': JobListing.open_now()})
+
+
 def saved(request):
     return render(request, 'pattic/saved.html')
 
@@ -313,8 +327,7 @@ def contact(request):
 # Without a CSRF token, as below: Turnstile's token does that work, and nothing depends on who is signed in.
 @csrf_exempt
 def ask(request):
-    """The form in Wagtail once the two keys of Turnstile are set, or else PATTIC's Tally form."""
-    page = AskPage.objects.live().first() if newsletter.site_key() else None
+    page = ask_page()
     return page.serve(request) if page else render(request, 'pattic/ask.html')
 
 

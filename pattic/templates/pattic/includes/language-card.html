@@ -1,5 +1,5 @@
 {% load pattic %}<section class="card" aria-labelledby="lang-card">
   <h2 id="lang-card">Read this page in</h2>
-  {% languages 'card' as few %}<p class="hstack gap-2">{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button>{% endfor %}<button type="button" class="link" popovertarget="languages">{{ few.more }} more</button></p>
+  {% languages 'card' as few %}<p class="hstack gap-2">{% for code, name in few.named %}<button type="button" class="link notranslate" translate="no" lang="{{ code }}" data-language="{{ code }}">{{ name }}</button>{% endfor %}<button type="button" class="link" data-open-languages>{{ few.more }} more</button></p>
   <p class="text-light"><small>Translated by Google Translate, as in the PATTIC Library.</small></p>
 </section>

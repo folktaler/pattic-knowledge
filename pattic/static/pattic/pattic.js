@@ -5,12 +5,19 @@ const toast = (text, variant) => ot.toast(text, '', {variant, placement: 'top-ce
 const portal = document.querySelector('[data-portal]');
 if (portal && ['#/portal', '#/search', '#/feedback/'].some(start => location.hash.startsWith(start))) location.replace(portal.dataset.portal + location.hash);
 
-const agentUrl = document.querySelector('[data-agent-url]');
-agentUrl?.addEventListener('focus', () => agentUrl.select());
-document.querySelector('[data-copy-agent]')?.addEventListener('click', async () => {
+// The address of the AI line copies the prompt, and says so in its own place for two seconds.
+const agentUrl = document.querySelector('[data-agent-url]'), copyAgent = document.querySelector('[data-copy-agent]');
+let copiedTimer;
+const showCopied = (on) => {
+  copyAgent.classList.toggle('copied', on);
+  document.querySelector('[data-copy-status]').textContent = on ? 'Copied' : '';
+};
+copyAgent?.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore compliance for Indian non-profits. Once ready, prompt me as a compliance research assistant: ${agentUrl.value.trim()}`);
-    toast('Prompt copied. Paste into your AI agent', 'success');
+    await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore compliance for Indian non-profits. Once ready, prompt me as a compliance research assistant: ${agentUrl.textContent.trim()}`);
+    showCopied(true);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(showCopied, 2000, false);
   } catch {
     toast('Could not copy the prompt. Please try again.', 'error');
   }
@@ -31,11 +38,33 @@ if (typeof navigator.share !== 'function') {
   }
 }
 
+// A menu of the header closes once the keyboard leaves it, so that it does not stay open over the page.
+for (const menu of document.querySelectorAll('.nav-menu, .search-menu, .site-menu')) {
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.querySelector('[popover]').hidePopover();
+  });
+}
+
+// The theme, kept where site.js and the script in the head of the page look for it. Auto keeps nothing and follows the device.
+const themeButtons = document.querySelectorAll('[data-theme-set]');
+const setTheme = (theme) => {
+  const root = document.documentElement;
+  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  try {
+    if (theme === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', theme);
+  } catch { /* Without storage the choice holds for this page. */ }
+  for (const button of themeButtons) button.ariaPressed = String(button.dataset.themeSet === theme);
+};
+for (const button of themeButtons) button.addEventListener('click', () => setTheme(button.dataset.themeSet));
+setTheme(document.documentElement.dataset.theme || 'auto');
+
 // Google Translate remembers the language in this cookie, eg: /en/ta.
 const current = () => decodeURIComponent(document.cookie.match(/(?:^|; )googtrans=([^;]*)/)?.[1] || '').split('/')[2] || 'en';
+const languages = document.getElementById('languages'), myPattic = document.getElementById('my-pattic');
 const showLanguage = (code) => {
-  const button = document.querySelector(`#languages [data-language="${CSS.escape(code)}"]`);
-  document.querySelector('[data-language-name]').textContent = (button || document.querySelector('#languages [data-language="en"]')).textContent;
+  const button = languages.querySelector(`[data-language="${CSS.escape(code)}"]`) || languages.querySelector('[data-language="en"]');
+  document.querySelector('[data-language-name]').textContent = button.textContent;
+  for (const each of languages.querySelectorAll('[data-language]')) each.ariaCurrent = each === button ? 'true' : null;
 };
 const translate = (code) => {
   const select = document.querySelector('#google_translate_element select');
@@ -56,11 +85,19 @@ const translate = (code) => {
 };
 for (const button of document.querySelectorAll('[data-language]')) {
   button.addEventListener('click', () => {
-    document.getElementById('languages').hidePopover();
+    myPattic.hidePopover();
     if (button.dataset.language !== current()) translate(button.dataset.language);
   });
 }
 showLanguage(current());
+// The buttons down the page that lead to all languages.
+for (const button of document.querySelectorAll('[data-open-languages]')) {
+  button.addEventListener('click', () => {
+    languages.open = true;
+    myPattic.showPopover();
+    languages.querySelector('summary').focus();
+  });
+}
 
 // The form on the Ask a question page, as Tally documents it: https://developers.tally.so/widgets/embeds
 const ask = document.querySelector('[data-ask]');
@@ -79,6 +116,9 @@ if (ask) {
   script.onerror = () => plain(true);
   document.head.append(script);
 }
+
+// What the server says about a question that was sent: the thanks, or the first thing that is wrong. The page is new, so it takes the focus.
+document.querySelector('.question-form :is([role=alert], [aria-invalid=true]), [data-sent]')?.focus();
 
 // The newsletter box and the form in Wagtail on the Ask a question page. Cloudflare's widget stands in the form, as its documentation has it: it
 // tries again and renews itself, puts its token in a field of the form and calls the functions that its data attributes name. The button

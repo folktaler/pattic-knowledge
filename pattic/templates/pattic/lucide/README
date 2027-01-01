@@ -1,0 +1,2 @@
+Icons of Lucide (https://lucide.dev), copied unchanged from lucide-static 1.96.0. Licence: ISC, in part MIT, in LICENSE beside this file.
+To swap an icon, copy another SVG of that package here and name it in pattic/menu.py or in the header of pattic/base.html.
