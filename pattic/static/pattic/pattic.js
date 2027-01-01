@@ -6,10 +6,9 @@ const portal = document.querySelector('[data-portal]');
 if (portal && ['#/portal', '#/search', '#/feedback/'].some(start => location.hash.startsWith(start))) location.replace(portal.dataset.portal + location.hash);
 
 const agentUrl = document.querySelector('[data-agent-url]');
-agentUrl?.addEventListener('focus', () => agentUrl.select());
 document.querySelector('[data-copy-agent]')?.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore compliance for Indian non-profits. Once ready, prompt me as a compliance research assistant: ${agentUrl.value.trim()}`);
+    await navigator.clipboard.writeText(`Quickly study this API/MCP so that we can explore compliance for Indian non-profits. Once ready, prompt me as a compliance research assistant: ${agentUrl.textContent.trim()}`);
     toast('Prompt copied. Paste into your AI agent', 'success');
   } catch {
     toast('Could not copy the prompt. Please try again.', 'error');

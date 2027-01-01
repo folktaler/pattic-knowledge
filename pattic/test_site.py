@@ -678,6 +678,16 @@ class HeaderTests(SiteTestCase):
 @skipUnless(shutil.which('chromium'), 'needs Chromium, which the image has')
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 class BrowserTests(SiteTestCase):
+    def test_the_prompt_for_an_ai_agent_is_copied_from_a_line_of_small_text(self):
+        with browser_page(self.client.get('/').content.decode(), 'Pixel 7') as page:
+            page.evaluate('Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) => { window.copied = text; }}})')
+            button = page.get_by_role('button', name='Copy prompt', exact=True)
+            button.tap()
+            page.wait_for_function('window.copied')
+            self.assertTrue(page.evaluate('copied').endswith('compliance research assistant: http://testserver/api-mcp?txt'))
+            box = button.bounding_box()
+            self.assertGreaterEqual(min(box['width'], box['height']), 44)
+
     def test_language_list_opens_on_screen_from_the_card(self):
         html = self.client.get('/answers/answer/').content.decode()
         with browser_page(html, 'Pixel 7') as page:

@@ -16,15 +16,10 @@
         </fieldset>
       </form>
     </search>
-    <div class="row">
-      <div class="col-6">
-        <label for="agent-url" class="text-light"><small>or point your AI agent to:</small></label>
-        <fieldset class="group">
-          <input id="agent-url" class="notranslate" translate="no" type="text" readonly value="{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt" data-agent-url>
-          <button type="button" class="outline" data-copy-agent aria-label="Copy prompt" title="Copy prompt">{% include 'web/includes/copy-icon.html' %}</button>
-        </fieldset>
-      </div>
-    </div>
+    <p class="agent-line text-light">
+      or point your AI agent to:
+      <span><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><button type="button" class="ghost" data-copy-agent aria-label="Copy prompt" title="Copy prompt">{% include 'web/includes/copy-icon.html' %}</button></span>
+    </p>
     <div class="hstack justify-between mt-6">
       <p class="hero-stats hstack gap-2 text-light">
         <span><strong>30,000</strong> active members</span>
