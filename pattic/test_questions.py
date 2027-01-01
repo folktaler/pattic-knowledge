@@ -13,6 +13,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from wagtail.contrib.forms.models import FormSubmission
+from wagtail.models import ModelLogEntry
 
 from . import pdf, public
 from .management.commands.publish_drafts import EDITOR, held
@@ -153,6 +154,16 @@ class AnswerTests(TestCase):
             self.assertEqual(sorted(text for row in rows for text in ('Another one', ASKED) if text in row.get_text()), texts, status)
         self.client.post(self.edit, {})
         self.assertEqual(self.status(), 'new')
+
+    def test_the_history_holds_none_of_the_readers_words(self):
+        self.assertIn(ASKED, page(self.client.get(LIST)).select_one('tbody tr').get_text())
+        self.client.post(self.edit, {'closed': 'on'})
+        self.client.post(reverse('wagtailsnippets_pattic_question:delete', args=[self.question.pk]))
+        self.assertFalse(Question.objects.exists())
+        name = f'Question {self.question.pk}'
+        self.assertEqual(list(ModelLogEntry.objects.filter(content_type__model='question').order_by('pk').values_list('action', 'label')),
+                         [('wagtail.edit', name), ('wagtail.delete', name)])
+        self.assertNotIn('Asha', str(ModelLogEntry.objects.values_list('label', 'data')))
 
     def test_a_second_answer_to_the_same_question_is_not_saved_and_not_lost(self):
         data = filled(self.client.get(self.start))

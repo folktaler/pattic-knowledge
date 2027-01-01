@@ -142,7 +142,7 @@ class QuestionViewSet(SnippetViewSet):
     model = Question
     icon = 'help'
     copy_view_enabled = False
-    list_display = ['__str__', Column('email', label='Email'), DateColumn('submit_time', label='Sent', sort_key='submit_time'),
+    list_display = ['excerpt', Column('email', label='Email'), DateColumn('submit_time', label='Sent', sort_key='submit_time'),
                     StatusTagColumn('status', label='Status', accessor=lambda question: QuestionStatus(question.status).label,
                                     primary=lambda question: question.status == QuestionStatus.PUBLISHED)]
     filterset_class = QuestionFilterSet

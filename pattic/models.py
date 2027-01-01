@@ -517,7 +517,11 @@ class Question(AbstractFormSubmission):
         verbose_name_plural = 'questions'
 
     def __str__(self):
-        return Truncator(' '.join(self.text.split())).chars(140) or f'Question {self.pk}'
+        return f'Question {self.pk}'  # Wagtail's history keeps this after the question is deleted, so none of the reader's words.
+
+    def excerpt(self):
+        return Truncator(' '.join(self.text.split())).chars(140) or str(self)
+    excerpt.short_description = 'question'
 
     def save(self, *args, **kwargs):
         if self._state.adding:
