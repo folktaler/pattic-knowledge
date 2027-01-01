@@ -36,7 +36,7 @@ def counts():
 
 
 def groups(path, nav_path=''):
-    """The menus of the bar and the group of My PATTIC, with the page at path marked in them: 'page' for itself, 'true' for the list or the
+    """The menus of the bar, the group of My PATTIC and the mark of Q&A, with the page at path marked in them: 'page' for itself, 'true' for the list or the
     area that it belongs to.
     nav_path is that of the list a view names, for a page whose own address does not say it, eg: /browse/?kind=qa."""
     found = counts()
@@ -47,7 +47,6 @@ def groups(path, nav_path=''):
 
     menus = [
         ('knowledge', 'book-open', 'Library', 'Answers and explanations', [
-            ('circle-question-mark', 'Q&A', reverse('answers'), some(c.Kind.QA, 'questions, with answers from experts')),
             # Not while there are none to read.
             *([('lightbulb', 'Concepts', reverse('concepts'), 'The law in plain words')] if found['kinds'].get(c.Kind.CONCEPT) else []),
             ('graduation-cap', 'Courses and handbooks', reverse('courses'), some(c.Kind.COURSE, 'training sessions, videos and handbooks')),
@@ -67,10 +66,11 @@ def groups(path, nav_path=''):
             ('briefcase', 'Jobs', reverse('jobs'), 'Finance jobs at non-profits'),
         ]),
     ]
-    urls = [url for *_, rows in menus for _, _, url, _ in rows]
+    answers = reverse('answers')  # Not in a menu: the bar has it.
+    urls = [answers, *(url for *_, rows in menus for _, _, url, _ in rows)]
     here = next((max(above, key=len) for page in (path, nav_path) if (above := [url for url in urls if page.startswith(url)])), '')
     *bar, mine = [{'id': key, 'icon': icon, 'label': label, 'kicker': kicker, 'current': here in [url for _, _, url, _ in rows],
                    'rows': [{'icon': sign, 'name': name, 'url': url, 'line': line, 'away': url.startswith('https:'),
                              'current': ('page' if url == path else 'true') if url == here else ''} for sign, name, url, line in rows]}
                   for key, icon, label, kicker, rows in menus]
-    return {'bar': bar, 'mine': mine}
+    return {'bar': bar, 'mine': mine, 'qa': ('page' if path == answers else 'true') if here == answers else ''}

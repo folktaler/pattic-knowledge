@@ -117,6 +117,9 @@ if (ask) {
   document.head.append(script);
 }
 
+// What the server says about a question that was sent: the thanks, or the first thing that is wrong. The page is new, so it takes the focus.
+document.querySelector('.question-form :is([role=alert], [aria-invalid=true]), [data-sent]')?.focus();
+
 // The newsletter box and the form in Wagtail on the Ask a question page. Cloudflare's widget stands in the form, as its documentation has it: it
 // tries again and renews itself, puts its token in a field of the form and calls the functions that its data attributes name. The button
 // is disabled while there is no token, and a token works once.

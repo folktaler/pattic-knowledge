@@ -415,16 +415,15 @@ class OverTests(SiteTestCase):
 
 
 class OtherPageTests(SiteTestCase):
-    def test_a_question_can_be_asked_from_the_header_and_where_a_search_ends(self):
+    def test_a_question_can_be_asked_on_the_list_of_answers_and_where_a_search_ends(self):
         button = '<a class="button" href="/ask/">Ask a question</a>'
-        for url, count in [('/', 0), ('/answers/', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
+        for url, count in [('/', 0), ('/answers/', 0), ('/browse/?kind=qa', 1), ('/answers/?q=fcra', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
-            for place in ['class="button ghost tool ask"', 'class="button menu-ask"']:
-                self.assertContains(page, place, 1, msg_prefix=url)
+            self.assertContains(page, '<a class="button ghost tool qa" href="/answers/"', 1, msg_prefix=url)
             self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
-        self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 4)  # And in the footer and on the card.
+        self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 2)  # In the footer and on the card.
 
     def test_the_question_page_has_a_link_for_readers_without_scripts(self):
         self.assertContains(self.client.get('/ask/'), new_tab('<a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>', ''),
@@ -649,8 +648,7 @@ class HeaderTests(SiteTestCase):
     def test_the_three_menus_and_what_they_count(self):
         found = self.menus('/contact/')
         self.assertEqual(found, {
-            'Library': {'Q&A': ('/answers/', '1 questions, with answers from experts'),
-                        'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
+            'Library': {'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
                         'Announcements': ('/updates/', '1 changes in law and rules')},
             'Calendar': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
                          'All deadlines': ('/deadlines/', '1 filings, the next due first')},
@@ -663,14 +661,14 @@ class HeaderTests(SiteTestCase):
         KnowledgeItem.objects.filter(slug='trust').update(live=True)
         cache.clear()  # Ten minutes later.
         for place in ['nav .nav-menu', '.menu-nav > details']:
-            self.assertEqual([*self.menus('/contact/', place)['Library'].items()][1], ('Concepts', ('/concepts/', 'The law in plain words')))
+            self.assertEqual([*self.menus('/contact/', place)['Library'].items()][0], ('Concepts', ('/concepts/', 'The law in plain words')))
 
     def test_every_word_of_the_header_has_an_icon_that_screen_readers_pass_over(self):
         LawArea.objects.create(name='New law', slug='new-law')
         self.item('qa', 'About the new law', 'about-new', law_area=LawArea.objects.get(slug='new-law'))
         cache.clear()
         header = BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select_one('.site-header')
-        for part in header.select('.tool, .menu-row, summary, .ask, .menu-ask, search button'):
+        for part in header.select('.tool, .menu-row, summary, search button'):
             with self.subTest(part=part.get_text(' ', strip=True)):
                 self.assertIn('lucide', part.svg['class'])
         self.assertEqual({icon.get('aria-hidden') for icon in header.select('svg')}, {'true'})
@@ -700,13 +698,13 @@ class HeaderTests(SiteTestCase):
             self.assertEqual((place.form['action'], place.input['name'], place.input['value'], place.input['data-suggest']),
                              ('/browse/', 'q', 'fcra', '/browse/suggest/'))
 
-    def test_asking_stands_after_the_search_and_before_the_menus(self):
-        header = BeautifulSoup(self.client.get('/ask/').content, 'html.parser').select_one('.site-header')
-        ask = header.select_one('.ask')
-        self.assertEqual((ask['href'], ask['aria-label'], ask.get_text(strip=True), ask['aria-current']), ('/ask/', 'Ask a question', 'Question', 'page'))
-        self.assertTrue(ask.select_one('.lucide-badge-question-mark'))
-        self.assertEqual([each.get_text(strip=True) for each in header.select('.hstack > .search-menu .word, .ask, nav[aria-label=Main] .word, .header-tools .word')],
-                         ['Search', 'Question', 'Library', 'Calendar', 'Laws', 'My PATTIC'])
+    def test_q_and_a_stands_after_the_search_and_before_the_menus(self):
+        header = BeautifulSoup(self.client.get('/contact/').content, 'html.parser').select_one('.site-header')
+        link = header.select_one('.qa')
+        self.assertEqual((link['href'], link.get_text(strip=True), link.get('aria-label')), ('/answers/', 'Q&A', None))
+        self.assertTrue(link.select_one('.lucide-badge-question-mark'))
+        self.assertEqual([each.get_text(strip=True) for each in header.select('.hstack > .search-menu .word, .qa, nav[aria-label=Main] .word, .header-tools .word')],
+                         ['Search', 'Q&A', 'Library', 'Calendar', 'Laws', 'My PATTIC'])
 
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
         LawArea.objects.create(name='Empty law', slug='empty-law')
@@ -715,16 +713,17 @@ class HeaderTests(SiteTestCase):
 
     def test_this_page_is_marked(self):
         for url, group, row, value in [
-                ('/answers/', 'Library', '/answers/', 'page'), ('/answers/answer/', 'Library', '/answers/', 'true'),
-                ('/browse/?kind=qa', 'Library', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
+                ('/answers/', 'Q&A', '/answers/', 'page'), ('/answers/answer/', 'Q&A', '/answers/', 'true'),
+                ('/browse/?kind=qa', 'Q&A', '/answers/', 'true'), ('/updates/', 'Library', '/updates/', 'page'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
                 ('/compliance-calendar/', 'Calendar', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
                 ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/', 'My PATTIC', '/contributors/', 'page'),
                 ('/contributors/asha-rao/', 'My PATTIC', '/contributors/', 'true'), ('/jobs/', 'My PATTIC', '/jobs/', 'page'),
                 ('/', None, None, None), ('/browse/', None, None, None), ('/contact/', None, None, None)]:
             with self.subTest(url=url):
                 header = BeautifulSoup(self.client.get(url).content, 'html.parser').select_one('.site-header')
-                places = 0 if not group else 1 if group == 'My PATTIC' else 2  # The phone's menu has the others once more.
-                self.assertEqual([button.get_text(strip=True) for button in header.select(':is(button, summary)[aria-current=true]')], [group] * places)
+                places = 0 if not group else 1 if group in ('My PATTIC', 'Q&A') else 2  # The phone's menu has the others once more.
+                self.assertEqual([button.get_text(strip=True) for button in header.select(':is(button, summary)[aria-current=true]')],
+                                 [group] * (places if group != 'Q&A' else 0))
                 self.assertEqual([(link['href'], link['aria-current']) for link in header.select('a[aria-current]')], [(row, value)] * places)
 
     def test_the_counts_are_read_once_for_all_pages(self):
@@ -784,20 +783,20 @@ class BrowserTests(SiteTestCase):
             opened.wait_for()
             page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "true"')
             page.keyboard.press('Tab')
-            self.assertEqual(page.evaluate('document.activeElement.getAttribute("href")'), '/answers/')
+            self.assertEqual(page.evaluate('document.activeElement.getAttribute("href")'), '/courses/')
             page.keyboard.press('Escape')
             page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "false"')
             self.assertEqual((state(), button.evaluate('(each) => each === document.activeElement')), ((0, 'false'), True))
             button.press('Enter')
             opened.wait_for()
-            for _ in range(4):  # Past its three rows.
+            for _ in range(3):  # Past its two rows.
                 page.keyboard.press('Tab')
             page.wait_for_function('document.querySelector("[popovertarget=menu-knowledge]").ariaExpanded === "false"')
             self.assertEqual((state(), page.evaluate('document.activeElement.getAttribute("popovertarget")')), ((0, 'false'), 'menu-deadlines'))
 
     def test_header_menus_are_on_screen_and_large_enough_for_a_finger(self):
         html = self.client.get('/answers/').content.decode()
-        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic']), ('Pixel 7', ['search-panel', 'site-menu', 'my-pattic'])]:
+        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic']), ('Pixel 7', ['search-panel', 'menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic'])]:
             with browser_page(html, device) as page:
                 for name in names:
                     with self.subTest(name=name):
@@ -834,18 +833,35 @@ class BrowserTests(SiteTestCase):
             page.wait_for_function('document.activeElement.getAttribute("popovertarget") === "search-panel"')
             self.assertEqual(page.locator('#search-panel:popover-open').count(), 0)
 
-    def test_asking_is_always_in_the_bar_or_in_the_menu_and_the_search_shows_once(self):
-        with browser_page(self.client.get('/answers/').content.decode()) as page:
-            shown = lambda selector: page.locator(selector).evaluate('(each) => getComputedStyle(each).display !== "none"')
-            for width, button, bar in [(320, True, False), (360, True, True), (600, True, True), (601, False, True), (1024, False, True), (1440, False, True)]:
+    def test_the_bar_has_every_menu_on_one_line_from_360_pixels(self):
+        with browser_page(self.client.get('/answers/answer/').content.decode()) as page:
+            for width, search, field, menus, one in [(320, True, False, False, True), (359, True, False, False, True), (360, True, False, True, False),
+                                                     (390, True, False, True, False), (767, True, False, True, False), (768, False, True, True, False),
+                                                     (900, False, True, True, False), (901, False, True, True, False), (1440, False, True, True, False)]:
                 with self.subTest(width=width):
                     page.set_viewport_size({'width': width, 'height': 800})
-                    self.assertEqual([shown(each) for each in ['.search-menu', '.site-header > .hstack > search', '.site-header .ask', '.menu-ask']],
-                                     [button, not button, bar, not bar])
+                    shown, tops, small, cut = page.evaluate('''() => {
+                        const shown = (selector) => document.querySelector(selector).checkVisibility();
+                        const tools = [...document.querySelectorAll('.site-header .tool')].filter((each) => each.checkVisibility());
+                        return [['.search-menu > button', '#site-search', '[popovertarget=menu-laws]', '.site-menu > button', '.qa', '[popovertarget=my-pattic]'].map(shown),
+                                new Set(tools.map((each) => Math.round(each.getBoundingClientRect().top))).size,
+                                tools.filter((each) => Math.min(each.offsetWidth, each.offsetHeight) < 44 && innerWidth <= 900).length,
+                                tools.filter((each) => each.querySelector('.word').scrollWidth > each.querySelector('.word').clientWidth).length]}''')
+                    self.assertEqual((shown, tops, small, cut), ([search, field, menus, one, True, True], 1, 0, 0))
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+
+    def test_a_phones_menus_are_as_wide_as_the_screen_and_one_is_open_at_a_time(self):
+        with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:
+            opened = lambda: page.evaluate('[...document.querySelectorAll(":popover-open")].map((each) => [each.id, each.offsetWidth === document.documentElement.clientWidth])')
+            for name in ['menu-knowledge', 'menu-laws', 'my-pattic', 'search-panel']:
+                page.locator(f'[popovertarget={name}]').tap()
+                self.assertEqual(opened(), [[name, True]])
+            page.touchscreen.tap(200, 700)
+            self.assertEqual(opened(), [])
 
     def test_the_groups_of_the_phone_menu_open_one_by_one_and_fit_the_screen_when_closed(self):
         with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:
+            page.set_viewport_size({'width': 320, 'height': 568})  # Wider phones have the three in the bar.
             page.locator('[popovertarget=site-menu]').tap()
             page.locator('#site-menu:popover-open').wait_for()
             shown = lambda: page.locator('#site-menu .menu-row').evaluate_all('(rows) => rows.filter((row) => row.checkVisibility()).length')

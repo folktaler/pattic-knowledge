@@ -35,7 +35,7 @@
         <button type="button" popovertarget="search-panel" class="ghost tool" aria-expanded="false">{% lucide 'search' %}<span class="word">Search</span></button>
         <div popover id="search-panel"><search aria-label="Site">{% include 'pattic/includes/header-search.html' with input_id='panel-search' focus=True %}</search></div>
       </ot-dropdown>
-      {% url 'ask' as ask_url %}<a class="button ghost tool ask" href="{{ ask_url }}" aria-label="Ask a question"{% if request.path == ask_url %} aria-current="page"{% endif %}>{% lucide 'badge-question-mark' %}<span class="word">Question</span></a>
+      <a class="button ghost tool qa" href="{% url 'answers' %}"{% if menus.qa %} aria-current="{{ menus.qa }}"{% endif %}>{% lucide 'badge-question-mark' %}<span class="word">Q&amp;A</span></a>
       <nav aria-label="Main">
         <ul class="unstyled hstack">
           {% for group in menus.bar %}
@@ -56,7 +56,6 @@
         <button type="button" popovertarget="site-menu" class="ghost tool" aria-expanded="false">{% lucide 'menu' %}<span class="word">Menu</span></button>
         <div popover id="site-menu">
           <nav class="menu-nav" aria-label="Menu">
-            <a class="button menu-ask" href="{% url 'ask' %}">{% lucide 'badge-question-mark' %}Ask a question</a>
             {% for group in menus.bar %}<details>
               <summary{% if group.current %} aria-current="true"{% endif %}>{% lucide group.icon %}<span id="heading-{{ group.id }}">{{ group.label }}</span></summary>
               {% include 'pattic/includes/menu-rows.html' with heading='heading' %}

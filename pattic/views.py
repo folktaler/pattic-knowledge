@@ -130,7 +130,8 @@ def filtered_items(request, base, kind='', skip=()):
     return results, {'query': query, 'facets': facets, 'filtered': bool(query or changed or any(selected.values()))}
 
 
-def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html', extra=None):
+def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html', extra=None, first=dict):
+    """first: gives what only the first page of the whole list has, without a search or a filter."""
     results, context = filtered_items(request, base, kind, skip)
     query = context['query']
     if search.wants_suggestions(request):
@@ -149,17 +150,27 @@ def item_list(request, base, *, kind='', skip=(), template='pattic/browse.html',
     results = {'relevance': lambda: ranked(results, query), 'due': lambda: public.by_due_date(results),
                'open': lambda: public.over_last(results), 'newest': lambda: public.newest(results)}[sort]()
     plural, text = KINDS.get(shown, ('Browse', 'Answers, announcements, deadlines, courses and concepts.'))
+    results = Paginator(results, PER_PAGE).get_page(request.GET.get('page'))
     return render(request, template, {
         **context, 'kind': shown, 'heading': plural, 'intro': INTROS.get(shown, text if not shown else text + '.'),
         'nav_path': reverse(c.KIND_PATHS[shown]) if shown else '',
         'form_action': reverse('browse') if kind else '',
         'default_sort': sorts[0][0], 'sort': sort, 'sorts': sorts,
         'default_statuses': set(selected['status']) == set(DEFAULT_STATUSES),
-        'results': Paginator(results, PER_PAGE).get_page(request.GET.get('page')), **(extra or {})})
+        'results': results, **(extra or {}), **(first() if results.number == 1 and not context['filtered'] else {})})
+
+
+def ask_page():
+    """The form in Wagtail once the two keys of Turnstile are set, or else nothing: PATTIC's Tally form then takes its place."""
+    return AskPage.objects.live().first() if newsletter.site_key() else None
 
 
 def browse(request, kind=''):
-    return item_list(request, public.items(), kind=kind)
+    def ask_first():
+        page = ask_page()
+        return {'ask_here': True, 'ask_page': page, 'ask_form': page and page.get_form(page=page, user=request.user),
+                'turnstile_site_key': newsletter.site_key()}
+    return item_list(request, public.items(), kind=kind, first=ask_first if kind == c.Kind.QA else dict)
 
 
 @anonymous_page_cache(600)
@@ -316,8 +327,7 @@ def contact(request):
 # Without a CSRF token, as below: Turnstile's token does that work, and nothing depends on who is signed in.
 @csrf_exempt
 def ask(request):
-    """The form in Wagtail once the two keys of Turnstile are set, or else PATTIC's Tally form."""
-    page = AskPage.objects.live().first() if newsletter.site_key() else None
+    page = ask_page()
     return page.serve(request) if page else render(request, 'pattic/ask.html')
 
 

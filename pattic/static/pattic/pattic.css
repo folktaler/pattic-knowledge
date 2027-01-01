@@ -107,6 +107,13 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   .on-dark { display: block; }
 }
 
+/* The Q&A page opens with the form. The next part of the page follows it. */
+.ask-band {
+  padding-block: var(--space-10) var(--space-8);
+
+  :is(.question-form, .ask-form) { margin-block-end: 0; }
+}
+
 .site-header {
   background: light-dark(var(--card), var(--background));
 
@@ -169,8 +176,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 #site-menu { width: min(22rem, calc(100vw - 2rem)); }
 .site-menu .menu-nav {
   padding: var(--space-4) var(--space-2) var(--space-3);
-
-  > .menu-ask { display: flex; min-height: 44px; margin: 0 var(--space-3) var(--space-3); }
   details { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
   details[open] > summary { border: 0; }
   details > .menu-rows { margin: 0 0 var(--space-3); }
@@ -326,21 +331,32 @@ button.link {
   .ask-form:not(.plain) > a { display: inline-flex; }
 }
 
-@media (min-width: 901px) {
+/* The narrowest phones have the three menus in one, for there is no room for all in the bar. */
+@media (min-width: 360px) {
   .site-menu { display: none; }
+  .site-header > .hstack > nav { display: block; }
 }
 /* The search stands beside the logo: the field itself, or on a phone a button that opens it across the screen. */
-@media (min-width: 601px) {
+@media (min-width: 768px) {
   .search-menu { display: none; }
   .site-header > .hstack > search { display: block; }
 }
 #search-panel {
-  inset-inline: var(--container-pad) !important;  /* oat.js sets its place inline, at the button. */
-  width: auto;
   margin-block-start: var(--space-3);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--container-pad);
 
   search { max-width: none; }
+}
+/* On a phone every panel is as wide as the screen. */
+@media (max-width: 767px) {
+  :is(.nav-menu, .search-menu) > :is([popover], #menu-laws) {
+    inset-inline: 0 !important;  /* oat.js sets its place inline, at the button. */
+    width: auto;
+    max-width: none;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .nav-menu #menu-laws .menu-rows { grid-template-columns: 1fr; }
 }
 /* Google's bar of a translated page lies over the top 40 px, and its script moves the body down by that. */
 body[style*="top: 40px"] {
@@ -398,44 +414,45 @@ body[style*="top: 40px"] {
   .site-header > .hstack { gap: var(--space-3); }
 }
 
-@media (max-width: 480px) {
-  /* The logo, My PATTIC and the menu on one line. */
+/* On a phone the logo and the words of the bar share one line, evenly apart. */
+@media (max-width: 767px) {
   .site-header {
-    > .hstack { gap: var(--space-2); }
-    .header-tools { gap: 0; margin-inline-end: 0; }
+    > .hstack { flex-wrap: nowrap; justify-content: space-between; gap: 0; padding-inline-end: var(--space-2); }
+    .brand { flex: none; margin-inline-end: var(--space-2); }
+    > .hstack > nav, > .hstack > nav > ul, .header-tools { display: contents; }
+    :is(.search-menu, .nav-menu, .site-menu, .qa, nav > ul > li) { flex: 0 1 auto; min-width: 44px; margin: 0; }
+    .tool { max-width: 100%; }
+    .tool .word { max-width: 100%; }
   }
-  #my-pattic { inset-inline: auto var(--space-4) !important; }  /* Its button is not at the edge, and oat.js would put it past the other one. */
 }
-/* Asking stands in the bar, and on the narrowest phones in the menu. */
-@media (min-width: 360px) {
-  .site-menu .menu-nav > .menu-ask { display: none; }
+/* There the chevrons go, and a translated word that is too long is cut short. */
+@media (max-width: 559px) {
+  .site-header .tool.ghost:not([role=menuitem]) {
+    width: 100%;
+    padding-inline: 2px;
+    font-size: var(--text-8);
+
+    .word { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .lucide-chevron-down { display: none; }
+  }
+}
+@media (min-width: 360px) and (max-width: 389px) {
+  .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 0; font-size: .6875rem; }  /* 11 px, the least that can be read. */
 }
 @media (max-width: 359px) {
-  .site-header .ask { display: none; }
+  .site-header > .hstack > nav { display: none; }
 }
-/* A translated word can be too long for a phone's bar. It is cut short, so that the bar stays on one line. */
-@media (max-width: 600px) {
-  .site-header {
-    > .hstack { flex-wrap: nowrap; }
-    :is(.search-menu, .ask) { flex: 0 1 auto; min-width: 44px; }
-    .search-menu > button { max-width: 100%; }
-    :is(.search-menu, .ask) .word { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  }
-}
-@media (max-width: 400px) {
-  .site-header {
-    > .hstack { gap: var(--space-1); }
-    .search-menu { margin-inline-start: var(--space-1); }  /* The clear space of the logo. */
-    .tool.ghost:not([role=menuitem]) { padding-inline: var(--space-1); }
-  }
+@media (min-width: 768px) and (max-width: 900px) {
+  .site-header > .hstack { flex-wrap: nowrap; gap: var(--space-2); }
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-2)); }
 }
 @media (min-width: 901px) {
-  .site-header .ask { margin-inline-end: calc(-1 * var(--space-6)); }  /* As far from the first menu as the menus from each other. */
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-6)); }  /* As far from the first menu as the menus from each other. */
 }
 @media (min-width: 901px) and (max-width: 1300px) {
-  .site-header .ask { margin-inline-end: calc(-1 * var(--space-3)); }
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-3)); }
 }
-@media (max-width: 359px), (min-width: 901px) and (max-width: 1000px) {
+@media (min-width: 901px) and (max-width: 1000px) {
   .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 2px; }
 }
 

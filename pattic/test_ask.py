@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from wagtail.admin.rich_text.converters.contentstate import ContentstateConverter
 from wagtail.contrib.forms.models import FormSubmission
 
-from .models import AskField, AskPage
+from .models import AskField, AskPage, KnowledgeItem
 from .test_newsletter import KEYS, widget
 from .test_site import browser_page
 
@@ -67,6 +67,22 @@ class QuestionTests(AskTestCase):
         self.assertNotContains(response, '1x0000000000000000000000000000000AA')
         self.assertNotIn('Set-Cookie', response)
 
+    def test_the_list_of_answers_opens_with_the_same_form(self):
+        parts = lambda url: BeautifulSoup(self.client.get(url).content, 'html.parser')
+        page = parts('/answers/')
+        self.assertEqual(str(page.select_one('.question-form')), str(parts('/ask/').select_one('.question-form')))
+        self.assertEqual(page.select_one('.question-form form')['action'], '/ask/')
+        self.assertEqual([each.get_text() for each in page.select('h1')], ['Q&A'])
+        self.assertLess(str(page).index('question-form'), str(page).index('id="results-count"'))
+        self.assertNotIn('Set-Cookie', self.client.get('/answers/'))
+        for number in range(30):
+            KnowledgeItem.objects.create(kind='qa', title=f'Question {number}', slug=f'question-{number}', status='current')
+        for url, form in [('/answers/', 1), ('/answers/?page=1', 1), ('/answers/?utm_source=x', 1), ('/answers/?page=2', 0), ('/answers/?q=question', 0),
+                          ('/answers/?law=fcra', 0), ('/browse/?kind=qa', 0), ('/browse/', 0), ('/updates/', 0)]:
+            with self.subTest(url=url):
+                page = parts(url)
+                self.assertEqual((len(page.select('.question-form')), len(page.select('h1'))), (form, 1))
+
     def test_a_question_is_kept_and_loading_the_next_page_again_does_not_send_it_twice(self):
         response = self.send(' Is a trust\nliable? ')
         self.assertRedirects(response, '/ask/?sent')
@@ -106,7 +122,7 @@ class QuestionTests(AskTestCase):
             if not change:
                 AskPage.objects.get().unpublish()
             with self.subTest(change=change), override_settings(**change):
-                for response in [self.client.get('/ask/'), self.client.get('/ask/?sent'), self.send()]:
+                for response in [self.client.get('/ask/'), self.client.get('/ask/?sent'), self.send(), self.client.get('/answers/')]:
                     self.assertContains(response, 'https://tally.so/embed/nGNbap')
                     self.assertNotContains(response, 'data-question')
         self.assertFalse(FormSubmission.objects.exists())
@@ -164,13 +180,13 @@ class QuestionTests(AskTestCase):
 @override_settings(STORAGES={'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})
 @KEYS
 class QuestionInBrowserTests(AskTestCase):
-    def page(self, answers=()):
+    def page(self, answers=(), url='/ask/'):
         self.sent = []
 
         def answer(route):
             self.sent.append(route.request.post_data)
             route.fulfill(body='The next page', content_type='text/html')
-        return browser_page(self.client.get('/ask/').content.decode(), answers={'http://testserver/ask/': answer, **dict(answers)})
+        return browser_page(self.client.get(url).content.decode(), answers={'http://testserver/ask/': answer, **dict(answers)})
 
     def fill(self, page):
         page.fill('textarea', 'Is a trust liable?')
@@ -184,13 +200,22 @@ class QuestionInBrowserTests(AskTestCase):
         self.assertEqual((page.locator('.question-form button').is_enabled(), page.locator('.question-form > a').is_visible()), (button, link))
 
     def test_a_question_goes_once_with_the_token(self):
-        with self.page(widget()) as page:
-            page.wait_for_function('window.turnstile')
-            self.assertForm(page)
-            self.fill(page)
-            page.evaluate("const button = document.querySelector('.question-form button'); button.click(); button.click()")
-            page.get_by_text('The next page').wait_for()
-        self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
+        for url in ['/ask/', '/answers/']:
+            with self.subTest(url=url), self.page(widget(), url) as page:
+                page.wait_for_function('window.turnstile')
+                self.assertForm(page)
+                self.fill(page)
+                page.evaluate("const button = document.querySelector('.question-form button'); button.click(); button.click()")
+                page.get_by_text('The next page').wait_for()
+            self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
+
+    def test_what_the_server_says_has_the_focus(self):
+        focused = 'document.activeElement.getAttribute("role") || document.activeElement.type'
+        for response, place in [(self.client.get('/ask/'), None), (self.client.get('/answers/'), None), (self.client.get('/ask/?sent'), 'status'),
+                                (self.send(email='asha'), 'email'), (self.send(question=''), 'textarea'), (self.send(token=''), 'alert')]:
+            with self.subTest(place=place), browser_page(response.content.decode(), answers=widget()) as page:
+                page.wait_for_load_state('load')
+                self.assertEqual(page.evaluate(focused), place)
 
     def test_the_button_is_disabled_while_there_is_no_token(self):
         with self.page(widget(automatic=False)) as page:
