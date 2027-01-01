@@ -450,7 +450,7 @@ class OtherPageTests(SiteTestCase):
                 self.assertEqual(self.client.get(url).status_code, 200)
                 self.assertFalse([query['sql'][:300] for query in queries if '"full_text"' in query['sql'] or '"source_values"' in query['sql']])
 
-    def test_the_home_page_opens_with_the_members_and_without_the_description(self):
+    def test_the_home_page_opens_with_the_counts_and_the_sign_up_and_without_the_description(self):
         site = PipelineSettings.load()
         site.site_name, site.hero_description = 'PATTIC', 'Answers and deadlines.'
         site.save()
@@ -458,10 +458,12 @@ class OtherPageTests(SiteTestCase):
         self.assertNotIn('Answers and deadlines.', page.body.get_text())
         self.assertEqual(page.find('meta', attrs={'name': 'description'})['content'], 'Answers and deadlines.')
         counts = [' '.join(count.get_text().split()) for count in page.select('.hero-stats > span:not([aria-hidden])')]
-        self.assertEqual(counts, ['30,000 active members', '1 Q&As', '1 Announcements', '1 Courses and handbooks', f'read in {len(LANGUAGES)} languages'])
+        self.assertEqual(counts, ['1 Q&As', '1 Announcements', '1 Courses and handbooks', f'read in {len(LANGUAGES)} languages'])
         self.assertEqual([link['href'] for link in page.select('.hero-stats a')], ['/answers/', '/updates/', '/courses/'])
-        self.assertEqual(page.select_one('.hero-stats strong').get_text(), '30,000')
-        self.assertIn('Join 30,000 active members. No spam, unsubscribe anytime.', page.get_text())
+        parts = page.select('.home-stage :is(h1, .hero-stats, .hero-join, .button, .agent-line)')
+        self.assertEqual([part.get('class', ['h1'])[0] for part in parts], ['h1', 'hero-stats', 'hero-join', 'button', 'agent-line'])
+        self.assertEqual(page.find(id=page.select_one('.home-stage section')['aria-labelledby']).get_text(), 'Join 30,000 active members')
+        self.assertEqual(page.get_text().count('30,000'), 1)
 
     def test_library_books_under_courses_are_marked_as_handbooks(self):
         self.item('course', 'CSR law', 'csr-law', source='library', source_id='book-2')
@@ -691,9 +693,9 @@ class HeaderTests(SiteTestCase):
         self.assertFalse(header.select('[href*="forum.pattic.org"], [href*="library.pattic.org"], [href*="/newsletters/"]'))
         self.assertEqual([(each.name, each['aria-current']) for each in header.select('[aria-current]')], [('button', 'true'), ('a', 'page')])
 
-    def test_each_search_has_a_name_of_its_own_and_the_header_keeps_the_words(self):
+    def test_the_header_has_the_only_search_and_keeps_the_words(self):
         places = lambda url: BeautifulSoup(self.client.get(url).content, 'html.parser').find_all('search')
-        self.assertEqual([place['aria-label'] for place in places('/')], ['Site', 'Site', 'Home page'])  # One of the header's two is shown.
+        self.assertEqual([place['aria-label'] for place in places('/')], ['Site', 'Site'])  # One of the two is shown.
         for place in places('/browse/?q=fcra'):
             self.assertEqual((place.form['action'], place.input['name'], place.input['value'], place.input['data-suggest']),
                              ('/browse/', 'q', 'fcra', '/browse/suggest/'))
@@ -948,7 +950,7 @@ class BrowserTests(SiteTestCase):
 
     def test_what_is_under_the_pointer_can_be_read_on_paper(self):
         with browser_page(self.client.get('/').content.decode()) as page:
-            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.home-stage form button', 'backgroundColor')]:
+            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.home-stage a.button', 'backgroundColor')]:
                 page.locator(selector).hover()
                 page.wait_for_timeout(500)  # The change of colour.
                 self.assertEqual(page.locator(selector).evaluate('(link, name) => getComputedStyle(link)[name]', name), 'rgb(65, 74, 65)')
