@@ -399,6 +399,15 @@ body[style*="top: 40px"] {
 @media (max-width: 359px) {
   .site-header .ask { display: none; }
 }
+/* A translated word can be too long for a phone's bar. It is cut short, so that the bar stays on one line. */
+@media (max-width: 600px) {
+  .site-header {
+    > .hstack { flex-wrap: nowrap; }
+    :is(.search-menu, .ask) { flex: 0 1 auto; min-width: 44px; }
+    .search-menu > button { max-width: 100%; }
+    :is(.search-menu, .ask) .word { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  }
+}
 @media (max-width: 400px) {
   .site-header {
     > .hstack { gap: var(--space-1); }
