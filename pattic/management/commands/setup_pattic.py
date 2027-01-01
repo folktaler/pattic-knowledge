@@ -10,7 +10,7 @@ from wagtail.models import Site, Workflow, WorkflowContentType
 from catalog.models import InformationPage, PipelineSettings
 from pattic.choices import KIND_PATHS
 from pattic.ingest import known_contributor
-from pattic.models import AskField, AskPage, Contributor, JobListing, KnowledgeItem, LawArea, SearchText
+from pattic.models import AskField, AskPage, Contributor, JobListing, KnowledgeItem, LawArea, Question, SearchText
 
 # Slug: name, description. The description is printed on the law's page and tells the LLM step what belongs there.
 LAW_AREAS = {
@@ -42,13 +42,11 @@ SITE = {
 }
 NAVIGATION = ['Q&A', 'Announcements', 'Deadlines', 'Courses', 'Concepts']  # In the order of KIND_PATHS.
 LAUNCH_HOST = 'pattic.org'
-# The words of the Tally form that it replaces.
+# The owner's words. Migration 0015 gives them to a page that still has the earlier ones.
 ASK = {
     'title': 'Ask a question', 'slug': 'ask',
-    'intro': '<p>Questions submitted here may be posted <u>anonymously</u> on <a href="https://forum.pattic.org/">our forum</a> so the wider community '
-             'can learn from them.</p>',
-    'thank_you': '<h2>Your question has been submitted!</h2><p>Our team will review your question and post it to the forum within 36-48 business hours. '
-                 'You can browse others’ compliance questions on <a href="https://forum.pattic.org/">the forum</a> while you wait.</p>',
+    'intro': '<p>Questions submitted here may be published <u>anonymously</u> on this site, with an answer, so the wider community can learn from them.</p>',
+    'thank_you': '<p>Thank you. Our team will review your question. Answers are published on this site. <a href="/answers/">Browse answered questions</a></p>',
 }
 ASK_FIELDS = [('Your question (Please provide relevant details)', 'multiline', 'Type here..'),
               ('Email (Only to reply to you, Will not be shared publicly)', 'email', 'name@example.com')]
@@ -71,6 +69,10 @@ class Command(BaseCommand):
                     content_type=content_type, codename__in=[f'{a}_{model._meta.model_name}' for a in actions
                                                              if (a, model) != ('add', JobListing)]))  # The feed adds jobs.
             WorkflowContentType.objects.update_or_create(content_type=content_type, defaults={'workflow': workflow})
+        # Readers add the questions. Only those who may publish delete one.
+        for group, actions in [('Editors', ['change', 'view']), ('Moderators', ['change', 'view', 'delete'])]:
+            Group.objects.get(name=group).permissions.add(*Permission.objects.filter(
+                content_type=ContentType.objects.get_for_model(Question), codename__in=[f'{action}_question' for action in actions]))
         # It has no drafts and shows at once, so only those who may publish change it.
         Group.objects.get(name='Moderators').permissions.add(*Permission.objects.filter(content_type=ContentType.objects.get_for_model(SearchText)))
         for slug, (name, description) in LAW_AREAS.items():

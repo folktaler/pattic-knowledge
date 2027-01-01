@@ -1,12 +1,12 @@
 {% extends 'pattic/base.html' %}
 {% block title %}Ask a question · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
-{% block meta %}{% include 'pattic/includes/meta.html' with title='Ask a question' description='Ask the community. Peers and subject-matter experts answer on the forum.' %}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Ask a question' description='Ask a question. Subject-matter experts answer on this site.' %}{% endblock %}
 
 {% block content %}
 <div class="container">
   <header class="page-heading">
     <h1>{% firstof page.title 'Ask a question' %}</h1>
-    <p class="text-light">Ask the community. Peers and subject-matter experts answer on the forum.</p>
+    <p class="text-light">Ask a question. Subject-matter experts answer on this site.</p>
   </header>
   {% include 'pattic/includes/ask-form.html' %}
 </div>

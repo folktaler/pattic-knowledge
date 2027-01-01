@@ -147,7 +147,7 @@ class TranslationTests(SiteTestCase):
     def test_every_fixed_word_has_a_translation(self):
         self.translate()
         labels = translation.LANGUAGES['hi']['labels']
-        for name in [*Kind.labels, *views.STATUS_LABELS.values(), 'Ended', pdf.DISCLAIMER, *(f'PATTIC {name}' for name in Source.labels), 'PATTIC']:
+        for name in [*Kind.labels, *views.STATUS_LABELS.values(), 'Ended', pdf.DISCLAIMER, *(KnowledgeItem(source=source).source_name for source in Source.values), 'PATTIC']:
             self.assertIn(name, labels)
         self.assertEqual(set(views.STATUS_LABELS), set(Status) - {Status.NEEDS_REVIEW})
         concept = self.item('concept', 'What is a corpus?', 'corpus', body='A fund.', applies_to='Trusts', question='Unused')

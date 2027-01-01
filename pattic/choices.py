@@ -19,6 +19,7 @@ class Source(models.TextChoices):
     FORUM = 'forum', 'Forum'
     LIBRARY = 'library', 'Library'
     NEWSLETTER = 'newsletter', 'Newsletter'
+    TEAM = 'team', 'PATTIC team'  # Written in Wagtail, as the answer to a reader's question.
 
 
 class ContributorKind(models.TextChoices):
@@ -40,6 +41,14 @@ class Outcome(models.TextChoices):
     REVIEW = 'review', 'On the review list'
     SPLIT = 'split', 'Split into several records'
     NOT_RELEVANT = 'not_relevant', 'Not a finance job'
+
+
+class QuestionStatus(models.TextChoices):
+    """Where a reader's question stands. Worked out by public.with_status, not stored."""
+    NEW = 'new', 'New'
+    ANSWERING = 'answering', 'Being answered'
+    PUBLISHED = 'published', 'Published'
+    CLOSED = 'closed', 'Closed'
 
 
 class Status(models.TextChoices):
