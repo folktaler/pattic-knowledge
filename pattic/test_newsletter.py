@@ -132,6 +132,18 @@ class CardTests(SiteTestCase):
         shown = page.locator('#newsletter-message')
         self.assertEqual((shown.inner_text() if shown.is_visible() else None, page.locator('[data-newsletter] > a').is_visible()), (words, link))
 
+    def test_the_field_and_its_button_are_26_rem_wide_on_a_desktop_and_as_wide_as_a_phone_allows(self):
+        with self.page(answers=widget()) as page:
+            for width, full in [(390, True), (900, True), (901, False), (1024, False), (1440, False)]:
+                with self.subTest(width=width):
+                    page.set_viewport_size({'width': width, 'height': 900})
+                    row, around, field, button, check = (page.locator(selector).bounding_box() for selector in [
+                        '[data-newsletter] fieldset', '[data-newsletter]', '#newsletter-email', '[data-newsletter] button', '.cf-turnstile'])
+                    self.assertAlmostEqual(row['width'], around['width'] if full else min(around['width'], 416), delta=1)
+                    self.assertEqual((row['x'], check['x'], check['width']), (around['x'], around['x'], row['width']))
+                    self.assertAlmostEqual(field['x'] + field['width'], button['x'], delta=2)
+                    self.assertGreater(field['width'], 200)
+
     def test_the_reader_stays_on_the_page_and_is_told_what_happened(self):
         refused = {'email': 'That address did not work — check it for a typo.', 'check': 'Security check failed. Try again.',
                    'failed': 'That did not go through. Trying again is safe.', '?': 'That did not go through. Trying again is safe.'}
