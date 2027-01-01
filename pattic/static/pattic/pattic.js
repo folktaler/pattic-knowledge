@@ -31,7 +31,7 @@ if (typeof navigator.share !== 'function') {
 }
 
 // A menu of the header closes once the keyboard leaves it, so that it does not stay open over the page.
-for (const menu of document.querySelectorAll('.nav-menu, .site-menu')) {
+for (const menu of document.querySelectorAll('.nav-menu, .search-menu, .site-menu')) {
   menu.addEventListener('focusout', (event) => {
     if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.querySelector('[popover]').hidePopover();
   });
@@ -82,16 +82,14 @@ for (const button of document.querySelectorAll('[data-language]')) {
   });
 }
 showLanguage(current());
-// The buttons down the page that lead to all languages. On a phone the header may have scrolled away, and then the menu stands in the middle.
+// The buttons down the page that lead to all languages.
 for (const button of document.querySelectorAll('[data-open-languages]')) {
   button.addEventListener('click', () => {
-    myPattic.toggleAttribute('data-away', document.querySelector('.site-header').getBoundingClientRect().bottom <= 0);
     languages.open = true;
     myPattic.showPopover();
     languages.querySelector('summary').focus();
   });
 }
-document.querySelector('[popovertarget=my-pattic]').addEventListener('click', () => myPattic.removeAttribute('data-away'));
 
 // The form on the Ask a question page, as Tally documents it: https://developers.tally.so/widgets/embeds
 const ask = document.querySelector('[data-ask]');

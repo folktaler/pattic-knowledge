@@ -691,6 +691,13 @@ class HeaderTests(SiteTestCase):
         self.assertFalse(header.select('[href*="forum.pattic.org"], [href*="library.pattic.org"], [href*="/newsletters/"]'))
         self.assertEqual([(each.name, each['aria-current']) for each in header.select('[aria-current]')], [('button', 'true'), ('a', 'page')])
 
+    def test_each_search_has_a_name_of_its_own_and_the_header_keeps_the_words(self):
+        places = lambda url: BeautifulSoup(self.client.get(url).content, 'html.parser').find_all('search')
+        self.assertEqual([place['aria-label'] for place in places('/')], ['Site', 'Site', 'Home page'])  # One of the header's two is shown.
+        for place in places('/browse/?q=fcra'):
+            self.assertEqual((place.form['action'], place.input['name'], place.input['value'], place.input['data-suggest']),
+                             ('/browse/', 'q', 'fcra', '/browse/suggest/'))
+
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
         LawArea.objects.create(name='Empty law', slug='empty-law')
         LawArea.objects.create(name='Draft law', slug='draft-law', live=False)
@@ -743,7 +750,8 @@ class BrowserTests(SiteTestCase):
             page.wait_for_timeout(500)  # The opening animation.
             menu, header, screen = page.evaluate('''() => [...['#my-pattic', '.site-header'].map((selector) =>
                 document.querySelector(selector).getBoundingClientRect().toJSON()), {width: innerWidth, height: innerHeight}]''')
-        self.assertLess(header['bottom'], 0)  # Scrolled away, as it is for a reader at the card.
+        self.assertEqual(header['top'], 0)  # It stays, also for a reader down at the card.
+        self.assertGreaterEqual(menu['top'], header['bottom'] - 1)
         self.assertGreater(menu['height'], 100)
         self.assertGreaterEqual(min(menu['top'], menu['left']), 0)
         self.assertLessEqual(menu['bottom'], screen['height'])
@@ -771,7 +779,7 @@ class BrowserTests(SiteTestCase):
 
     def test_header_menus_are_on_screen_and_large_enough_for_a_finger(self):
         html = self.client.get('/answers/').content.decode()
-        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic']), ('Pixel 7', ['site-menu', 'my-pattic'])]:
+        for device, names in [(None, ['menu-knowledge', 'menu-deadlines', 'menu-laws', 'my-pattic']), ('Pixel 7', ['search-panel', 'site-menu', 'my-pattic'])]:
             with browser_page(html, device) as page:
                 for name in names:
                     with self.subTest(name=name):
@@ -787,6 +795,26 @@ class BrowserTests(SiteTestCase):
                         self.assertLessEqual(box['bottom'], screen['height'])
                         self.assertLessEqual(box['right'], screen['width'])
                         self.assertEqual(small, [])
+
+    def test_a_phone_opens_the_search_beside_the_logo(self):
+        with browser_page(self.client.get('/browse/?q=gst').content.decode(), 'Pixel 7',
+                          {'http://testserver/browse/suggest/': lambda route: route.fulfill(json=[{'title': 'FC-4', 'subtitle': '', 'badge': '', 'icon': '', 'url': '/x/'}])}) as page:
+            focused = lambda: page.evaluate('document.activeElement.id')
+            self.assertEqual(focused(), '')  # Nothing opens the keyboard by itself.
+            self.assertFalse(page.locator('#site-search').is_visible())
+            page.mouse.wheel(0, 600)
+            page.wait_for_function('scrollY > 100')
+            button = page.locator('.site-header').get_by_role('button', name='Search', exact=True)
+            button.tap()
+            page.locator('#search-panel:popover-open').wait_for()
+            self.assertEqual((focused(), page.locator('#panel-search').input_value()), ('panel-search', 'gst'))
+            page.locator('#panel-search').fill('fc')
+            page.get_by_role('option').wait_for()
+            self.assertEqual(page.locator('#search-panel:popover-open').count(), 1)
+            page.keyboard.press('Escape')  # The suggestions, then the field.
+            page.keyboard.press('Escape')
+            page.wait_for_function('document.activeElement.getAttribute("popovertarget") === "search-panel"')
+            self.assertEqual(page.locator('#search-panel:popover-open').count(), 0)
 
     def test_the_groups_of_the_phone_menu_open_one_by_one_and_fit_the_screen_when_closed(self):
         with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:
