@@ -57,9 +57,15 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 }
 /* The sign-up at the top of the home page. */
 .hero-join { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-5); }
-@media (min-width: 901px) {
+@media (min-width: 769px) {
   [data-newsletter] :is(fieldset, .cf-turnstile) { max-width: 26rem; }  /* Room for an address, with the button beside it. Cloudflare's box is as wide. */
 }
+/* The laws stand beside the sign-up, or below it where there is no room for both. */
+.home-stage .card { align-self: start; }
+@media (max-width: 900px) {
+  .home-stage > .row > * { grid-column: 1 / -1; }
+}
+.home-sections h3.title { max-width: 48rem; }  /* The lists are as wide as the page, and a line of text is not. */
 
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));

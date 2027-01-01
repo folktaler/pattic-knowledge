@@ -134,7 +134,7 @@ class CardTests(SiteTestCase):
 
     def test_the_field_and_its_button_are_26_rem_wide_on_a_desktop_and_as_wide_as_a_phone_allows(self):
         with self.page(answers=widget()) as page:
-            for width, full in [(390, True), (900, True), (901, False), (1024, False), (1440, False)]:
+            for width, full in [(390, True), (768, True), (769, False), (901, False), (1024, False), (1440, False)]:
                 with self.subTest(width=width):
                     page.set_viewport_size({'width': width, 'height': 900})
                     row, around, field, button, check = (page.locator(selector).bounding_box() for selector in [

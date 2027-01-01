@@ -5,71 +5,60 @@
 
 {% block content %}
 <section class="stage home-stage"{% if portal %} data-portal="{{ portal }}"{% endif %}>
-  <div class="container">
-    <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
-    <div class="hstack justify-between">
-      <p class="hero-stats hstack gap-2 text-light">
-        {% for count in counts %}<span><a href="{{ count.url }}"><strong>{{ count.number|intcomma }}</strong></a> {{ count.label }}</span>
-        <span aria-hidden="true">·</span>
-        {% endfor %}<span>read in <button type="button" class="link" data-open-languages><strong>{{ languages }}</strong></button> languages</span>
+  <div class="container row">
+    <div class="col-8">
+      <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
+      <div class="hstack justify-between">
+        <p class="hero-stats hstack gap-2 text-light">
+          {% for count in counts %}<span><a href="{{ count.url }}"><strong>{{ count.number|intcomma }}</strong></a> {{ count.label }}</span>
+          <span aria-hidden="true">·</span>
+          {% endfor %}<span>read in <button type="button" class="link" data-open-languages><strong>{{ languages }}</strong></button> languages</span>
+        </p>
+      </div>
+      <section aria-labelledby="nl-heading">
+        <p id="nl-heading" class="hero-join">Join <strong>30,000</strong> active members</p>
+        {% if turnstile_site_key %}<div data-newsletter="{{ turnstile_site_key }}">
+          <form action="{% url 'newsletter' %}" method="post">
+            <label for="newsletter-email" class="visually-hidden">Your email address</label>
+            <fieldset class="group">
+              <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email address" aria-describedby="newsletter-consent newsletter-message">
+              <button type="submit" autocomplete="off" disabled>Subscribe</button>
+            </fieldset>
+            <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
+            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
+          </form>
+          <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
+          <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>
+        </div>{% else %}<a class="button" href="{{ sign_up_page }}">Subscribe</a>{% endif %}
+      </section>
+      <p class="agent-line text-light">
+        or point your AI agent to:
+        <button type="button" class="link" data-copy-agent aria-label="Copy prompt: {{ request.scheme }}://{{ request.get_host }}/api-mcp?txt"><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><span class="done">Copied</span></button>
+        <span class="visually-hidden" role="status" data-copy-status></span>
       </p>
     </div>
-    <section class="row" aria-labelledby="nl-heading"><div class="col-6">
-      <p id="nl-heading" class="hero-join">Join <strong>30,000</strong> active members</p>
-      {% if turnstile_site_key %}<div data-newsletter="{{ turnstile_site_key }}">
-        <form action="{% url 'newsletter' %}" method="post">
-          <label for="newsletter-email" class="visually-hidden">Your email address</label>
-          <fieldset class="group">
-            <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email address" aria-describedby="newsletter-consent newsletter-message">
-            <button type="submit" autocomplete="off" disabled>Subscribe</button>
-          </fieldset>
-          <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
-          <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
-        </form>
-        <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
-        <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>
-      </div>{% else %}<a class="button" href="{{ sign_up_page }}">Subscribe</a>{% endif %}
-    </div></section>
-    <p class="agent-line text-light">
-      or point your AI agent to:
-      <button type="button" class="link" data-copy-agent aria-label="Copy prompt: {{ request.scheme }}://{{ request.get_host }}/api-mcp?txt"><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><span class="done">Copied</span></button>
-      <span class="visually-hidden" role="status" data-copy-status></span>
-    </p>
+    {% if laws %}<section class="col-4 card" aria-labelledby="law-heading">
+      <header class="results-heading"><h2 id="law-heading">By law</h2></header>
+      <ul class="unstyled index-list">
+        {% for law in laws %}<li class="hstack"><a href="{{ law.get_absolute_url }}">{{ law.name }}</a><small class="text-light count">{{ law.count|intcomma }}</small></li>{% endfor %}
+      </ul>
+      <p class="mt-4"><a href="{% url 'laws' %}">All laws →</a></p>
+    </section>{% endif %}
   </div>
 </section>
 
-<div class="container">
-  <div class="row home-sections">
-    <div class="col-8">
-      {% if answers %}<section aria-labelledby="qa-heading">
-        <header class="hstack justify-between results-heading"><h2 id="qa-heading">Latest answers</h2><a href="{% url 'answers' %}">All Q&amp;A →</a></header>
-        <ol class="unstyled grant-list">{% for item in answers %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
-      </section>{% endif %}
-      {% if announcements %}<section aria-labelledby="an-heading">
-        <header class="hstack justify-between results-heading"><h2 id="an-heading">Announcements</h2><a href="{% url 'updates' %}">All announcements →</a></header>
-        <ol class="unstyled grant-list">{% for item in announcements %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
-      </section>{% endif %}
-      {% if due %}<section aria-labelledby="due-heading">
-        <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Compliance calendar →</a></header>
-        <ol class="unstyled grant-list">{% for item in due %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
-      </section>{% endif %}
-    </div>
-
-    <aside class="col-4" aria-label="Browse">
-      <section aria-labelledby="type-heading">
-        <header class="results-heading"><h2 id="type-heading">By type</h2></header>
-        <ul class="unstyled index-list">
-          {% for kind in kinds %}<li class="hstack"><a href="{{ kind.url }}">{{ kind.label }}</a><small class="text-light count">{{ kind.text }}</small></li>{% endfor %}
-        </ul>
-      </section>
-      {% if laws %}<section aria-labelledby="law-heading">
-        <header class="results-heading"><h2 id="law-heading">By law</h2></header>
-        <ul class="unstyled index-list">
-          {% for law in laws %}<li class="hstack"><a href="{{ law.get_absolute_url }}">{{ law.name }}</a><small class="text-light count">{{ law.count|intcomma }}</small></li>{% endfor %}
-        </ul>
-        <p class="mt-4"><a href="{% url 'laws' %}">All laws →</a></p>
-      </section>{% endif %}
-    </aside>
-  </div>
+<div class="container home-sections">
+  {% if answers %}<section aria-labelledby="qa-heading">
+    <header class="hstack justify-between results-heading"><h2 id="qa-heading">Latest answers</h2><a href="{% url 'answers' %}">All Q&amp;A →</a></header>
+    <ol class="unstyled grant-list">{% for item in answers %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
+  </section>{% endif %}
+  {% if announcements %}<section aria-labelledby="an-heading">
+    <header class="hstack justify-between results-heading"><h2 id="an-heading">Announcements</h2><a href="{% url 'updates' %}">All announcements →</a></header>
+    <ol class="unstyled grant-list">{% for item in announcements %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
+  </section>{% endif %}
+  {% if due %}<section aria-labelledby="due-heading">
+    <header class="hstack justify-between results-heading"><h2 id="due-heading">Due soon</h2><a href="{% url 'deadline-calendar' %}">Compliance calendar →</a></header>
+    <ol class="unstyled grant-list">{% for item in due %}{% include 'pattic/includes/item-row.html' %}{% endfor %}</ol>
+  </section>{% endif %}
 </div>
 {% endblock %}
