@@ -1,0 +1,7 @@
+<dl>
+  <dt>Question</dt><dd>{{ question.text|linebreaks }}</dd>
+  <dt>Email</dt><dd><p><a href="mailto:{{ question.email }}">{{ question.email }}</a></p></dd>
+  <dt>Sent</dt><dd><p>{{ question.submit_time|date:"j M Y, H:i" }}</p></dd>
+  <dt>Status</dt><dd><p>{{ status }}</p></dd>
+</dl>
+{% if button %}<p><a class="button button-secondary" href="{{ button.1 }}">{{ button.0 }}</a></p>{% endif %}

@@ -11,11 +11,10 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 from wagtail.admin.rich_text.converters.contentstate import ContentstateConverter
-from wagtail.contrib.forms.models import FormSubmission
 
 from web.views import PER_PAGE
 
-from .models import AskField, AskPage, KnowledgeItem
+from .models import AskField, AskPage, KnowledgeItem, Question
 from .test_newsletter import KEYS, widget
 from .test_site import browser_page
 
@@ -55,8 +54,8 @@ class QuestionTests(AskTestCase):
         response = self.client.get('/ask/')
         page = BeautifulSoup(response.content, 'html.parser')
         form = page.select_one('.question-form form')
-        self.assertEqual(form.p.get_text(), 'Questions submitted here may be posted anonymously on our forum (opens in a new tab) so the wider community can learn from them.')
-        self.assertEqual((form.u.get_text(), form.p.a['href']), ('anonymously', 'https://forum.pattic.org/'))
+        self.assertEqual(form.p.get_text(), 'Questions submitted here may be published anonymously on this site, with an answer, so the wider community can learn from them.')
+        self.assertEqual(form.u.get_text(), 'anonymously')
         self.assertEqual([' '.join(label.get_text().split()) for label in form.select('label')],
                          ['Your question (Please provide relevant details) *', 'Email (Only to reply to you, Will not be shared publicly) *'])
         self.assertEqual([(field.name, field['placeholder'], field.has_attr('required')) for field in form.select('textarea, [type=email]')],
@@ -88,14 +87,13 @@ class QuestionTests(AskTestCase):
     def test_a_question_is_kept_and_loading_the_next_page_again_does_not_send_it_twice(self):
         response = self.send(' Is a trust\nliable? ')
         self.assertRedirects(response, '/ask/?sent')
-        self.assertEqual([entry.form_data for entry in FormSubmission.objects.all()], [{QUESTION: 'Is a trust\nliable?', EMAIL: 'asha@example.org'}])
+        self.assertEqual([entry.form_data for entry in Question.objects.all()], [{QUESTION: 'Is a trust\nliable?', EMAIL: 'asha@example.org'}])
         page = BeautifulSoup(self.client.get('/ask/?sent').content, 'html.parser').select_one('.question-form')
-        self.assertEqual(page.h2.get_text(), 'Your question has been submitted!')
-        self.assertEqual(page.p.get_text().replace(' (opens in a new tab)', ''), 'Our team will review your question and post it to the forum within 36-48 business hours. '
-                         'You can browse others’ compliance questions on the forum while you wait.')
+        self.assertEqual(page.p.get_text(), 'Thank you. Our team will review your question. Answers are published on this site. Browse answered questions')
+        self.assertEqual(page.a['href'], '/answers/')
         self.assertIsNone(page.form)
         self.assertNotIn('data-question', page.attrs)  # So no check runs beside the words.
-        self.assertEqual(FormSubmission.objects.count(), 1)
+        self.assertEqual(Question.objects.count(), 1)
 
     def test_what_is_wrong_is_said_and_nothing_typed_is_lost(self):
         for values, words in [({'question': ' '}, 'This field is required.'), ({'email': 'asha'}, 'Enter a valid email address.'),
@@ -117,7 +115,7 @@ class QuestionTests(AskTestCase):
                 else:
                     said = self.said(self.send(token=token))
                 self.assertEqual(said, ([words], 'Is a trust\nliable?', 'asha@example.org'))
-        self.assertFalse(FormSubmission.objects.exists())
+        self.assertFalse(Question.objects.exists())
 
     def test_without_both_keys_or_the_page_the_tally_form_is_back(self):
         for change in [{'PATTIC_TURNSTILE_SITE_KEY': ''}, {'PATTIC_TURNSTILE_SECRET_KEY': ''}, {}]:
@@ -127,7 +125,7 @@ class QuestionTests(AskTestCase):
                 for response in [self.client.get('/ask/'), self.client.get('/ask/?sent'), self.send(), self.client.get('/answers/')]:
                     self.assertContains(response, 'https://tally.so/embed/nGNbap')
                     self.assertNotContains(response, 'data-question')
-        self.assertFalse(FormSubmission.objects.exists())
+        self.assertFalse(Question.objects.exists())
 
     def test_setting_the_site_up_again_keeps_what_editors_changed(self):
         page = AskPage.objects.get()
@@ -148,7 +146,7 @@ class QuestionTests(AskTestCase):
         self.assertEqual([rows[0][1:], rows[1][1:]], [['Your question (Please provide relevant details)', 'Email (Only to reply to you, Will not be shared publicly)'],
                                                       ['Is a trust\nliable?', 'asha@example.org']])
         self.assertEqual(self.client.get(f'/admin/pages/{page.pk}/edit/').status_code, 200)
-        for mode, words in [('form', 'Questions submitted here'), ('landing', 'Your question has been submitted!')]:
+        for mode, words in [('form', 'Questions submitted here'), ('landing', 'Our team will review your question.')]:
             request = page.make_preview_request(preview_mode=mode)
             self.assertIn(words, request.render().content.decode() if hasattr(request, 'render') else request.content.decode())
 

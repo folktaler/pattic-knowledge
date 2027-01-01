@@ -136,7 +136,7 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 
 ## Switch the newsletter box and the question form on
 
-The same two keys switch both. With them, `/ask/` shows the form that is kept in Wagtail, and without them PATTIC's Tally form. `setup_pattic`, which `deploy.sh` runs, makes the form once; after that editors change it in the admin, under Pages, "Ask a question". What people send is in the admin under Forms, "Ask a question", with a button to download it. Everyone who may edit that page can read the questions and the email addresses. No email is sent about a new question. Questions sent to Tally stay in Tally.
+The same two keys switch both. With them, `/ask/` shows the form that is kept in Wagtail, and without them PATTIC's Tally form. `setup_pattic`, which `deploy.sh` runs, makes the form once; after that editors change it in the admin, under Pages, "Ask a question". What people send is in the admin under Knowledge, Questions, with its status, for Editors and Moderators. "Write the answer" there starts a Q&A from a question, without the email address. Forms, "Ask a question", has the same questions with a button to download them, for everyone who may edit that page. No email is sent about a new question. Questions sent to Tally stay in Tally.
 
 The newsletter box is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the top of the home page has a link to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
 

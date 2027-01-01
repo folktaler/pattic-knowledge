@@ -9,11 +9,11 @@ from django.dispatch import receiver
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.text import slugify
+from django.utils.text import Truncator, slugify
 from modelcluster.fields import ParentalKey
 from modelcluster.models import ClusterableModel
 from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
-from wagtail.contrib.forms.models import AbstractForm, AbstractFormField
+from wagtail.contrib.forms.models import AbstractForm, AbstractFormField, AbstractFormSubmission
 from wagtail.contrib.forms.panels import FormSubmissionsPanel
 from wagtail.fields import RichTextField
 from wagtail.models import Orderable
@@ -212,6 +212,10 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         return reverse(f'{c.KIND_PATHS[self.kind]}-record', args=[self.slug]) if self.kind else ''
 
     @property
+    def source_name(self):
+        return self.get_source_display() if self.source == c.Source.TEAM else f'PATTIC {self.get_source_display()}'.strip()
+
+    @property
     def shown_date(self):
         labels = dict(zip(self.DATES, ('Answered', 'Asked', 'Published', 'Updated')))
         names = reversed(self.DATES) if self.source == c.Source.LIBRARY else self.DATES
@@ -277,8 +281,17 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
 
     def publish(self, *args, **kwargs):
         """Whoever publishes has seen the record beside its source, so a change in the source is dealt with."""
+        rows = type(self).objects.filter(pk=self.pk)
+        answered_at = rows.values_list('answered_at', flat=True).first()
         super().publish(*args, **kwargs)
-        type(self).objects.filter(pk=self.pk).update(source_review_required=False)
+        rows.update(source_review_required=False)
+        # An answer written here gets the date it was first published, and PATTIC's credit, when the editor gave none.
+        if answer := rows.filter(live=True, kind=c.Kind.QA, source=c.Source.TEAM).exclude(status=c.Status.AWAITING_ANSWER).first():
+            from .ingest import PUBLISHER, known_contributor  # It imports the models.
+            if not answer.answered_at:
+                rows.update(answered_at=answered_at or timezone.now())
+            if not answer.credits.exists() and (publisher := known_contributor(PUBLISHER)):
+                Credit.objects.create(item=answer, contributor=publisher)
 
 
 class DueDate(Orderable):
@@ -430,7 +443,7 @@ def remember_deleted(sender, instance, **kwargs):
 
 
 class AskPage(AbstractForm):
-    """The form at /ask/ (views.ask). Wagtail keeps what readers send and lists it under Forms in the admin."""
+    """The form at /ask/ (views.ask). What readers send is kept as a Question, which the admin lists under Knowledge and under Forms."""
     intro = RichTextField(blank=True, features=['bold', 'italic', 'underline', 'link'], help_text='Above the form.')
     thank_you = RichTextField(blank=True, features=['h2', 'bold', 'italic', 'underline', 'link'], help_text='Takes the place of the form once it is sent.')
 
@@ -441,6 +454,9 @@ class AskPage(AbstractForm):
     template = landing_page_template = 'pattic/ask.html'
     subpage_types = []
     max_count = 1
+
+    def get_submission_class(self):
+        return Question
 
     def get_submissions_list_view_class(self):
         from .wagtail_hooks import QuestionsView  # As Wagtail does: its views need the models first.
@@ -464,3 +480,31 @@ class AskField(AbstractFormField):
     placeholder = models.CharField(max_length=255, blank=True, help_text='Shown in the field while it is empty.')
 
     panels = [*AbstractFormField.panels, FieldPanel('placeholder')]
+
+
+class Question(AbstractFormSubmission):
+    """What a reader sent with the form at /ask/, and the record that answers it. The reader's address stays here: nothing public reads this."""
+    item = models.OneToOneField(KnowledgeItem, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='reader_question', verbose_name='answer')
+    closed = models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')
+
+    class Meta(AbstractFormSubmission.Meta):
+        abstract = False
+        ordering = ['-submit_time']
+        verbose_name = 'question'
+        verbose_name_plural = 'questions'
+
+    def __str__(self):
+        return Truncator(' '.join(self.text.split())).chars(140) or f'Question {self.pk}'
+
+    def sent(self, field_type):
+        """What is in the form's first field of this type."""
+        field = AskField.objects.filter(page=self.page_id, field_type=field_type).first()
+        return self.form_data.get(field.clean_name) or '' if field else ''
+
+    @property
+    def text(self):
+        return self.sent('multiline')
+
+    @property
+    def email(self):
+        return self.sent('email')
