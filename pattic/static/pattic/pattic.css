@@ -444,7 +444,7 @@ body[style*="top: 40px"] {
 @media (min-width: 768px) and (max-width: 900px) {
   .site-header > .hstack { flex-wrap: nowrap; gap: var(--space-2); }
   .site-header .qa { margin-inline-end: calc(-1 * var(--space-2)); }
-  .nav-menu > #menu-laws { width: 36rem; }  /* Its right edge is under its button, so a wider one goes past the left of the screen. */
+  .nav-menu > #menu-laws { inset-inline: auto var(--space-4) !important; }  /* oat.js would put its right edge under its button, and its left past the screen's. */
 }
 @media (min-width: 901px) {
   .site-header .qa { margin-inline-end: calc(-1 * var(--space-6)); }  /* As far from the first menu as the menus from each other. */
