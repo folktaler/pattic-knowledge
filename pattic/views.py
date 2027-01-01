@@ -175,7 +175,6 @@ def home(request):
         'languages': len(LANGUAGES),
         'kinds': [{'url': reverse(c.KIND_PATHS[k]), 'label': plural, 'text': text} for k, (plural, text) in KINDS.items()],
         'laws': public.with_counts(public.law_areas(), 'items__', DEFAULT_STATUSES).filter(count__gt=0).order_by('-count', 'name')[:6],
-        'jobs': JobListing.open_now()[:6],
         'turnstile_site_key': newsletter.site_key(), 'sign_up_page': newsletter.sign_up_page(), 'portal': newsletter.portal(),
         'ld': seo.website(request),
     })
@@ -296,6 +295,10 @@ def law(request, slug):
     area = get_object_or_404(public.law_areas(), slug=slug)
     return item_list(request, public.items().filter(law_area=area), skip=['law'], template='pattic/law.html', extra={
         'law': area, 'breadcrumbs': seo.breadcrumbs(request, ('Laws', 'laws'), (area.name, 'law', area.slug))})
+
+
+def jobs(request):
+    return render(request, 'pattic/jobs.html', {'jobs': JobListing.open_now()})
 
 
 def saved(request):
