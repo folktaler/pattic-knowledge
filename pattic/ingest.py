@@ -171,6 +171,13 @@ class Ingest:
             self.counts['deleted by an editor'] += 1
         return bool(gone)
 
+    def needs_call(self, item):
+        """Whether process asks the LLM about this item. Whether it has the answer stored already shows only when it asks."""
+        if self.unchanged(item) or item.kind == JOB and (closed(item) or JobListing.objects.filter(source_id=item.source_id).exists()):
+            return False
+        page = item.kind == Kind.DEADLINE or item.kind == Kind.QA and item.html  # Read first, whatever became of its records.
+        return bool(page) or not SourceRecord.objects.filter(source=item.source, source_id=item.source_id, deleted=True).exists()
+
     def process(self, item):
         """Returns whether the item was new or changed."""
         if self.unchanged(item):

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from unittest.mock import patch
 
@@ -7,8 +8,9 @@ from django.core.management import CommandError, call_command
 from django.test import override_settings
 
 from . import extract, public
-from .models import Contributor, KnowledgeItem, PublishRun
-from .test_ingest import IngestTestCase, draft
+from .management.commands.publish_drafts import EDITOR
+from .models import Contributor, JobListing, KnowledgeItem, PublishRun
+from .test_ingest import NOW, IngestTestCase, draft
 
 
 @override_settings(PATTIC_TYPST_KEY='', CACHES={
@@ -119,6 +121,87 @@ class PublishDraftsTests(IngestTestCase):
         self.assertEqual(set(public.items().values_list('source_id', flat=True)), {'note', 'summary'})
         self.publish('--undo', str(PublishRun.objects.get().pk))
         self.assertEqual(self.state(), before)
+
+    def test_what_an_editor_has_not_published_waits_when_the_source_changes(self):
+        self.drafted(title='First title?')
+        self.publish('--apply')
+        editor = get_user_model().objects.create_user('editor')
+        item = KnowledgeItem.objects.get().get_latest_revision_as_object()
+        item.summary = 'Half a sent'
+        item.save_revision(user=editor)
+        self.drafted(title='Second title?', text='Apply under section 16, says Ravi, again.')
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.latest_revision.user_id, item.get_latest_revision_as_object().summary), (None, 'Half a sent'))
+        self.assertIn(EDITOR, self.publish('--apply'))
+        self.assertEqual(KnowledgeItem.objects.get().title, 'First title?')
+        item.get_latest_revision_as_object().save_revision(user=editor).publish()  # The editor is done.
+        self.drafted(title='Third title?', text='Apply under section 16, says Ravi, once more.')
+        self.publish('--apply')
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.title, item.summary), ('Third title?', 'Half a sent'))
+
+    def drafted_jobs(self, *numbers, **values):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.run_items(*[self.job(pk, title=f'Accountant {pk}', **values) for pk in numbers])
+
+    def shown_jobs(self):
+        page = self.client.get('/jobs/').content.decode()
+        return [job.source_id for job in JobListing.objects.order_by('source_id') if job.title in page]
+
+    def test_an_open_job_goes_public_and_follows_the_feed_and_comes_off_again(self):
+        self.drafted_jobs('1', '2')
+        self.assertIn('Jobs: 2\n  Accounts: 2\n', self.publish())
+        self.assertEqual(self.shown_jobs(), [])
+        self.publish('--apply')
+        self.assertEqual(self.shown_jobs(), ['1', '2'])
+        self.assertIn('Jobs: 0\n', self.publish('--apply'))
+        self.run_items(self.job('1', title='Senior accountant', updated_at=NOW + timedelta(days=1)))
+        self.assertIn('Jobs: 1\n', self.publish('--apply'))
+        self.assertContains(self.client.get('/jobs/'), 'Senior accountant')
+        first, second = PublishRun.objects.order_by('pk')
+        self.publish('--undo', str(second.pk))
+        self.assertContains(self.client.get('/jobs/'), 'Accountant 1')
+        self.publish('--undo', str(first.pk))
+        self.assertEqual(self.shown_jobs(), [])
+        self.assertEqual(JobListing.objects.filter(live=False, has_unpublished_changes=True, first_published_at=None).count(), 2)
+
+    def test_a_job_that_was_taken_off_or_deleted_or_is_over_stays_away(self):
+        self.drafted_jobs('1', '2', '3', '4', '5')
+        self.publish('--apply')
+        jobs = {job.source_id: job for job in JobListing.objects.all()}
+        jobs['1'].unpublish()
+        jobs['2'].delete()
+        now = datetime.now(timezone.utc)
+        self.run_items(*[self.job(pk, title='Changed', updated_at=NOW + timedelta(days=1), closes_at=now - timedelta(days=1) if pk == '3' else None)
+                         for pk in '123'])
+        self.drafted_jobs('6', '7')
+        JobListing.objects.filter(source_id='6').update(closes_at=now - timedelta(days=1))
+        JobListing.objects.filter(source_id='7').update(left_feed_at=now)
+        out = self.publish('--apply')
+        self.assertIn('Jobs: 0\n', out)
+        self.assertIn('was taken off the site: 1\n', out)
+        self.assertEqual(self.shown_jobs(), ['4', '5'])
+        self.assertFalse(JobListing.objects.filter(source_id='2').exists())
+
+    def test_a_job_that_an_editor_is_working_on_waits(self):
+        self.drafted_jobs('1', '2', '3')
+        editor = get_user_model().objects.create_user('editor')
+        JobListing.objects.filter(source_id='1').update(locked=True)
+        for pk in '23':
+            job = JobListing.objects.get(source_id=pk)
+            job.area = 'finance'
+            job.save_revision(user=editor)
+        self.run_items(self.job('3', title='Accountant 3, changed', updated_at=NOW + timedelta(days=1)))  # A draft on top of the editor's.
+        self.assertIn(f'{EDITOR}: 3\n', self.publish('--apply'))
+        self.assertEqual(self.shown_jobs(), [])
+
+    def test_a_job_without_its_draft_comes_off_again(self):
+        self.drafted_jobs('1')
+        before = JobListing.objects.get().latest_revision
+        self.publish('--apply')
+        before.delete()
+        self.publish('--undo', str(PublishRun.objects.get().pk))
+        self.assertEqual(self.shown_jobs(), [])
 
     def test_a_public_page_does_not_lose_its_answer(self):
         for source_id, lost in [('summary', {'summary': ''}), ('answer', {'short_answer': ''}), ('waiting', {'posts': []})]:

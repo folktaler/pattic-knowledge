@@ -1,7 +1,8 @@
 # The PATTIC test site, https://pattic.folktaler.com. deploy.sh copies this file to /opt/pattic-knowledge on the box.
 # Nothing is published on the host: the box's Caddy reaches the site over directus_default as pattic-knowledge:8000.
 # The services have long names because every container on that shared network can see them; a plain "web" or "postgres"
-# would answer for other projects there. No scraper, no cron and no Anthropic key: the site ingests nothing by itself.
+# would answer for other projects there. No scraper, no cron and no keys of the sources
+# or the LLM: the daily run gets those from a file of its own (README.md, "The daily run").
 name: pattic-knowledge
 services:
   pattic-knowledge-db:

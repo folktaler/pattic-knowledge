@@ -25,13 +25,25 @@ def service_failed(error):
     return isinstance(error, (OSError, HTTPException, OperationalError, InterfaceError))
 
 
+class ItemsFailed(CommandError):
+    """Every item was tried, or too many failed in a row. Which ones is in `failed`."""
+
+
+class LimitReached(CommandError):
+    """Every item went well, and --max-calls left some for the next run."""
+
+
 class Command(BaseCommand):
     help = 'Draft records from one source with the LLM step. Never publishes. Unchanged items make no LLM call.'
+    # How far it came, for daily_run, also when it stopped with an error.
+    ingest, read, done, failed, left = None, 0, 0, {}, 0
 
     def add_arguments(self, parser):
         parser.add_argument('source', choices=SOURCES)
         parser.add_argument('--limit', type=int, help='Stop after this many new or changed items, not counting any that '
                                                               'failed. An FAQ page is one item.')
+        parser.add_argument('--max-calls', type=int, help='Once this many LLM calls were made, leave the items that need another, and end with '
+                                                          'an error that counts them. One FAQ page can make more than a hundred.')
         parser.add_argument('--ids', nargs='+', default=[], metavar='ID', help='Read only these source IDs, eg: 118 or page-82.')
         parser.add_argument('--force', action='store_true', help='Read unchanged items again. Identical LLM requests are '
                                                                  'still answered from the stored responses, but after a change to the '
@@ -46,7 +58,7 @@ class Command(BaseCommand):
                                                                   'records, eg: 118, page-82 or page-82#heading. Reads nothing else.')
         parser.add_argument('--dry-run', action='store_true', help='Count the work. No LLM calls or database writes.')
 
-    def handle(self, source, limit, ids, force, not_asker, asker, bring_back, dry_run, **options):
+    def handle(self, source, limit, max_calls, ids, force, not_asker, asker, bring_back, dry_run, **options):
         if (not_asker or asker) and not ids:
             raise CommandError('--not-asker and --asker need --ids: a name can be the asker\'s in another topic.')
         adapter = SOURCES[source](None)
@@ -61,30 +73,36 @@ class Command(BaseCommand):
             ids = {source_id.split('#')[0] for source_id in bring_back}  # A question or deadline comes with its page.
             records.filter(source_id__in=ids).update(fingerprint='')
         adapter.only = set(ids)
-        ingest = Ingest(adapter, force=force or bool(not_asker or asker), not_asker=not_asker, asker=asker)
-        done, failed, in_a_row, expected = 0, [], 0, Counter()
+        ingest = self.ingest = Ingest(adapter, force=force or bool(not_asker or asker), not_asker=not_asker, asker=asker)
+        self.failed, in_a_row, expected = {}, 0, Counter()
         items = adapter.calls()
-        while limit is None or done < limit:
+        while limit is None or self.done < limit:
             if (item := next(items, None)) is None:
                 break
             if dry_run:
-                done += self.count(ingest, item, expected)
+                self.done += self.count(ingest, item, expected)
                 continue
+            if max_calls is not None and ingest.counts['LLM calls'] >= max_calls and ingest.needs_call(item):
+                self.left += 1
+                continue
+            self.read += 1
             try:
-                done += ingest.process(item)
+                self.done += ingest.process(item)
                 in_a_row = 0
             except Exception as error:
                 in_a_row += service_failed(error)
-                failed.append(item.source_id)
+                self.failed[item.source_id] = error
                 self.stderr.write(f'{item.source_id} {item.title}: {error!r}')
                 if in_a_row == GIVE_UP:
                     self.stderr.write(f'Stopped after {GIVE_UP} failures in a row.')
                     break
         if hasattr(adapter, 'listed') and not dry_run:
             ingest.follow_feed(adapter.listed)
-        self.report(ingest, adapter, done, expected, dry_run)
-        if failed:
-            raise CommandError(f'Items that failed: {", ".join(failed)}')
+        self.report(ingest, adapter, self.done, expected, dry_run)
+        if self.failed:
+            raise ItemsFailed(f'Items that failed: {", ".join(self.failed)}')
+        if self.left:
+            raise LimitReached(f'Limit of {max_calls} LLM calls reached. Left for the next run: {self.left} items.')
 
     def count(self, ingest, item, expected):
         if ingest.unchanged(item):

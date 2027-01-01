@@ -265,6 +265,11 @@ class IngestTestCase(TestCase):
                        'asked_at': NOW, 'category': 'FCRA', 'posts': posts, 'text': 'Post 1 asks. Apply under section 16, says Ravi.',
                        **values})
 
+    def job(self, pk='1', closes_at=None, **values):
+        return Item(**{'source': 'jobs', 'source_id': pk, 'kind': JOB, 'title': 'Accountant', 'source_url': f'https://aikyamjobs.org/jobs/{pk}',
+                       'updated_at': NOW, 'published_at': NOW, 'text': 'Keep the books of accounts',
+                       'data': {'excerpt': 'Keep', 'location': '', 'job_type': '', 'salary': '', 'skills': ['Tally'], 'closes_at': closes_at}, **values})
+
     def run_items(self, *items, **options):
         ingest = Ingest(self.adapter, **options)
         for item in items:
@@ -876,6 +881,18 @@ class IngestTests(IngestTestCase):
         self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
         self.assert_deleted_for_good(JobListing, self.job(), self.job(text='Keep the books of accounts well', updated_at=NOW + timedelta(days=1)))
 
+    def test_what_needs_a_call(self):
+        self.answers[extract.RELEVANCE] = {'area': 'accounts', 'quote': 'Keep the books'}
+        self.run_items(self.topic(), self.job())
+        needs, later = Ingest(self.adapter).needs_call, {'updated_at': NOW + timedelta(days=1)}
+        self.assertEqual([needs(item) for item in (self.topic(), self.topic(**later), self.job(), self.job(**later), self.job('2'), self.job('2', closes_at=NOW))],
+                         [False, True, False, False, True, False])
+        KnowledgeItem.objects.all().delete()
+        JobListing.objects.all().delete()
+        self.assertEqual([needs(item) for item in (self.topic(**later), self.job(**later))], [False, False])
+        SourceRecord.objects.create(source=self.faq().source, source_id=self.faq().source_id, source_updated_at=NOW, deleted=True)
+        self.assertTrue(needs(self.faq()))  # Its questions are records of their own, so process asks which they are.
+
     def test_a_deleted_question_never_returns_with_its_page(self):
         self.answers[extract.SPLIT] = {'questions': [2, 4], 'contributors': []}
         self.answers[extract.EXTRACT] = draft(question='What?', short_answer='One.')
@@ -1216,11 +1233,6 @@ class IngestTests(IngestTestCase):
         KnowledgeItem.objects.update(locked=False)
         calendar(20, 1)
         self.assertEqual((due('EPF'), calendar(20, 1).counts['unchanged']), (['2026-04-20'], 1))
-
-    def job(self, pk='1', closes_at=None, **values):
-        return Item(**{'source': 'jobs', 'source_id': pk, 'kind': JOB, 'title': 'Accountant', 'source_url': f'https://aikyamjobs.org/jobs/{pk}',
-                       'updated_at': NOW, 'published_at': NOW, 'text': 'Keep the books of accounts',
-                       'data': {'excerpt': 'Keep', 'location': '', 'job_type': '', 'salary': '', 'skills': ['Tally'], 'closes_at': closes_at}, **values})
 
     def test_finance_jobs_become_drafts_and_the_rest_are_remembered(self):
         self.answers[extract.RELEVANCE] = lambda text: {'area': 'accounts' if 'books' in text else '', 'quote': 'Keep the books'}
