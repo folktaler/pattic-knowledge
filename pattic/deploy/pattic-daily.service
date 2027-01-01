@@ -1,0 +1,16 @@
+# /etc/systemd/system/pattic-daily.service on the box. No .timer: Windmill starts it (f/box/pattic-daily), and it is listed in
+# /etc/windmill-units.allow. Install it, and turn it off: pattic/deploy/README.md, "The daily run".
+# The description is short because Windmill keeps only the last 400 characters of a failed run.
+[Unit]
+Description=PATTIC daily
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# The keys of the sources and the LLM are in daily.env, for this run only. The site itself does not get them.
+# "timeout" ends the run inside the container. Stopping "docker exec" alone would leave it running there.
+ExecStart=/usr/bin/docker exec --env-file /opt/pattic-knowledge/daily.env pattic-knowledge timeout 6000 python manage.py daily_run
+# Longer than the run may take, and shorter than the 2 hours that Windmill waits.
+TimeoutStartSec=6300
+Nice=10

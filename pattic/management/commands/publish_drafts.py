@@ -26,6 +26,9 @@ def held(item, draft, named=False):
     so it goes without a summary, or with a note."""
     if with_editor(item) or item.latest_revision.user_id:
         return EDITOR
+    # Automated filling drafts on top of what an editor has saved and not published.
+    if item.revisions.filter(pk__gt=item.live_revision_id or 0).exclude(user=None).exists():
+        return EDITOR
     if not item.live and item.first_published_at:
         return 'was taken off the site'
     if item.live and not item.live_revision_id:

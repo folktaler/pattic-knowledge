@@ -60,7 +60,57 @@ ssh root@178.105.172.243 docker exec pattic-knowledge python manage.py translate
 
 `HELD` in `pattic/languages.py` lists the languages that are not offered for now, such as `mni` (Meetei): they have no link and no PDF, and `all` leaves them out. To offer one, take it off the list, deploy, and run the command.
 
-The command takes one language after another; a code such as `hi` in place of `all` takes that one alone. It sends only sentences that have no translation yet, and says how many before it starts; `--dry-run` stops there. A sentence whose translation failed the checks is sent once more after `pattic/translation.py` or the language's part of `pattic/languages.py` has changed. The first run, of about 10,300 sentences, takes about 15 minutes for each language. What it has done is kept when it stops halfway: run it again for the rest. With `all`, a language that Bhashini fails on does not stop the others; the command then ends with an error that names it. It ends with the records that are not offered, and why. An edited record keeps its English PDF and loses the others until the command has run. Nothing runs the command by itself, because this site has no regular jobs.
+The command takes one language after another; a code such as `hi` in place of `all` takes that one alone. It sends only sentences that have no translation yet, and says how many before it starts; `--dry-run` stops there. A sentence whose translation failed the checks is sent once more after `pattic/translation.py` or the language's part of `pattic/languages.py` has changed. The first run, of about 10,300 sentences, takes about 15 minutes for each language. What it has done is kept when it stops halfway: run it again for the rest. With `all`, a language that Bhashini fails on does not stop the others; the command then ends with an error that names it. It ends with the records that are not offered, and why. An edited record keeps its English PDF and loses the others until the command has run. The daily run below runs it too.
+
+## The daily run
+
+`python manage.py daily_run` reads Aikyam Jobs, the newsletters, the forum and the library, publishes the drafts that pass the checks of `publish_drafts`, translates what is new for the PDFs, and empties the page cache, so the home page shows new records at once. Items that have not changed cost nothing. It ends with one line for each source: items read, new, changed and failed, and records drafted, published and waiting for an editor.
+
+- **One at a time.** A second copy ends at once with an error. A run that stops halfway keeps what it has done, and the next one reads the rest.
+- **When a step fails** the run ends with an error that names it. One source that cannot be read does not hold up the others. Nothing is published when no source was read without an error, and nothing is translated when publishing failed.
+- **The limit** is 150 LLM calls for all sources together (`MAX_CALLS` in `daily_run.py`). Once it is used up, nothing is published or translated that day, the run ends with an error, and the next run reads on. After a look at the drafts, `--max-calls 500` lets one run go further.
+- **It does not** publish jobs, write search titles (`write_search_fields` needs a file from Search Console) or copy the not-for-profit documents (`update_documents` changes a file in the repository).
+- **Not during a deploy or a load.** Both stop the container, and the run with it.
+
+It runs on the box as `pattic-daily.service`. Windmill starts it, as it does every job of the box, so there is no timer.
+
+### Install it
+
+On the mini, from this repository, after a `deploy.sh` with this command in it:
+
+1. Put the keys on the box, in a file of their own that only root reads. The site does not get them, only this run.
+
+   ```sh
+   { jq -r 'del(._note) | to_entries[] | "\(.key)=\(.value)"' ~/_work/pattic-sources.json
+     jq -r '"ANTHROPIC_API_KEY=\(.api_key)"' ~/_work/anthropic-pattic.json; } |
+       ssh root@178.105.172.243 'umask 077 && cat >/opt/pattic-knowledge/daily.env'
+   ```
+
+2. Install the unit and allow Windmill to start it.
+
+   ```sh
+   scp pattic/deploy/pattic-daily.service root@178.105.172.243:/etc/systemd/system/
+   ssh root@178.105.172.243 'systemctl daemon-reload
+       grep -qxF pattic-daily.service /etc/windmill-units.allow || echo pattic-daily.service >>/etc/windmill-units.allow'
+   ```
+
+3. Run it once and read what it says.
+
+   ```sh
+   ssh root@178.105.172.243 'systemctl start pattic-daily; journalctl -u pattic-daily -n 40 --no-pager -o cat'
+   ```
+
+4. In Windmill, make the schedule `f/box/pattic-daily`: script `f/box/run_unit`, argument `unit` = `pattic-daily.service`, time zone Asia/Kolkata, once a day, no overlap. Copy `f/box/catoos-run` for the rest.
+
+When a morning fails, Windmill marks the run as failed. Its hourly `f/ops/failure_sweep` then hands the failure to the assistant on the mini, as for every other job of the box.
+
+### Turn it off
+
+Switch the schedule `f/box/pattic-daily` off in Windmill. To stop a run that is going, restart the site, which takes a few seconds: `ssh root@178.105.172.243 docker restart pattic-knowledge`. Stopping only the unit leaves the run going in the container.
+
+To remove it, also delete its line in `/etc/windmill-units.allow`, `/etc/systemd/system/pattic-daily.service` and `/opt/pattic-knowledge/daily.env`.
+
+To take back what one run published, use the command that its summary names: `docker exec pattic-knowledge python manage.py publish_drafts --undo <run>`. Switch the schedule off first, or the next run publishes the same drafts again.
 
 ## Launch at pattic.org
 

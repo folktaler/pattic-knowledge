@@ -7,6 +7,7 @@ from django.core.management import CommandError, call_command
 from django.test import override_settings
 
 from . import extract, public
+from .management.commands.publish_drafts import EDITOR
 from .models import Contributor, KnowledgeItem, PublishRun
 from .test_ingest import IngestTestCase, draft
 
@@ -119,6 +120,24 @@ class PublishDraftsTests(IngestTestCase):
         self.assertEqual(set(public.items().values_list('source_id', flat=True)), {'note', 'summary'})
         self.publish('--undo', str(PublishRun.objects.get().pk))
         self.assertEqual(self.state(), before)
+
+    def test_what_an_editor_has_not_published_waits_when_the_source_changes(self):
+        self.drafted(title='First title?')
+        self.publish('--apply')
+        editor = get_user_model().objects.create_user('editor')
+        item = KnowledgeItem.objects.get().get_latest_revision_as_object()
+        item.summary = 'Half a sent'
+        item.save_revision(user=editor)
+        self.drafted(title='Second title?', text='Apply under section 16, says Ravi, again.')
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.latest_revision.user_id, item.get_latest_revision_as_object().summary), (None, 'Half a sent'))
+        self.assertIn(EDITOR, self.publish('--apply'))
+        self.assertEqual(KnowledgeItem.objects.get().title, 'First title?')
+        item.get_latest_revision_as_object().save_revision(user=editor).publish()  # The editor is done.
+        self.drafted(title='Third title?', text='Apply under section 16, says Ravi, once more.')
+        self.publish('--apply')
+        item = KnowledgeItem.objects.get()
+        self.assertEqual((item.title, item.summary), ('Third title?', 'Half a sent'))
 
     def test_a_public_page_does_not_lose_its_answer(self):
         for source_id, lost in [('summary', {'summary': ''}), ('answer', {'short_answer': ''}), ('waiting', {'posts': []})]:
