@@ -851,6 +851,8 @@ class BrowserTests(SiteTestCase):
                     self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
                     if menus:
                         page.locator('[popovertarget=menu-laws]').click()
+                        page.locator('[popovertarget=menu-laws][aria-expanded=true]').wait_for()
+                        page.evaluate("Promise.all(document.querySelector('#menu-laws').getAnimations().map((each) => each.finished))")
                         box = page.locator('#menu-laws').bounding_box()
                         self.assertTrue(box['x'] >= 0 and box['x'] + box['width'] <= width, box)
                         page.keyboard.press('Escape')
