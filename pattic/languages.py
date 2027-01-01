@@ -106,7 +106,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'सवाल-जवाब', 'Announcement': 'सूचना', 'Deadline': 'अंतिम तिथि', 'Course': 'कोर्स', 'Concept': 'अवधारणा',
             'Current': 'वर्तमान', 'Awaiting an answer': 'उत्तर की प्रतीक्षा है', 'Superseded by a newer law': 'नए कानून ने इसकी जगह ले ली है', 'Ended': 'समाप्त',
-            'PATTIC Forum': 'PATTIC फ़ोरम', 'PATTIC Library': 'PATTIC लाइब्रेरी', 'PATTIC Newsletter': 'PATTIC न्यूज़लेटर', 'PATTIC': 'PATTIC',
+            'PATTIC Forum': 'PATTIC फ़ोरम', 'PATTIC Library': 'PATTIC लाइब्रेरी', 'PATTIC Newsletter': 'PATTIC न्यूज़लेटर', 'PATTIC team': 'PATTIC टीम', 'PATTIC': 'PATTIC',
             'Due': 'अंतिम तिथि', 'Applies to': 'किन पर लागू', 'Where to file': 'कहाँ दाखिल करें', 'Law': 'कानून', 'Status': 'स्थिति',
             'Answered by': 'उत्तर देने वाले', 'Credit': 'श्रेय', 'Checked {}': '{} को जाँचा गया',
             'No date listed': 'कोई तिथि नहीं दी गई है', 'See the original page': 'मूल पेज देखें', 'Date passed': 'तिथि बीत चुकी है',
@@ -185,7 +185,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'প্ৰশ্নোত্তৰ', 'Announcement': 'জাননী', 'Deadline': 'শেষ তাৰিখ', 'Course': 'পাঠ্যক্ৰম', 'Concept': 'ধাৰণা', 'Current': 'বৰ্তমান',
             'Awaiting an answer': 'উত্তৰৰ অপেক্ষাত', 'Superseded by a newer law': 'নতুন আইনে ইয়াৰ ঠাই লৈছে', 'Ended': 'সমাপ্ত',
-            'PATTIC Forum': 'PATTIC ফ’ৰাম', 'PATTIC Library': 'PATTIC লাইব্ৰেৰী', 'PATTIC Newsletter': 'PATTIC নিউজলেটাৰ', 'Due': 'শেষ তাৰিখ',
+            'PATTIC Forum': 'PATTIC ফ’ৰাম', 'PATTIC Library': 'PATTIC লাইব্ৰেৰী', 'PATTIC Newsletter': 'PATTIC নিউজলেটাৰ', 'PATTIC team': 'PATTIC দল', 'Due': 'শেষ তাৰিখ',
             'Applies to': 'কাৰ বাবে প্ৰযোজ্য', 'Where to file': 'ক’ত দাখিল কৰিব', 'Law': 'আইন', 'Status': 'স্থিতি', 'Answered by': 'উত্তৰ দিছে',
             'Credit': 'কৃতজ্ঞতা', 'Checked {}': 'পৰীক্ষা কৰা হৈছে: {}', 'No date listed': 'কোনো তাৰিখ দিয়া হোৱা নাই',
             'See the original page': 'মূল পৃষ্ঠা চাওক', 'Date passed': 'তাৰিখ পাৰ হৈ গৈছে', 'Question': 'প্ৰশ্ন', 'Short answer': 'চমু উত্তৰ',
@@ -242,7 +242,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'প্রশ্নোত্তর', 'Announcement': 'ঘোষণা', 'Deadline': 'শেষ তারিখ', 'Course': 'কোর্স', 'Concept': 'ধারণা', 'Current': 'বর্তমান',
             'Awaiting an answer': 'উত্তরের অপেক্ষায়', 'Superseded by a newer law': 'নতুন আইন এর জায়গা নিয়েছে', 'Ended': 'শেষ হয়েছে',
-            'PATTIC Forum': 'PATTIC ফোরাম', 'PATTIC Library': 'PATTIC লাইব্রেরি', 'PATTIC Newsletter': 'PATTIC নিউজলেটার', 'Due': 'শেষ তারিখ',
+            'PATTIC Forum': 'PATTIC ফোরাম', 'PATTIC Library': 'PATTIC লাইব্রেরি', 'PATTIC Newsletter': 'PATTIC নিউজলেটার', 'PATTIC team': 'PATTIC টিম', 'Due': 'শেষ তারিখ',
             'Applies to': 'কাদের জন্য প্রযোজ্য', 'Where to file': 'কোথায় দাখিল করবেন', 'Law': 'আইন', 'Status': 'অবস্থা',
             'Answered by': 'উত্তর দিয়েছেন', 'Credit': 'কৃতজ্ঞতা', 'Checked {}': 'যাচাই করা হয়েছে: {}', 'No date listed': 'কোনও তারিখ দেওয়া নেই',
             'See the original page': 'মূল পৃষ্ঠা দেখুন', 'Date passed': 'তারিখ পেরিয়ে গেছে', 'Question': 'প্রশ্ন', 'Short answer': 'সংক্ষিপ্ত উত্তর',
@@ -303,7 +303,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'પ્રશ્નોત્તર', 'Announcement': 'જાહેરાત', 'Deadline': 'છેલ્લી તારીખ', 'Course': 'અભ્યાસક્રમ', 'Concept': 'ખ્યાલ',
             'Current': 'વર્તમાન', 'Awaiting an answer': 'જવાબની રાહ જોવાય છે', 'Superseded by a newer law': 'નવા કાયદાએ આનું સ્થાન લીધું છે',
-            'Ended': 'સમાપ્ત', 'PATTIC Forum': 'PATTIC ફોરમ', 'PATTIC Library': 'PATTIC લાઇબ્રેરી', 'PATTIC Newsletter': 'PATTIC ન્યૂઝલેટર',
+            'Ended': 'સમાપ્ત', 'PATTIC Forum': 'PATTIC ફોરમ', 'PATTIC Library': 'PATTIC લાઇબ્રેરી', 'PATTIC Newsletter': 'PATTIC ન્યૂઝલેટર', 'PATTIC team': 'PATTIC ટીમ',
             'Due': 'છેલ્લી તારીખ', 'Applies to': 'કોને લાગુ પડે છે', 'Where to file': 'ક્યાં ફાઇલ કરવું', 'Law': 'કાયદો', 'Status': 'સ્થિતિ',
             'Answered by': 'જવાબ આપનાર', 'Credit': 'શ્રેય', 'Checked {}': 'ચકાસ્યું: {}', 'No date listed': 'કોઈ તારીખ આપેલી નથી',
             'See the original page': 'મૂળ પાનું જુઓ', 'Date passed': 'તારીખ વીતી ગઈ છે', 'Question': 'પ્રશ્ન', 'Short answer': 'ટૂંકો જવાબ',
@@ -360,7 +360,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'ಪ್ರಶ್ನೋತ್ತರ', 'Announcement': 'ಪ್ರಕಟಣೆ', 'Deadline': 'ಕೊನೆಯ ದಿನಾಂಕ', 'Course': 'ಕೋರ್ಸ್', 'Concept': 'ಪರಿಕಲ್ಪನೆ',
             'Current': 'ಪ್ರಸ್ತುತ', 'Awaiting an answer': 'ಉತ್ತರಕ್ಕಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ', 'Superseded by a newer law': 'ಹೊಸ ಕಾನೂನು ಇದರ ಸ್ಥಾನಕ್ಕೆ ಬಂದಿದೆ',
-            'Ended': 'ಮುಗಿದಿದೆ', 'PATTIC Forum': 'PATTIC ವೇದಿಕೆ', 'PATTIC Library': 'PATTIC ಗ್ರಂಥಾಲಯ', 'PATTIC Newsletter': 'PATTIC ಸುದ್ದಿಪತ್ರ',
+            'Ended': 'ಮುಗಿದಿದೆ', 'PATTIC Forum': 'PATTIC ವೇದಿಕೆ', 'PATTIC Library': 'PATTIC ಗ್ರಂಥಾಲಯ', 'PATTIC Newsletter': 'PATTIC ಸುದ್ದಿಪತ್ರ', 'PATTIC team': 'PATTIC ತಂಡ',
             'Due': 'ಕೊನೆಯ ದಿನಾಂಕ', 'Applies to': 'ಯಾರಿಗೆ ಅನ್ವಯಿಸುತ್ತದೆ', 'Where to file': 'ಎಲ್ಲಿ ಸಲ್ಲಿಸಬೇಕು', 'Law': 'ಕಾನೂನು', 'Status': 'ಸ್ಥಿತಿ',
             'Answered by': 'ಉತ್ತರಿಸಿದವರು', 'Credit': 'ಕೃಪೆ', 'Checked {}': 'ಪರಿಶೀಲಿಸಿದ್ದು: {}', 'No date listed': 'ದಿನಾಂಕ ನೀಡಿಲ್ಲ',
             'See the original page': 'ಮೂಲ ಪುಟವನ್ನು ನೋಡಿ', 'Date passed': 'ದಿನಾಂಕ ಮುಗಿದಿದೆ', 'Question': 'ಪ್ರಶ್ನೆ', 'Short answer': 'ಸಂಕ್ಷಿಪ್ತ ಉತ್ತರ',
@@ -418,7 +418,7 @@ LANGUAGES = {
             'Q&A': 'ചോദ്യോത്തരം', 'Announcement': 'അറിയിപ്പ്', 'Deadline': 'അവസാന തീയതി', 'Course': 'കോഴ്സ്', 'Concept': 'ആശയം',
             'Current': 'നിലവിലുള്ളത്', 'Awaiting an answer': 'ഉത്തരത്തിനായി കാത്തിരിക്കുന്നു',
             'Superseded by a newer law': 'പുതിയ നിയമം ഇതിന് പകരം വന്നു', 'Ended': 'അവസാനിച്ചു', 'PATTIC Forum': 'PATTIC ഫോറം',
-            'PATTIC Library': 'PATTIC ലൈബ്രറി', 'PATTIC Newsletter': 'PATTIC ന്യൂസ്\u200cലെറ്റർ', 'Due': 'അവസാന തീയതി',
+            'PATTIC Library': 'PATTIC ലൈബ്രറി', 'PATTIC Newsletter': 'PATTIC ന്യൂസ്\u200cലെറ്റർ', 'PATTIC team': 'PATTIC ടീം', 'Due': 'അവസാന തീയതി',
             'Applies to': 'ആർക്കൊക്കെ ബാധകം', 'Where to file': 'എവിടെ ഫയൽ ചെയ്യണം', 'Law': 'നിയമം', 'Status': 'നില', 'Answered by': 'ഉത്തരം നൽകിയത്',
             'Credit': 'കടപ്പാട്', 'Checked {}': 'പരിശോധിച്ചത്: {}', 'No date listed': 'തീയതി നൽകിയിട്ടില്ല',
             'See the original page': 'യഥാർത്ഥ പേജ് കാണുക', 'Date passed': 'തീയതി കഴിഞ്ഞു', 'Question': 'ചോദ്യം',
@@ -475,7 +475,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'प्रश्नोत्तर', 'Announcement': 'सूचना', 'Deadline': 'अंतिम तारीख', 'Course': 'अभ्यासक्रम', 'Concept': 'संकल्पना',
             'Current': 'सध्या लागू', 'Awaiting an answer': 'उत्तराची प्रतीक्षा', 'Superseded by a newer law': 'नवीन कायद्याने याची जागा घेतली आहे',
-            'Ended': 'संपले', 'PATTIC Forum': 'PATTIC फोरम', 'PATTIC Library': 'PATTIC लायब्ररी', 'PATTIC Newsletter': 'PATTIC न्यूजलेटर',
+            'Ended': 'संपले', 'PATTIC Forum': 'PATTIC फोरम', 'PATTIC Library': 'PATTIC लायब्ररी', 'PATTIC Newsletter': 'PATTIC न्यूजलेटर', 'PATTIC team': 'PATTIC टीम',
             'Due': 'अंतिम तारीख', 'Applies to': 'कोणाला लागू', 'Where to file': 'कुठे दाखल करावे', 'Law': 'कायदा', 'Status': 'स्थिती',
             'Answered by': 'उत्तर देणारे', 'Credit': 'श्रेय', 'Checked {}': 'तपासले: {}', 'No date listed': 'तारीख दिलेली नाही',
             'See the original page': 'मूळ पान पाहा', 'Date passed': 'तारीख उलटून गेली', 'Question': 'प्रश्न', 'Short answer': 'थोडक्यात उत्तर',
@@ -534,7 +534,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'ପ୍ରଶ୍ନୋତ୍ତର', 'Announcement': 'ଘୋଷଣା', 'Deadline': 'ଶେଷ ତାରିଖ', 'Course': 'ପାଠ୍ୟକ୍ରମ', 'Concept': 'ଧାରଣା', 'Current': 'ବର୍ତ୍ତମାନ',
             'Awaiting an answer': 'ଉତ୍ତର ଅପେକ୍ଷାରେ', 'Superseded by a newer law': 'ନୂଆ ଆଇନ ଏହାର ସ୍ଥାନ ନେଇଛି', 'Ended': 'ସମାପ୍ତ',
-            'PATTIC Forum': 'PATTIC ଫୋରମ', 'PATTIC Library': 'PATTIC ଲାଇବ୍ରେରୀ', 'PATTIC Newsletter': 'PATTIC ନ୍ୟୁଜଲେଟର', 'Due': 'ଶେଷ ତାରିଖ',
+            'PATTIC Forum': 'PATTIC ଫୋରମ', 'PATTIC Library': 'PATTIC ଲାଇବ୍ରେରୀ', 'PATTIC Newsletter': 'PATTIC ନ୍ୟୁଜଲେଟର', 'PATTIC team': 'PATTIC ଟିମ୍', 'Due': 'ଶେଷ ତାରିଖ',
             'Applies to': 'କାହା ପାଇଁ ଲାଗୁ', 'Where to file': 'କେଉଁଠାରେ ଦାଖଲ କରିବେ', 'Law': 'ଆଇନ', 'Status': 'ସ୍ଥିତି', 'Answered by': 'ଉତ୍ତର ଦେଇଛନ୍ତି',
             'Credit': 'ଶ୍ରେୟ', 'Checked {}': 'ଯାଞ୍ଚ ହୋଇଛି: {}', 'No date listed': 'କୌଣସି ତାରିଖ ଦିଆଯାଇନାହିଁ',
             'See the original page': 'ମୂଳ ପୃଷ୍ଠା ଦେଖନ୍ତୁ', 'Date passed': 'ତାରିଖ ଗଡ଼ିଯାଇଛି', 'Question': 'ପ୍ରଶ୍ନ', 'Short answer': 'ସଂକ୍ଷିପ୍ତ ଉତ୍ତର',
@@ -590,7 +590,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'ਸਵਾਲ-ਜਵਾਬ', 'Announcement': 'ਸੂਚਨਾ', 'Deadline': 'ਆਖਰੀ ਮਿਤੀ', 'Course': 'ਕੋਰਸ', 'Concept': 'ਧਾਰਨਾ', 'Current': 'ਮੌਜੂਦਾ',
             'Awaiting an answer': 'ਜਵਾਬ ਦੀ ਉਡੀਕ ਹੈ', 'Superseded by a newer law': 'ਨਵੇਂ ਕਾਨੂੰਨ ਨੇ ਇਸ ਦੀ ਥਾਂ ਲੈ ਲਈ ਹੈ', 'Ended': 'ਸਮਾਪਤ',
-            'PATTIC Forum': 'PATTIC ਫੋਰਮ', 'PATTIC Library': 'PATTIC ਲਾਇਬ੍ਰੇਰੀ', 'PATTIC Newsletter': 'PATTIC ਨਿਊਜ਼ਲੈਟਰ', 'Due': 'ਆਖਰੀ ਮਿਤੀ',
+            'PATTIC Forum': 'PATTIC ਫੋਰਮ', 'PATTIC Library': 'PATTIC ਲਾਇਬ੍ਰੇਰੀ', 'PATTIC Newsletter': 'PATTIC ਨਿਊਜ਼ਲੈਟਰ', 'PATTIC team': 'PATTIC ਟੀਮ', 'Due': 'ਆਖਰੀ ਮਿਤੀ',
             'Applies to': 'ਕਿਸ ਉੱਤੇ ਲਾਗੂ', 'Where to file': 'ਕਿੱਥੇ ਦਾਖਲ ਕਰਨਾ ਹੈ', 'Law': 'ਕਾਨੂੰਨ', 'Status': 'ਸਥਿਤੀ', 'Answered by': 'ਜਵਾਬ ਦੇਣ ਵਾਲੇ',
             'Credit': 'ਧੰਨਵਾਦ', 'Checked {}': 'ਜਾਂਚਿਆ ਗਿਆ: {}', 'No date listed': 'ਕੋਈ ਮਿਤੀ ਨਹੀਂ ਦਿੱਤੀ ਗਈ', 'See the original page': 'ਮੂਲ ਪੰਨਾ ਦੇਖੋ',
             'Date passed': 'ਮਿਤੀ ਲੰਘ ਚੁੱਕੀ ਹੈ', 'Question': 'ਸਵਾਲ', 'Short answer': 'ਸੰਖੇਪ ਜਵਾਬ', 'In plain words': 'ਸੌਖੇ ਸ਼ਬਦਾਂ ਵਿੱਚ',
@@ -655,7 +655,7 @@ LANGUAGES = {
             'Q&A': 'ప్రశ్న-జవాబు', 'Announcement': 'ప్రకటన', 'Deadline': 'చివరి తేదీ', 'Course': 'కోర్సు', 'Concept': 'భావన',
             'Current': 'ప్రస్తుతం అమలులో ఉంది', 'Awaiting an answer': 'జవాబు కోసం వేచి ఉంది',
             'Superseded by a newer law': 'కొత్త చట్టం దీని స్థానంలో వచ్చింది', 'Ended': 'ముగిసింది', 'PATTIC Forum': 'PATTIC ఫోరం',
-            'PATTIC Library': 'PATTIC లైబ్రరీ', 'PATTIC Newsletter': 'PATTIC న్యూస్\u200cలెటర్', 'Due': 'చివరి తేదీ',
+            'PATTIC Library': 'PATTIC లైబ్రరీ', 'PATTIC Newsletter': 'PATTIC న్యూస్\u200cలెటర్', 'PATTIC team': 'PATTIC బృందం', 'Due': 'చివరి తేదీ',
             'Applies to': 'ఎవరికి వర్తిస్తుంది', 'Where to file': 'ఎక్కడ దాఖలు చేయాలి', 'Law': 'చట్టం', 'Status': 'స్థితి',
             'Answered by': 'జవాబు ఇచ్చినవారు', 'Credit': 'సౌజన్యం', 'Checked {}': 'పరిశీలించిన తేదీ: {}', 'No date listed': 'తేదీ ఇవ్వలేదు',
             'See the original page': 'అసలు పేజీ చూడండి', 'Date passed': 'తేదీ దాటిపోయింది', 'Question': 'ప్రశ్న', 'Short answer': 'సంక్షిప్త జవాబు',
@@ -717,7 +717,7 @@ LANGUAGES = {
             'Q&A': 'கேள்வி-பதில்', 'Announcement': 'அறிவிப்பு', 'Deadline': 'கடைசி தேதி', 'Course': 'பாடநெறி', 'Concept': 'கருத்து',
             'Current': 'நடப்பில் உள்ளது', 'Awaiting an answer': 'பதிலுக்காகக் காத்திருக்கிறது',
             'Superseded by a newer law': 'புதிய சட்டம் இதற்குப் பதிலாக வந்துள்ளது', 'Ended': 'முடிந்தது', 'PATTIC Forum': 'PATTIC மன்றம்',
-            'PATTIC Library': 'PATTIC நூலகம்', 'PATTIC Newsletter': 'PATTIC செய்திமடல்', 'Due': 'கடைசி தேதி', 'Applies to': 'யாருக்குப் பொருந்தும்',
+            'PATTIC Library': 'PATTIC நூலகம்', 'PATTIC Newsletter': 'PATTIC செய்திமடல்', 'PATTIC team': 'PATTIC குழு', 'Due': 'கடைசி தேதி', 'Applies to': 'யாருக்குப் பொருந்தும்',
             'Where to file': 'எங்கே தாக்கல் செய்வது', 'Law': 'சட்டம்', 'Status': 'நிலை', 'Answered by': 'பதிலளித்தவர்', 'Credit': 'நன்றி',
             'Checked {}': 'சரிபார்த்தது: {}', 'No date listed': 'தேதி குறிப்பிடப்படவில்லை', 'See the original page': 'மூலப் பக்கத்தைப் பார்க்கவும்',
             'Date passed': 'தேதி கடந்துவிட்டது', 'Question': 'கேள்வி', 'Short answer': 'சுருக்கமான பதில்', 'In plain words': 'எளிய சொற்களில்',
@@ -772,7 +772,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'प्रश्नोत्तर', 'Announcement': 'सूचना', 'Deadline': 'अन्तिम मिति', 'Course': 'पाठ्यक्रम', 'Concept': 'अवधारणा',
             'Current': 'हाल लागू', 'Awaiting an answer': 'उत्तरको प्रतीक्षामा', 'Superseded by a newer law': 'नयाँ कानुनले यसको ठाउँ लिएको छ',
-            'Ended': 'समाप्त', 'PATTIC Forum': 'PATTIC फोरम', 'PATTIC Library': 'PATTIC पुस्तकालय', 'PATTIC Newsletter': 'PATTIC समाचारपत्र',
+            'Ended': 'समाप्त', 'PATTIC Forum': 'PATTIC फोरम', 'PATTIC Library': 'PATTIC पुस्तकालय', 'PATTIC Newsletter': 'PATTIC समाचारपत्र', 'PATTIC team': 'PATTIC टोली',
             'Due': 'अन्तिम मिति', 'Applies to': 'कसलाई लागू हुन्छ', 'Where to file': 'कहाँ पेस गर्ने', 'Law': 'कानुन', 'Status': 'स्थिति',
             'Answered by': 'उत्तर दिने', 'Credit': 'श्रेय', 'Checked {}': 'जाँच गरिएको: {}', 'No date listed': 'कुनै मिति दिइएको छैन',
             'See the original page': 'मूल पृष्ठ हेर्नुहोस्', 'Date passed': 'मिति बितिसक्यो', 'Question': 'प्रश्न', 'Short answer': 'छोटो उत्तर',
@@ -833,7 +833,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'प्रश्नोत्तरम्', 'Announcement': 'सूचना', 'Deadline': 'अन्तिमः दिनाङ्कः', 'Course': 'पाठ्यक्रमः', 'Concept': 'सङ्कल्पना',
             'Current': 'वर्तमानम्', 'Awaiting an answer': 'उत्तरं प्रतीक्ष्यते', 'Superseded by a newer law': 'नूतनः विधिः अस्य स्थाने आगतः',
-            'Ended': 'समाप्तम्', 'PATTIC Forum': 'PATTIC मञ्चः', 'PATTIC Library': 'PATTIC ग्रन्थालयः', 'PATTIC Newsletter': 'PATTIC वार्तापत्रम्',
+            'Ended': 'समाप्तम्', 'PATTIC Forum': 'PATTIC मञ्चः', 'PATTIC Library': 'PATTIC ग्रन्थालयः', 'PATTIC Newsletter': 'PATTIC वार्तापत्रम्', 'PATTIC team': 'PATTIC गणः',
             'Due': 'अन्तिमः दिनाङ्कः', 'Applies to': 'केषां कृते', 'Where to file': 'कुत्र प्रस्तोतव्यम्', 'Law': 'विधिः', 'Status': 'स्थितिः',
             'Answered by': 'उत्तरदाता', 'Credit': 'श्रेयः', 'Checked {}': 'परीक्षितम्: {}', 'No date listed': 'दिनाङ्कः न दत्तः',
             'See the original page': 'मूलपृष्ठं पश्यन्तु', 'Date passed': 'दिनाङ्कः अतीतः', 'Question': 'प्रश्नः',
@@ -882,7 +882,7 @@ LANGUAGES = {
         'labels': {
             'Q&A': 'ꯋꯥꯍꯪ-ꯄꯥꯎꯈꯨꯝ', 'Announcement': 'ꯂꯥꯎꯊꯣꯛꯄ', 'Deadline': 'ꯑꯔꯣꯏꯕ ꯇꯥꯡ', 'Course': 'ꯀꯣꯔꯁ', 'Concept': 'ꯋꯥꯈꯜꯂꯣꯟ',
             'Current': 'ꯍꯧꯖꯤꯛ ꯂꯩꯔꯤꯕ', 'Awaiting an answer': 'ꯄꯥꯎꯈꯨꯝ ꯉꯥꯏꯔꯤ', 'Superseded by a newer law': 'ꯑꯅꯧꯕ ꯑꯥꯏꯟꯅ ꯃꯁꯤꯒꯤ ꯃꯍꯨꯠ ꯁꯤꯟꯈ꯭ꯔꯦ',
-            'Ended': 'ꯂꯣꯏꯔꯦ', 'PATTIC Forum': 'PATTIC ꯐꯣꯔꯝ', 'PATTIC Library': 'PATTIC ꯂꯥꯏꯕ꯭ꯔꯦꯔꯤ', 'PATTIC Newsletter': 'PATTIC ꯄꯥꯎꯆꯦ',
+            'Ended': 'ꯂꯣꯏꯔꯦ', 'PATTIC Forum': 'PATTIC ꯐꯣꯔꯝ', 'PATTIC Library': 'PATTIC ꯂꯥꯏꯕ꯭ꯔꯦꯔꯤ', 'PATTIC Newsletter': 'PATTIC ꯄꯥꯎꯆꯦ', 'PATTIC team': 'PATTIC ꯇꯤꯝ',
             'Due': 'ꯑꯔꯣꯏꯕ ꯇꯥꯡ', 'Applies to': 'ꯀꯅꯥꯒꯤꯗꯃꯛ', 'Where to file': 'ꯀꯗꯥꯏꯗ ꯐꯥꯏꯜ ꯇꯧꯒꯗꯒꯦ', 'Law': 'ꯑꯥꯏꯟ', 'Status': 'ꯐꯤꯕꯝ',
             'Answered by': 'ꯄꯥꯎꯈꯨꯝ ꯄꯤꯕ', 'Credit': 'ꯀ꯭ꯔꯦꯗꯤꯠ', 'Checked {}': 'ꯌꯦꯡꯁꯤꯟꯈꯤꯕ: {}', 'No date listed': 'ꯇꯥꯡ ꯄꯤꯗꯦ',
             'See the original page': 'ꯑꯁꯦꯡꯕ ꯂꯃꯥꯏ ꯌꯦꯡꯕꯤꯌꯨ', 'Date passed': 'ꯇꯥꯡ ꯂꯣꯏꯔꯦ', 'Question': 'ꯋꯥꯍꯪ', 'Short answer': 'ꯑꯇꯦꯟꯕ ꯄꯥꯎꯈꯨꯝ',

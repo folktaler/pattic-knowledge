@@ -43,9 +43,21 @@
 /* Links in running text are underlined in both. */
 a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .hero-stats :is(a, button.link) { text-decoration: var(--link-line); }
-.hero-stats strong { color: var(--primary); }  /* Also the number that is no link. */
+:is(.hero-stats, .hero-join) strong { color: var(--primary); }  /* Also the number that is no link. */
 :is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
 :is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
+.agent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-7);
+
+}
+/* The sign-up at the top of the home page. */
+.hero-join { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-5); }
+
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
   color: light-dark(var(--primary-foreground), var(--_variant-color));
@@ -81,7 +93,7 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .site-logo {
   flex: none;
   img { display: block; height: 28px; width: auto; max-width: none; }
-  .on-dark { display: none; }
+  .on-dark, .tile { display: none; }
 }
 /* The moss logo never stands on a dark page. */
 @media (prefers-color-scheme: dark) {
@@ -99,13 +111,108 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   background: light-dark(var(--card), var(--background));
 
   > .hstack { gap: var(--space-6); }
-  nav a[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; }
+}
+
+/* What the header is worked by: a line icon with its word below, and a chevron after the word where it opens a menu, as on
+   constituition.org. */
+.site-header .lucide { flex: none; width: 22px; height: 22px; stroke-width: 1.6; }
+.site-header .lucide-chevron-down { width: 12px; height: 12px; stroke-width: 2; }
+.site-header .lucide-external-link { width: 16px; height: 16px; }
+.site-header .tool.ghost:not([role=menuitem]) {
+  flex-direction: column;
+  min-height: 48px;
+  gap: 0;
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  font-size: var(--text-7);
+  line-height: 1.5;
+
+  .word { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+  &[aria-expanded=true] { background: var(--accent); }
+  &[aria-current] .word { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .25em; }
+}
+
+/* The header's menus: a word opens a panel, and each of its rows has a name and a line on what is there. */
+.site-header nav > ul { gap: 0; }
+.nav-menu {
+  > [popover] { width: min(22rem, calc(100vw - 2rem)); margin-block-start: var(--space-3); padding: var(--space-4) var(--space-2) var(--space-2); }
+  > #menu-laws { width: min(40rem, calc(100vw - 2rem)); }
+  #menu-laws .menu-rows { display: grid; grid-template-columns: 1fr 1fr; }
+}
+/* A panel taller than the screen scrolls by itself. Above it is the header. */
+:is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 7.5rem); overflow-y: auto; overscroll-behavior: contain; }
+.menu-kicker { margin: 0 var(--space-3) var(--space-2); color: var(--muted-foreground); font-size: var(--text-7); }
+.menu-rows { margin: 0; }
+.menu-rows > li { margin: 0; }
+.site-header .menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-medium);
+  color: var(--foreground);
+  font-size: var(--text-regular);
+  text-decoration: none;
+
+  &:hover { background: var(--accent); }
+  .menu-text { display: flex; flex-direction: column; text-align: start; }
+  .menu-name { font-weight: var(--font-semibold); }
+  .menu-name svg { vertical-align: -.125em; }
+  small { color: var(--muted-foreground); font-size: var(--text-7); }
+  &[aria-current] { text-decoration: none; }
+  &[aria-current] .menu-name { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+}
+#site-menu { width: min(22rem, calc(100vw - 2rem)); }
+.site-menu .menu-nav {
+  padding: var(--space-4) var(--space-2) var(--space-3);
+  details { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+  details[open] > summary { border: 0; }
+  details > .menu-rows { margin: 0 0 var(--space-3); }
+  summary {
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: 44px;
+    padding: var(--space-3);
+    font-size: var(--text-5);
+    outline-offset: -2px;  /* The group cuts off what stands out of it. */
+
+    &::after { margin-inline-start: auto; }
+    &[aria-current] > span { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+  }
+}
+/* My PATTIC: the languages open below their row, and the theme is one of three buttons side by side. */
+#languages {
+  margin: 0;
+  border: 0;
+
+  > summary { outline-offset: -2px; font-weight: inherit; }
+  > summary::after { margin-inline-start: auto; }
+  > div { margin: 0 var(--space-3) var(--space-3); }
+  > .language-list { display: grid; grid-template-columns: 1fr 1fr; }
+  &[open] > summary { border: 0; }
+}
+#my-pattic button.ghost:not(.menu-row) { min-height: 44px; padding-inline: var(--space-3); border-color: transparent; font-size: var(--text-7); }
+.language-list button { justify-content: flex-start; }
+.language-list button[aria-current] { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em; }
+.site-header .menu-theme:hover { background: none; }
+.theme-choice { display: flex; gap: var(--space-1); margin-block-start: var(--space-1); padding: var(--space-1); border: 1px solid var(--input); border-radius: var(--radius-medium); }
+#my-pattic .theme-choice button[aria-pressed=true] { background: var(--foreground); color: var(--background); }
+#my-pattic { white-space: normal; }
+#my-pattic > hr { margin-block: var(--space-2); }
+#my-pattic > hr + .menu-kicker { margin-block-start: var(--space-3); }
+@media (scripting: none) {
+  #languages, .menu-theme { display: none !important; }
 }
 .header-tools {
   flex-wrap: nowrap;
-  margin-inline-start: auto;
+  margin-inline: auto calc(-1 * var(--space-2));  /* The last word ends where the page does. */
   white-space: nowrap;
 }
+.site-header .site-menu { margin-inline-end: calc(-1 * var(--space-2)); }
 
 /* Text that acts on the page rather than leaving it, set as the links around it. */
 button.link {
@@ -119,13 +226,19 @@ button.link {
   text-decoration: underline;
 }
 
-#languages {
-  width: min(340px, calc(100vw - 2rem));
-  max-height: 70vh;
-  overflow-y: auto;
+/* The address, which copies the prompt. "Copied" stands in the same cell, so that nothing moves. */
+.agent-line button.link {
+  display: inline-grid;
+  align-items: center;
+  justify-items: start;
+  min-width: 0;
+  min-height: 44px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 
-  > button { width: 50%; justify-content: flex-start; float: inline-start; }
-  > #google_translate_element { clear: both; padding: var(--space-3); }
+  > span { grid-area: 1 / 1; }
+  &:not(.copied) > .done, &.copied > [data-agent-url] { visibility: hidden; }
 }
 
 .pdf-languages { display: flex; }
@@ -151,9 +264,8 @@ button.link {
   h4 { font-size: var(--text-5); }
   h5, h6 { font-size: inherit; }
 }
-.home-sections .card h2, .record .card h2 { font-size: var(--text-4); }
+.record .card h2 { font-size: var(--text-4); }
 .home-sections > * > section:first-child { margin-top: 0; }
-.home-sections > aside + div { margin-top: calc(var(--space-14) - var(--grid-gap)); }
 .index-columns { column-gap: var(--space-16); }
 .index-columns h3 { font-size: var(--text-6); margin-block: 0 var(--space-1); }
 
@@ -212,16 +324,48 @@ button.link {
   .ask-form:not(.plain) > a { display: inline-flex; }
 }
 
-@media (min-width: 901px) {
-  .site-menu.narrow-only { display: none; }
+/* The narrowest phones have the three menus in one, for there is no room for all in the bar. */
+@media (min-width: 360px) {
+  .site-menu { display: none; }
+  .site-header > .hstack > nav { display: block; }
+}
+/* The search stands beside the logo: the field itself, or on a phone a button that opens it across the screen. */
+@media (min-width: 768px) {
+  .search-menu { display: none; }
+  .site-header > .hstack > search { display: block; }
+}
+#search-panel {
+  margin-block-start: var(--space-3);
+  padding: var(--space-3) var(--container-pad);
+
+  search { max-width: none; }
+}
+/* On a phone every panel is as wide as the screen. */
+@media (max-width: 767px) {
+  :is(.nav-menu, .search-menu) > :is([popover], #menu-laws) {
+    inset-inline: 0 !important;  /* oat.js sets its place inline, at the button. */
+    width: auto;
+    max-width: none;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .nav-menu #menu-laws .menu-rows { grid-template-columns: 1fr; }
+}
+/* Google's bar of a translated page lies over the top 40 px, and its script moves the body down by that. */
+body[style*="top: 40px"] {
+  .site-header { top: 40px; }
+  :is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 10rem); }
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .site-header :is(button, .button, input), :is(.home-stage section, .question-form) :is(input, button, .button) { min-width: 44px; min-height: 44px; }  /* For a finger. */
 }
 
-/* Where the bar is full the search box keeps room for a few words, and the buttons go to a second line if they must. */
-@media (min-width: 901px) and (max-width: 1240px) {
+/* Where the bar is full the search box keeps room for a few words. */
+@media (min-width: 901px) and (max-width: 1300px) {
   .site-header {
-    > .hstack { padding-block: var(--space-2); row-gap: var(--space-2); }
+    > .hstack { padding-block: var(--space-2); gap: var(--space-2) var(--space-3); }
+    .header-tools { gap: 0; }
     search { min-width: 10rem; }
-    nav ul { gap: var(--space-4); }
   }
 }
 
@@ -235,10 +379,9 @@ button.link {
 }
 
 @media (max-width: 900px) {
-  /* The header scrolls away here, and oat.js puts the list beside the header's button with inline styles, also when a
-     button further down the page opened it. So the list sits in the middle of the screen. The PDFs' list may be longer than what is
-     left of the screen below its button. */
-  :is(#languages, #pdf-languages) {
+  /* oat.js puts the list below its button with inline styles, and it may be longer than what is left of the screen there. So it sits in
+     the middle of the screen. */
+  #pdf-languages {
     inset: 0 !important;
     height: fit-content;
     margin: auto;
@@ -248,9 +391,13 @@ button.link {
 
     > span + span { padding-inline-start: 0; border: 0; }
   }
+  .site-header { position: sticky; }
+  /* The kit's P on its moss tile, for light and dark. It is a finger's size, and its P is as high as the kit has a logo on a phone. */
+  :root .site-header .site-logo {
+    .on-light, .on-dark { display: none; }
+    .tile { display: block; height: 44px; }
+  }
   .header-tools { order: 1; }
-  .header-tools .ask { display: none; }  /* It is in the menu here. */
-  .site-menu { margin-inline-end: var(--quiet-button-shift); }  /* What lines up with the page is its edge, or without one its icon. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }
 
@@ -260,13 +407,46 @@ button.link {
   .site-header > .hstack { gap: var(--space-3); }
 }
 
-@media (max-width: 480px) {
-  /* The logo, the language, Saved and the menu on one line, from 360 px up. */
+/* On a phone the logo and the words of the bar share one line, evenly apart. */
+@media (max-width: 767px) {
   .site-header {
-    > .hstack { gap: var(--space-2); }
-    .header-tools { gap: var(--space-1); }
-    :is([popovertarget], [data-saved-link]) { gap: var(--space-1); padding-inline: var(--space-2); }
+    > .hstack { flex-wrap: nowrap; justify-content: space-between; gap: 0; padding-inline-end: var(--space-2); }
+    .brand { flex: none; margin-inline-end: var(--space-2); }
+    > .hstack > nav, > .hstack > nav > ul, .header-tools { display: contents; }
+    :is(.search-menu, .nav-menu, .site-menu, .qa, nav > ul > li) { flex: 0 1 auto; min-width: 44px; margin: 0; }
+    .tool { max-width: 100%; }
+    .tool .word { max-width: 100%; }
   }
+}
+/* There the chevrons go, and a translated word that is too long is cut short. */
+@media (max-width: 559px) {
+  .site-header .tool.ghost:not([role=menuitem]) {
+    padding-inline: 0;
+    font-size: var(--text-8);
+
+    .word { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .lucide-chevron-down { display: none; }
+  }
+}
+@media (min-width: 360px) and (max-width: 389px) {
+  .site-header .tool.ghost:not([role=menuitem]) { font-size: .6875rem; }  /* 11 px, the least that can be read. */
+}
+@media (max-width: 359px) {
+  .site-header > .hstack > nav { display: none; }
+}
+@media (min-width: 768px) and (max-width: 900px) {
+  .site-header > .hstack { flex-wrap: nowrap; gap: var(--space-2); }
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-2)); }
+  .nav-menu > #menu-laws { inset-inline: auto var(--space-4) !important; }  /* oat.js would put its right edge under its button, and its left past the screen's. */
+}
+@media (min-width: 901px) {
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-6)); }  /* As far from the first menu as the menus from each other. */
+}
+@media (min-width: 901px) and (max-width: 1300px) {
+  .site-header .qa { margin-inline-end: calc(-1 * var(--space-3)); }
+}
+@media (min-width: 901px) and (max-width: 1000px) {
+  .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 2px; }
 }
 
 @media (max-width: 768px) {

@@ -7,33 +7,34 @@
 <section class="stage home-stage"{% if portal %} data-portal="{{ portal }}"{% endif %}>
   <div class="container">
     <h1>{{ settings.catalog.PipelineSettings.hero_title }}</h1>
-    <search class="row mt-8 mb-2">
-      <form class="col-6" action="{% url 'browse' %}" method="get">
-        <fieldset class="group">
-          <label for="hero-search" class="visually-hidden">Search</label>
-          <input id="hero-search" type="search" name="q" data-suggest="{% url 'browse-suggest' %}" placeholder="Eg: FCRA renewal, Form 10B, EPF wage ceiling">
-          <button type="submit">Search</button>
-        </fieldset>
-      </form>
-    </search>
-    <div class="row">
-      <div class="col-6">
-        <label for="agent-url" class="text-light"><small>or point your AI agent to:</small></label>
-        <fieldset class="group">
-          <input id="agent-url" class="notranslate" translate="no" type="text" readonly value="{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt" data-agent-url>
-          <button type="button" class="outline" data-copy-agent aria-label="Copy prompt" title="Copy prompt">{% include 'web/includes/copy-icon.html' %}</button>
-        </fieldset>
-      </div>
-    </div>
-    <div class="hstack justify-between mt-6">
+    <div class="hstack justify-between">
       <p class="hero-stats hstack gap-2 text-light">
-        <span><strong>30,000</strong> active members</span>
-        <span aria-hidden="true">·</span>
         {% for count in counts %}<span><a href="{{ count.url }}"><strong>{{ count.number|intcomma }}</strong></a> {{ count.label }}</span>
         <span aria-hidden="true">·</span>
-        {% endfor %}<span>read in <button type="button" class="link" popovertarget="languages"><strong>{{ languages }}</strong></button> languages</span>
+        {% endfor %}<span>read in <button type="button" class="link" data-open-languages><strong>{{ languages }}</strong></button> languages</span>
       </p>
     </div>
+    <section class="row" aria-labelledby="nl-heading"><div class="col-6">
+      <p id="nl-heading" class="hero-join">Join <strong>30,000</strong> active members</p>
+      {% if turnstile_site_key %}<div data-newsletter="{{ turnstile_site_key }}">
+        <form action="{% url 'newsletter' %}" method="post">
+          <label for="newsletter-email" class="visually-hidden">Your email address</label>
+          <fieldset class="group">
+            <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Your email address" aria-describedby="newsletter-consent newsletter-message">
+            <button type="submit" autocomplete="off" disabled>Subscribe</button>
+          </fieldset>
+          <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
+          <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
+        </form>
+        <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
+        <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>
+      </div>{% else %}<a class="button" href="{{ sign_up_page }}">Subscribe</a>{% endif %}
+    </div></section>
+    <p class="agent-line text-light">
+      or point your AI agent to:
+      <button type="button" class="link" data-copy-agent aria-label="Copy prompt: {{ request.scheme }}://{{ request.get_host }}/api-mcp?txt"><span class="notranslate" translate="no" data-agent-url>{{ request.scheme }}://{{ request.get_host }}/api-mcp?txt</span><span class="done">Copied</span></button>
+      <span class="visually-hidden" role="status" data-copy-status></span>
+    </p>
   </div>
 </section>
 
@@ -68,31 +69,7 @@
         </ul>
         <p class="mt-4"><a href="{% url 'laws' %}">All laws →</a></p>
       </section>{% endif %}
-      <section class="card" aria-labelledby="nl-heading">
-        <h2 id="nl-heading">Compliance updates by email</h2>
-        <p class="text-light">Join 30,000 active members. No spam, unsubscribe anytime.</p>
-        {% if turnstile_site_key %}<div data-newsletter="{{ turnstile_site_key }}">
-          <form action="{% url 'newsletter' %}" method="post">
-            <label for="newsletter-email">Your email address</label>
-            <fieldset class="group">
-              <input id="newsletter-email" name="email" type="email" required maxlength="254" autocomplete="email" aria-describedby="newsletter-consent newsletter-message">
-              <button type="submit" autocomplete="off" disabled>Subscribe</button>
-            </fieldset>
-            <p id="newsletter-consent" class="text-light mt-2"><small>By subscribing you agree to receive PATTIC emails. You can unsubscribe at any time.</small></p>
-            <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
-          </form>
-          <p id="newsletter-message" class="mt-2" role="status" tabindex="-1" hidden></p>
-          <a class="button" href="{{ sign_up_page }}">Subscribe on pattic.org</a>
-        </div>{% else %}<a class="button" href="{{ sign_up_page }}">Subscribe</a>{% endif %}
-      </section>
     </aside>
-
-    {% if jobs %}<div class="col-8">
-      <section aria-labelledby="jobs-heading">
-        <header class="hstack justify-between results-heading"><h2 id="jobs-heading">Finance jobs at non-profits</h2><a href="https://aikyamjobs.org/">All jobs on Aikyam Jobs →</a></header>
-        <ol class="unstyled grant-list">{% for job in jobs %}{% include 'pattic/includes/job-row.html' %}{% endfor %}</ol>
-      </section>
-    </div>{% endif %}
   </div>
 </div>
 {% endblock %}

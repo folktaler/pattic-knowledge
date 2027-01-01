@@ -58,8 +58,8 @@
           {% if item.applies_to %}<div class="card col-4"><dt>Applies to</dt><dd class="stat mb-2">{{ item.applies_to }}</dd></div>{% endif %}
         {% elif item.status != 'awaiting_answer' %}
           <div class="card col-4"><dt>{% if item.kind == 'qa' %}Answered by{% else %}Credit{% endif %}</dt>
-            <dd class="stat mb-2">{% if item.public_credits %}{% include 'pattic/includes/credits.html' %}{% else %}PATTIC {{ item.get_source_display }}{% endif %}</dd>
-            <dd class="text-light">{% if item.public_credits %}PATTIC {{ item.get_source_display }}{% endif %}{% if item.shown_date and item.kind != 'qa' or item.answered_at %}{% if item.public_credits %}, {% endif %}{{ item.shown_date.at|date:"j M Y" }}{% endif %}</dd>
+            <dd class="stat mb-2">{% if item.public_credits %}{% include 'pattic/includes/credits.html' %}{% else %}{{ item.source_name }}{% endif %}</dd>
+            <dd class="text-light">{% if item.public_credits %}{{ item.source_name }}{% endif %}{% if item.shown_date and item.kind != 'qa' or item.answered_at %}{% if item.public_credits %}, {% endif %}{{ item.shown_date.at|date:"j M Y" }}{% endif %}</dd>
           </div>
         {% endif %}
         <div class="card col-4"><dt>Status</dt><dd class="stat mb-2">{{ status_label }}</dd>
@@ -124,10 +124,10 @@
       {% include 'pattic/includes/language-card.html' %}
       <section class="card" aria-labelledby="ask-card">
         <h2 id="ask-card">Still unsure?</h2>
-        <p>Ask the community. Peers and subject-matter experts answer on the forum.</p>
+        <p>Ask a question. Subject-matter experts answer on this site.</p>
         <a class="button outline small" href="{% url 'ask' %}">Ask a question</a>
       </section>
-      <footer class="text-light"><small>{% if item.last_verified_at %}Last checked against the original on {{ item.last_verified_at|date:"j M Y" }}. {% endif %}{% if item.full_text %}Full text of a book on <a href="https://library.pattic.org/">library.pattic.org</a>. {% elif item.source %}Summary of {% if item.source == 'forum' %}{% if item.kind == 'qa' %}{% if item.status == 'awaiting_answer' %}a question{% else %}an answer{% endif %}{% else %}a post{% endif %} on <a href="https://forum.pattic.org/">forum.pattic.org</a>{% elif item.source == 'library' %}a page on <a href="https://library.pattic.org/">library.pattic.org</a>{% else %}a newsletter on <a href="https://pattic.org/topic/newsletters/">pattic.org</a>{% endif %}. {% endif %}For educational purposes; consult a qualified professional for your own case.</small></footer>
+      <footer class="text-light"><small>{% if item.last_verified_at %}Last checked against the original on {{ item.last_verified_at|date:"j M Y" }}. {% endif %}{% if item.full_text %}Full text of a book on <a href="https://library.pattic.org/">library.pattic.org</a>. {% elif item.source and item.source != 'team' %}Summary of {% if item.source == 'forum' %}{% if item.kind == 'qa' %}{% if item.status == 'awaiting_answer' %}a question{% else %}an answer{% endif %}{% else %}a post{% endif %} on <a href="https://forum.pattic.org/">forum.pattic.org</a>{% elif item.source == 'library' %}a page on <a href="https://library.pattic.org/">library.pattic.org</a>{% else %}a newsletter on <a href="https://pattic.org/topic/newsletters/">pattic.org</a>{% endif %}. {% endif %}For educational purposes; consult a qualified professional for your own case.</small></footer>
     </aside>
   </div>
 </div>

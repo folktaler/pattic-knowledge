@@ -1,5 +1,5 @@
 """What the public site, its API, its MCP tools and the sitemap may show. They all read records through here."""
-from django.db.models import Case, Count, F, Max, Min, Prefetch, Q, Value, When
+from django.db.models import Case, CharField, Count, F, Max, Min, Prefetch, Q, Value, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -13,6 +13,14 @@ DEFAULT_STATUSES = [c.Status.CURRENT, c.Status.AWAITING_ANSWER]
 
 # Only a record's own page prints the full text, which can be as long as a book. source_values holds another copy of it.
 LONG = ('full_text', 'source_values')
+
+
+def with_status(questions):
+    """Readers' questions, each with its `status`, which follows the record that answers it."""
+    answered = items().exclude(status=c.Status.AWAITING_ANSWER).order_by().values('pk')
+    return questions.annotate(status=Case(
+        When(item__in=answered, then=Value(c.QuestionStatus.PUBLISHED)), When(closed=True, then=Value(c.QuestionStatus.CLOSED)),
+        When(item__isnull=False, then=Value(c.QuestionStatus.ANSWERING)), default=Value(c.QuestionStatus.NEW), output_field=CharField()))
 
 
 def contributors():

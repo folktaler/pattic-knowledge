@@ -200,11 +200,15 @@ home=\$(docker compose run --rm -T pattic-knowledge python manage.py shell -v0 -
 print(Client(SERVER_NAME=\"localhost\").get(\"/?deploy=$STAMP-$$\").content.decode())')
 [[ \$home == *'href=\"$SOURCE\"'* ]] || { echo 'The home page has no link to the source code' >&2; exit 1; }"
 
-step "10. Start the site and empty the page cache, which names the earlier static files"
+step "10. Start the site, empty the page cache, which names the earlier static files, and copy the questions sent until now"
 box "cd $DIR
 export PATTIC_IMAGE=$IMAGE:$SHA
 docker compose up -d --no-build --wait --wait-timeout 180
 docker compose exec -T pattic-knowledge python manage.py shell -c 'from django.core.cache import cache; cache.clear()'"
+# The earlier image took questions until now, and one from before migration 0015 keeps them where editors do not see them. setup_pattic copies them.
+box "cd $DIR
+docker compose exec -T pattic-knowledge python manage.py setup_pattic" ||
+    stop "The site is up on the new image, $SHA, but setup_pattic did not finish there. Questions that readers sent during this deploy may not show in the admin yet. Run pattic/deploy/deploy.sh again."
 
 step "11. Caddy: put the file in place, check the whole configuration, reload"
 PUBLIC=$SITE INDEXING='' LAUNCHED='' FILE=pattic-knowledge.caddy

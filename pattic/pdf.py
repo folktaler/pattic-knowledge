@@ -86,7 +86,7 @@ def card(request, item, status, related, words=English()):
     area = words.text(item.public_law_area.name) if item.public_law_area else ''
     credits = ', '.join(credit.contributor.name for credit in item.public_credits)
     credit_label = label('Answered by' if item.kind == c.Kind.QA else 'Credit')
-    source = label(f'PATTIC {item.get_source_display()}'.strip())
+    source = label(item.source_name)
     if item.kind == c.Kind.DEADLINE:
         boxes = [(label('Due'), at(item.next_due or item.last_due) or label('No date listed'), label(PASSED) if passed(item) else ''),
                  (label('Applies to'), words.text(item.applies_to) or label('See the original page'), ''),

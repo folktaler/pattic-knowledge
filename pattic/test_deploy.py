@@ -19,6 +19,8 @@ STAND_IN = '''#!/bin/bash
 name=$(basename "$0")
 printf '%s %s\\n' "$name" "$*" >>"$CALLS"
 case "$name $*" in ssh*load.lock*|ssh*.part*|ssh*PATTIC_BHASHINI_KEY*) ;; ssh*root@*) cat >/dev/null ;; curl*--config*) cat >>"$CALLS" ;; esac
+# LOST is part of what the box is asked to do when the connection is lost.
+if [ "$LOST" ] && [[ "$name $*" = ssh*"$LOST"* ]]; then exit 255; fi
 # What the box is asked to do with files is done, in a folder of the test.
 case "$name $*" in
     ssh*launch.caddy*|ssh*caddy.d*|ssh*'PATTIC_INDEXING *='*|ssh*PATTIC_BHASHINI_KEY*)
@@ -114,7 +116,7 @@ class ScriptTests(SimpleTestCase):
         calls = self.folder / 'calls'
         calls.write_text('')
         env = {'FREE': '14000', 'RECORDS': '0 0 0 0 0', 'ADDRESS': '178.105.172.243', 'BUILD_EXIT': '0', 'VISIBILITY': 'private',
-               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '', 'GONE': '', 'FULL': '', 'OTHER': '', 'LOADED': '',
+               'BAD_PATH': 'none', 'NO_LOGIN': '401', 'CODE': '200', 'ROBOTS': 'x-robots-tag: noindex, nofollow', 'PAGE': '', 'SAYS': '- False', 'WORKER_ROBOTS': '', 'REFUSED': '', 'INTERRUPT': '', 'BREAKS': '', 'WAITS': '', 'KILLS': '', 'GONE': '', 'FULL': '', 'OTHER': '', 'LOADED': '', 'LOST': '',
                'TEST_BOX': str(self.box(live=live, dotenv=dotenv) if live else self.folder / 'box'), **answers}
         done = subprocess.run(['bash', folder / name, *options], capture_output=True, text=True, timeout=60, start_new_session=True, env={
             **env, 'PATH': f'{self.folder / "bin"}:{os.environ["PATH"]}', 'HOME': str(self.folder), 'CALLS': str(calls),
@@ -304,6 +306,19 @@ class ScriptTests(SimpleTestCase):
                     self.assertIn('STOPPED (exit 1) at: 12. Verify', output)
                     self.assertIn('setup_pattic', calls)
                     self.assertNotRegex(calls, live)
+
+    def test_questions_are_copied_again_once_the_new_image_answers(self):
+        _, output, calls = self.script('deploy.sh')
+        self.in_order(calls, 'setup_pattic', self.START + ' --no-build --wait', 'cache.clear', 'setup_pattic', 'caddy.d')
+
+    def test_when_the_second_copy_fails_the_cache_is_empty_and_the_script_says_what_to_do(self):
+        code, output, calls = self.script('deploy.sh', LOST='exec -T pattic-knowledge python manage.py setup_pattic')
+        self.assertEqual(code, 1)
+        self.in_order(calls, self.START + ' --no-build --wait', 'cache.clear', 'setup_pattic')
+        self.assertIn('The site is up on the new image, abc1234, but setup_pattic did not finish there.', output)
+        self.assertIn('Run pattic/deploy/deploy.sh again.\nSTOPPED (exit 1) at: 10. ', output)
+        self.assertNotIn('pattic-knowledge:live"', calls.split('cache.clear')[1])
+        self.assertNotIn('== 11.', output)
 
     LAUNCHED = {'SAYS': 'pattic.org True', 'BAD_PATH': '', 'PAGE': 'PATTIC <link href="/static/a.css"> <a href="https://github.com/folktaler/pattic-knowledge">\n'
                 '<loc>https://pattic.org/</loc>\nSitemap: https://pattic.org/knowledge-sitemap.xml'}

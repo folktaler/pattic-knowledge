@@ -1,39 +1,13 @@
 {% extends 'pattic/base.html' %}
-{% load wagtailcore_tags %}
 {% block title %}Ask a question · {{ settings.catalog.PipelineSettings.site_name }}{% endblock %}
-{% block meta %}{% include 'pattic/includes/meta.html' with title='Ask a question' description='Ask the community. Peers and subject-matter experts answer on the forum.' %}{% endblock %}
+{% block meta %}{% include 'pattic/includes/meta.html' with title='Ask a question' description='Ask a question. Subject-matter experts answer on this site.' %}{% endblock %}
 
 {% block content %}
 <div class="container">
   <header class="page-heading">
     <h1>{% firstof page.title 'Ask a question' %}</h1>
-    <p class="text-light">Ask the community. Peers and subject-matter experts answer on the forum.</p>
+    <p class="text-light">Ask a question. Subject-matter experts answer on this site.</p>
   </header>
-  {% if form %}
-  <div class="question-form" data-question>
-    <form action="{% url 'ask' %}" method="post">
-      <div class="prose">{{ page.intro|richtext }}</div>
-      {% for error in form.non_field_errors %}<p role="alert" data-variant="error">{{ error }}</p>{% endfor %}
-      {% for field in form %}<div data-field{% if field.errors %}="error"{% endif %}>
-        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}&nbsp;<span aria-hidden="true">*</span>{% endif %}</label>
-        {{ field }}
-        {% if field.help_text %}<small id="{{ field.auto_id }}_helptext" data-hint>{{ field.help_text }}</small>{% endif %}
-        {% if field.errors %}<small id="{{ field.auto_id }}_error" class="error">{{ field.errors|join:' ' }}</small>{% endif %}
-      </div>{% endfor %}
-      <div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-appearance="interaction-only" data-callback="checkPassed" data-expired-callback="checkExpired" data-error-callback="checkFailed" data-unsupported-callback="checkFailed"></div>
-      <button type="submit" autocomplete="off" disabled>Submit</button>
-    </form>
-    <p class="mt-4" role="status" tabindex="-1" hidden></p>
-    <a class="button" href="https://pattic.org/submit-a-question/">Ask on pattic.org</a>
-  </div>
-  {% elif page %}
-  <div class="question-form prose">{{ page.thank_you|richtext }}</div>
-  {% else %}
-  {# pattic.org's own form, with the address that it uses there. pattic.js loads it. #}
-  <div class="ask-form" data-ask>
-    <iframe data-tally-src="https://tally.so/embed/nGNbap?alignLeft=1&amp;hideTitle=1&amp;transparentBackground=1&amp;dynamicHeight=1" title="Ask a question" height="420"></iframe>
-    <a class="button" href="https://pattic.org/submit-a-question/">Ask a question</a>
-  </div>
-  {% endif %}
+  {% include 'pattic/includes/ask-form.html' %}
 </div>
 {% endblock %}

@@ -116,6 +116,7 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 | `/ask/` | exact, with and without the last `/` |
 | `/contact/` | exact, with and without the last `/` |
 | `/proudly-not-for-profit/` | exact, with and without the last `/` |
+| `/jobs/` | exact, with and without the last `/` |
 | `/saved/` | exact, with and without the last `/` |
 | `/api-mcp/` | exact, with and without the last `/` |
 | `/knowledge-feed/` | exact, with and without the last `/` |
@@ -135,9 +136,11 @@ One route, `pattic.org/*`, and the Worker compares the path. A route cannot do i
 
 ## Switch the newsletter box and the question form on
 
-The same two keys switch both. With them, `/ask/` shows the form that is kept in Wagtail, and without them PATTIC's Tally form. `setup_pattic`, which `deploy.sh` runs, makes the form once; after that editors change it in the admin, under Pages, "Ask a question". What people send is in the admin under Forms, "Ask a question", with a button to download it. Everyone who may edit that page can read the questions and the email addresses. No email is sent about a new question. Questions sent to Tally stay in Tally.
+The same two keys switch both. With them, `/ask/` shows the form that is kept in Wagtail, and without them PATTIC's Tally form. `setup_pattic`, which `deploy.sh` runs, makes the form once; after that editors change it in the admin, under Pages, "Ask a question". What people send is in the admin under Knowledge, Questions, with its status, for Editors and Moderators. "Write the answer" there starts a Q&A for a question. It shows what the reader sent, and copies none of it into the record. Forms, "Ask a question", has the same questions with a button to download them, for everyone who may edit that page. No email is sent about a new question. Questions sent to Tally stay in Tally.
 
-The newsletter box is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the card on the home page links to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
+An image from before migration 0015 keeps questions in a table that the admin no longer shows. `setup_pattic` copies each of them once to Questions. `deploy.sh` runs it before the new image starts, and again in step 10 once only the new image answers. If that second run fails, the site is up on the new image and the script says so: run `deploy.sh` again. Deleting a question in the admin also deletes the original that it was copied from. Deleting the original under Forms, while the earlier image runs, leaves the copy: delete that one too, under Questions, once the newer image is back.
+
+The newsletter box is off until `.env` on the box has `PATTIC_TURNSTILE_SITE_KEY` and `PATTIC_TURNSTILE_SECRET_KEY`. Until then the top of the home page has a link to Ghost's own sign-up. The keys belong to the Cloudflare Turnstile widget "pattic.org forms" and are in `~/_work/pattic-turnstile.json` on the mini. After a `deploy.sh`, run this on the mini:
 
 ```sh
 pattic/deploy/newsletter-box.sh on    # or off
@@ -182,6 +185,8 @@ cd /opt/pattic-knowledge && docker compose up -d --no-build --wait
 A deploy that stops before step 13 leaves `live` on the image of the last deploy that passed, and may leave the new one running. The second command alone then goes back.
 
 If step 14 fails, `live` is already the new image. The output names the rollback tag.
+
+While an image from before migration 0015 runs, questions that readers send do not show under Questions. The next `deploy.sh` copies them. If you return to the newer image without it, run `docker exec pattic-knowledge python manage.py setup_pattic` on the box.
 
 To put back the Caddy file from before the last deploy too, use the commands below. If that deploy put the password back, they take it off again: the site is then open to anyone who has the address.
 

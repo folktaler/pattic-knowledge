@@ -9,11 +9,12 @@ from django.dispatch import receiver
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.text import slugify
+from django.utils.functional import cached_property
+from django.utils.text import Truncator, slugify
 from modelcluster.fields import ParentalKey
 from modelcluster.models import ClusterableModel
-from wagtail.admin.panels import FieldPanel, FieldRowPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
-from wagtail.contrib.forms.models import AbstractForm, AbstractFormField
+from wagtail.admin.panels import FieldPanel, FieldRowPanel, HelpPanel, InlinePanel, MultiFieldPanel, ObjectList, TabbedInterface
+from wagtail.contrib.forms.models import AbstractForm, AbstractFormField, AbstractFormSubmission, FormSubmission
 from wagtail.contrib.forms.panels import FormSubmissionsPanel
 from wagtail.fields import RichTextField
 from wagtail.models import Orderable
@@ -111,6 +112,22 @@ class Contributor(EditorialRecord, index.Indexed):
             raise ValidationError({'parent': 'A contributor cannot be its own parent.'})
 
 
+class ReaderQuestionPanel(HelpPanel):
+    """The words of the reader whose question this record answers. They are shown only: a name in them must not reach the record."""
+    class BoundPanel(HelpPanel.BoundPanel):
+        @cached_property
+        def question(self):
+            if not (self.request and self.request.user.has_perm('pattic.change_question')):
+                return None
+            if self.instance.pk:
+                return Question.objects.filter(item=self.instance.pk).first()
+            asked = self.request.GET.get('question', '')  # As wagtail_hooks.AnswerView has it.
+            return Question.objects.filter(pk=asked).first() if asked.isdecimal() else None
+
+        def is_shown(self):
+            return bool(self.question)
+
+
 class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
     """One question, announcement, deadline, course or concept. Fields a kind does not use stay empty."""
     kind = models.CharField(max_length=16, choices=c.Kind.choices)
@@ -159,6 +176,7 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
         ObjectList([
             FieldRowPanel([FieldPanel('kind'), FieldPanel('status')]),
             FieldPanel('review_note', read_only=True),
+            ReaderQuestionPanel(template='pattic/admin/reader_question.html', heading='What the reader sent'),
             # The slug comes from the title, so drafts need one too.
             FieldPanel('title', required_on_save=True), FieldPanel('slug'), FieldPanel('summary'), FieldPanel('question'), FieldPanel('body'),
             FieldPanel('law_area'), FieldPanel('sections_cited'),
@@ -210,6 +228,10 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
 
     def get_absolute_url(self):
         return reverse(f'{c.KIND_PATHS[self.kind]}-record', args=[self.slug]) if self.kind else ''
+
+    @property
+    def source_name(self):
+        return self.get_source_display() if self.source == c.Source.TEAM else f'PATTIC {self.get_source_display()}'.strip()
 
     @property
     def shown_date(self):
@@ -277,8 +299,17 @@ class KnowledgeItem(EditorialRecord, index.Indexed, ClusterableModel):
 
     def publish(self, *args, **kwargs):
         """Whoever publishes has seen the record beside its source, so a change in the source is dealt with."""
+        rows = type(self).objects.filter(pk=self.pk)
+        answered_at = rows.values_list('answered_at', flat=True).first()
         super().publish(*args, **kwargs)
-        type(self).objects.filter(pk=self.pk).update(source_review_required=False)
+        rows.update(source_review_required=False)
+        # An answer written here gets the date it was first published, and PATTIC's credit, when the editor gave none.
+        if answer := rows.filter(live=True, kind=c.Kind.QA, source=c.Source.TEAM).exclude(status=c.Status.AWAITING_ANSWER).first():
+            from .ingest import PUBLISHER, known_contributor  # It imports the models.
+            if not answer.answered_at:
+                rows.update(answered_at=answered_at or timezone.now())
+            if not answer.credits.exists() and (publisher := known_contributor(PUBLISHER)):
+                Credit.objects.create(item=answer, contributor=publisher)
 
 
 class DueDate(Orderable):
@@ -430,7 +461,7 @@ def remember_deleted(sender, instance, **kwargs):
 
 
 class AskPage(AbstractForm):
-    """The form at /ask/ (views.ask). Wagtail keeps what readers send and lists it under Forms in the admin."""
+    """The form at /ask/ (views.ask). What readers send is kept as a Question, which the admin lists under Knowledge and under Forms."""
     intro = RichTextField(blank=True, features=['bold', 'italic', 'underline', 'link'], help_text='Above the form.')
     thank_you = RichTextField(blank=True, features=['h2', 'bold', 'italic', 'underline', 'link'], help_text='Takes the place of the form once it is sent.')
 
@@ -441,6 +472,9 @@ class AskPage(AbstractForm):
     template = landing_page_template = 'pattic/ask.html'
     subpage_types = []
     max_count = 1
+
+    def get_submission_class(self):
+        return Question
 
     def get_submissions_list_view_class(self):
         from .wagtail_hooks import QuestionsView  # As Wagtail does: its views need the models first.
@@ -464,3 +498,43 @@ class AskField(AbstractFormField):
     placeholder = models.CharField(max_length=255, blank=True, help_text='Shown in the field while it is empty.')
 
     panels = [*AbstractFormField.panels, FieldPanel('placeholder')]
+
+
+class Question(AbstractFormSubmission):
+    """What a reader sent with the form at /ask/, and the record that answers it. The reader's address stays here: nothing public reads this."""
+    # Read from form_data once, when it is saved: editors can change the fields of the form afterwards.
+    text = models.TextField(blank=True, editable=False)
+    email = models.TextField(blank=True, editable=False)
+    # Where it was copied from (setup_pattic), for one that an image from before migration 0015 received.
+    # No foreign key: the database would then refuse that image to delete the submission.
+    original_id = models.IntegerField('original', null=True, blank=True, unique=True, editable=False)
+    item = models.OneToOneField(KnowledgeItem, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='reader_question', verbose_name='answer')
+    closed = models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')
+
+    class Meta(AbstractFormSubmission.Meta):
+        abstract = False
+        ordering = ['-submit_time']
+        verbose_name = 'question'
+        verbose_name_plural = 'questions'
+
+    def __str__(self):
+        return f'Question {self.pk}'  # Wagtail's history keeps this after the question is deleted, so none of the reader's words.
+
+    def excerpt(self):
+        return Truncator(' '.join(self.text.split())).chars(140) or str(self)
+    excerpt.short_description = 'question'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            names = dict(AskField.objects.filter(page=self.page_id).order_by('-sort_order').values_list('field_type', 'clean_name'))  # The first of each type.
+            # One sent before the form was changed can lack today's names. Then its address is what looks like one, and the rest is the question.
+            values = [str(value) for value in self.form_data.values() if value]
+            self.email = self.form_data.get(names.get('email')) or next((value for value in values if re.fullmatch(r'\S+@\S+', value)), '')
+            self.text = self.form_data.get(names.get('multiline')) or '\n'.join(value for value in values if value != self.email)
+        super().save(*args, **kwargs)
+
+
+@receiver(post_delete, sender=Question)
+def delete_original(sender, instance, **kwargs):
+    """Otherwise the question and the address would stay where no screen shows them, and setup_pattic would copy them again."""
+    FormSubmission.objects.filter(pk=instance.original_id).delete()

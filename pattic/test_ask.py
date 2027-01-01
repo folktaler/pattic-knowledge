@@ -11,9 +11,10 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 from wagtail.admin.rich_text.converters.contentstate import ContentstateConverter
-from wagtail.contrib.forms.models import FormSubmission
 
-from .models import AskField, AskPage
+from web.views import PER_PAGE
+
+from .models import AskField, AskPage, KnowledgeItem, Question
 from .test_newsletter import KEYS, widget
 from .test_site import browser_page
 
@@ -53,8 +54,8 @@ class QuestionTests(AskTestCase):
         response = self.client.get('/ask/')
         page = BeautifulSoup(response.content, 'html.parser')
         form = page.select_one('.question-form form')
-        self.assertEqual(form.p.get_text(), 'Questions submitted here may be posted anonymously on our forum (opens in a new tab) so the wider community can learn from them.')
-        self.assertEqual((form.u.get_text(), form.p.a['href']), ('anonymously', 'https://forum.pattic.org/'))
+        self.assertEqual(form.p.get_text(), 'Questions submitted here may be published anonymously on this site, with an answer, so the wider community can learn from them.')
+        self.assertEqual(form.u.get_text(), 'anonymously')
         self.assertEqual([' '.join(label.get_text().split()) for label in form.select('label')],
                          ['Your question (Please provide relevant details) *', 'Email (Only to reply to you, Will not be shared publicly) *'])
         self.assertEqual([(field.name, field['placeholder'], field.has_attr('required')) for field in form.select('textarea, [type=email]')],
@@ -67,17 +68,33 @@ class QuestionTests(AskTestCase):
         self.assertNotContains(response, '1x0000000000000000000000000000000AA')
         self.assertNotIn('Set-Cookie', response)
 
+    def test_every_page_of_the_list_of_answers_has_the_same_top_with_a_button_to_the_form(self):
+        for number in range(PER_PAGE + 1):
+            KnowledgeItem.objects.create(kind='qa', title=f'Question {number}', slug=f'question-{number}', status='current')
+        tops = set()
+        for url in ['/answers/', '/answers/?page=2', '/answers/?q=question', '/answers/?law=fcra', '/browse/?kind=qa']:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                page = BeautifulSoup(response.content, 'html.parser')
+                top = page.select_one('.page-heading')
+                self.assertEqual(([each.get_text() for each in page.select('h1')], page.select('.question-form, .ask-form')), (['Q&A'], []))
+                self.assertEqual(top.select('p')[1].get_text(), 'Ask a question. Subject-matter experts answer on this site.')
+                self.assertEqual([(each['href'], each.get_text()) for each in top.select('a')], [('/ask/', 'Ask a question')])
+                self.assertNotIn('Set-Cookie', response)
+                tops.add(str(top))
+        self.assertEqual(len(tops), 1)
+        self.assertNotContains(self.client.get('/updates/'), 'Subject-matter experts answer')
+
     def test_a_question_is_kept_and_loading_the_next_page_again_does_not_send_it_twice(self):
         response = self.send(' Is a trust\nliable? ')
         self.assertRedirects(response, '/ask/?sent')
-        self.assertEqual([entry.form_data for entry in FormSubmission.objects.all()], [{QUESTION: 'Is a trust\nliable?', EMAIL: 'asha@example.org'}])
+        self.assertEqual([entry.form_data for entry in Question.objects.all()], [{QUESTION: 'Is a trust\nliable?', EMAIL: 'asha@example.org'}])
         page = BeautifulSoup(self.client.get('/ask/?sent').content, 'html.parser').select_one('.question-form')
-        self.assertEqual(page.h2.get_text(), 'Your question has been submitted!')
-        self.assertEqual(page.p.get_text().replace(' (opens in a new tab)', ''), 'Our team will review your question and post it to the forum within 36-48 business hours. '
-                         'You can browse others’ compliance questions on the forum while you wait.')
+        self.assertEqual(page.p.get_text(), 'Thank you. Our team will review your question. Answers are published on this site. Browse answered questions')
+        self.assertEqual(page.a['href'], '/answers/')
         self.assertIsNone(page.form)
         self.assertNotIn('data-question', page.attrs)  # So no check runs beside the words.
-        self.assertEqual(FormSubmission.objects.count(), 1)
+        self.assertEqual(Question.objects.count(), 1)
 
     def test_what_is_wrong_is_said_and_nothing_typed_is_lost(self):
         for values, words in [({'question': ' '}, 'This field is required.'), ({'email': 'asha'}, 'Enter a valid email address.'),
@@ -99,7 +116,7 @@ class QuestionTests(AskTestCase):
                 else:
                     said = self.said(self.send(token=token))
                 self.assertEqual(said, ([words], 'Is a trust\nliable?', 'asha@example.org'))
-        self.assertFalse(FormSubmission.objects.exists())
+        self.assertFalse(Question.objects.exists())
 
     def test_without_both_keys_or_the_page_the_tally_form_is_back(self):
         for change in [{'PATTIC_TURNSTILE_SITE_KEY': ''}, {'PATTIC_TURNSTILE_SECRET_KEY': ''}, {}]:
@@ -109,7 +126,7 @@ class QuestionTests(AskTestCase):
                 for response in [self.client.get('/ask/'), self.client.get('/ask/?sent'), self.send()]:
                     self.assertContains(response, 'https://tally.so/embed/nGNbap')
                     self.assertNotContains(response, 'data-question')
-        self.assertFalse(FormSubmission.objects.exists())
+        self.assertFalse(Question.objects.exists())
 
     def test_setting_the_site_up_again_keeps_what_editors_changed(self):
         page = AskPage.objects.get()
@@ -130,7 +147,7 @@ class QuestionTests(AskTestCase):
         self.assertEqual([rows[0][1:], rows[1][1:]], [['Your question (Please provide relevant details)', 'Email (Only to reply to you, Will not be shared publicly)'],
                                                       ['Is a trust\nliable?', 'asha@example.org']])
         self.assertEqual(self.client.get(f'/admin/pages/{page.pk}/edit/').status_code, 200)
-        for mode, words in [('form', 'Questions submitted here'), ('landing', 'Your question has been submitted!')]:
+        for mode, words in [('form', 'Questions submitted here'), ('landing', 'Our team will review your question.')]:
             request = page.make_preview_request(preview_mode=mode)
             self.assertIn(words, request.render().content.decode() if hasattr(request, 'render') else request.content.decode())
 
@@ -187,10 +204,20 @@ class QuestionInBrowserTests(AskTestCase):
         with self.page(widget()) as page:
             page.wait_for_function('window.turnstile')
             self.assertForm(page)
+            page.set_viewport_size({'width': 390, 'height': 844})
+            self.assertGreaterEqual(page.evaluate("Math.min(...[...document.querySelectorAll('.question-form :is(textarea, input:not([type=hidden]), button)')].map((each) => each.offsetHeight))"), 44)
             self.fill(page)
             page.evaluate("const button = document.querySelector('.question-form button'); button.click(); button.click()")
             page.get_by_text('The next page').wait_for()
         self.assertEqual(self.sent, [f'{QUESTION}=Is+a+trust+liable%3F&{EMAIL}=asha%40example.org&cf-turnstile-response=token'])
+
+    def test_what_the_server_says_has_the_focus(self):
+        focused = 'document.activeElement.getAttribute("role") || document.activeElement.type'
+        for response, place in [(self.client.get('/ask/'), None), (self.client.get('/ask/?sent'), 'status'),
+                                (self.send(email='asha'), 'email'), (self.send(question=''), 'textarea'), (self.send(token=''), 'alert')]:
+            with self.subTest(place=place), browser_page(response.content.decode(), answers=widget()) as page:
+                page.wait_for_load_state('load')
+                self.assertEqual(page.evaluate(focused), place)
 
     def test_the_button_is_disabled_while_there_is_no_token(self):
         with self.page(widget(automatic=False)) as page:

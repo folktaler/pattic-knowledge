@@ -40,7 +40,7 @@ class LaunchTests(SiteTestCase):
     def test_every_full_address_names_the_official_host(self):
         call_command('setup_pattic')
         self.assertEqual(Site.objects.get(is_default_site=True).root_url, 'https://pattic.org')
-        for url, found in [('/', 'value="https://pattic.org/api-mcp?txt"'), ('/', '"url": "https://pattic.org/"'),
+        for url, found in [('/', 'data-agent-url>https://pattic.org/api-mcp?txt<'), ('/', '"url": "https://pattic.org/"'),
                            ('/answers/answer/', '<link rel="canonical" href="https://pattic.org/answers/answer/">'),
                            ('/answers/answer/', '<meta property="og:url" content="https://pattic.org/answers/answer/">'),
                            ('/answers/answer/', '"url": "https://pattic.org/answers/answer/"'),
@@ -118,7 +118,7 @@ class LaunchTests(SiteTestCase):
             self.assertEqual('target="_blank"' in new_tab(link, 'pattic.org'), outward, path)
         with override_settings(PATTIC_PUBLIC_HOST=''):
             self.assertNotIn('target', new_tab('<a href="https://pattic.org/topic/newsletters/">x</a>', 'pattic.org'))
-        self.assertRegex(self.text('/'), '<a [^>]*href="https://pattic.org/topic/newsletters/"[^>]*target="_blank"')
+        self.assertRegex(self.text('/'), '<a [^>]*href="https://pattic.org/topic/newsletters/#/portal/signup"[^>]*target="_blank"')
 
     def test_only_a_launched_home_page_passes_ghosts_windows_on(self):
         self.assertNotIn('data-portal', self.text('/'))

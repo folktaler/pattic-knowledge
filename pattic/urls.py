@@ -26,6 +26,7 @@ urlpatterns = [
     path('law/<slug:slug>/', views.law, name='law'),
     path('contributors/', views.contributors, name='contributors'),
     path('contributors/<slug:slug>/', views.contributor, name='contributor'),
+    path('jobs/', views.jobs, name='jobs'),
     path('saved/', views.saved, name='saved'),
     path('proudly-not-for-profit/', views.not_for_profit, name='not-for-profit'),
     path('contact/', views.contact, name='contact'),
