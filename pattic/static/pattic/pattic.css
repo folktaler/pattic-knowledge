@@ -428,8 +428,7 @@ body[style*="top: 40px"] {
 /* There the chevrons go, and a translated word that is too long is cut short. */
 @media (max-width: 559px) {
   .site-header .tool.ghost:not([role=menuitem]) {
-    width: 100%;
-    padding-inline: 2px;
+    padding-inline: 0;
     font-size: var(--text-8);
 
     .word { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -437,7 +436,7 @@ body[style*="top: 40px"] {
   }
 }
 @media (min-width: 360px) and (max-width: 389px) {
-  .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 0; font-size: .6875rem; }  /* 11 px, the least that can be read. */
+  .site-header .tool.ghost:not([role=menuitem]) { font-size: .6875rem; }  /* 11 px, the least that can be read. */
 }
 @media (max-width: 359px) {
   .site-header > .hstack > nav { display: none; }

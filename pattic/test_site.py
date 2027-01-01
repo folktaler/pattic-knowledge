@@ -422,7 +422,7 @@ class OtherPageTests(SiteTestCase):
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
             self.assertContains(page, '<a class="button ghost tool qa" href="/answers/"', 1, msg_prefix=url)
-            self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
+            self.assertContains(page, 'pattic.org/submit-a-question', url == '/answers/', msg_prefix=url)  # Under the form at its top.
         self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 2)  # In the footer and on the card.
 
     def test_the_question_page_has_a_link_for_readers_without_scripts(self):
