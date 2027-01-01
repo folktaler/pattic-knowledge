@@ -40,7 +40,7 @@ class LaunchTests(SiteTestCase):
     def test_every_full_address_names_the_official_host(self):
         call_command('setup_pattic')
         self.assertEqual(Site.objects.get(is_default_site=True).root_url, 'https://pattic.org')
-        for url, found in [('/', 'value="https://pattic.org/api-mcp?txt"'), ('/', '"url": "https://pattic.org/"'),
+        for url, found in [('/', 'data-agent-url>https://pattic.org/api-mcp?txt<'), ('/', '"url": "https://pattic.org/"'),
                            ('/answers/answer/', '<link rel="canonical" href="https://pattic.org/answers/answer/">'),
                            ('/answers/answer/', '<meta property="og:url" content="https://pattic.org/answers/answer/">'),
                            ('/answers/answer/', '"url": "https://pattic.org/answers/answer/"'),

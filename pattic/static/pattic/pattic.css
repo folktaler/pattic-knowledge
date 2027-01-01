@@ -44,6 +44,8 @@
 a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 .hero-stats :is(a, button.link) { text-decoration: var(--link-line); }
 .hero-stats strong { color: var(--primary); }  /* Also the number that is no link. */
+:is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
+:is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
 /* The address and its copy button stay together when a narrow screen has the line on two. */
 .agent-line {
   display: flex;
@@ -57,8 +59,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   [data-agent-url] { overflow-wrap: anywhere; color: var(--foreground); user-select: all; }
   button.ghost:not([role=menuitem]) { flex: none; width: 44px; height: 44px; padding: 0; border-color: transparent; }
 }
-:is(button, a.button).outline:not([role=menuitem]) { border-color: light-dark(var(--input), var(--border)); }
-:is(button, a.button).ghost:not([role=menuitem]) { border-color: light-dark(var(--input), transparent); }
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
   color: light-dark(var(--primary-foreground), var(--_variant-color));
