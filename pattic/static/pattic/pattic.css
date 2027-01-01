@@ -348,7 +348,7 @@ body[style*="top: 40px"] {
   :is(.nav-menu > [popover], #site-menu) { max-height: calc(100dvh - 10rem); }
 }
 @media (max-width: 900px), (pointer: coarse) {
-  .site-header :is(button, .button, input) { min-width: 44px; min-height: 44px; }  /* For a finger. */
+  .site-header :is(button, .button, input), .home-stage section :is(input, button, .button) { min-width: 44px; min-height: 44px; }  /* For a finger. */
 }
 
 /* Where the bar is full the search box keeps room for a few words. */
