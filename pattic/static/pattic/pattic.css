@@ -57,6 +57,9 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
 }
 /* The sign-up at the top of the home page. */
 .hero-join { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-5); }
+@media (min-width: 901px) {
+  [data-newsletter] :is(fieldset, .cf-turnstile) { max-width: 26rem; }  /* Room for an address, with the button beside it. Cloudflare's box is as wide. */
+}
 
 .badge:is([data-variant=warning], [data-variant=danger]) {
   background: light-dark(var(--primary), color-mix(in srgb, var(--_variant-color) 30%, transparent));
