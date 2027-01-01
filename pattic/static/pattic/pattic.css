@@ -133,16 +133,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   &[aria-current] .word { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .25em; }
 }
 
-/* Asking is what the site most wants of a reader, so it is the bar's one filled button. */
-.header-tools .ask { min-height: 44px; margin-inline-end: var(--space-2); }
-@media (max-width: 1100px) {
-  .header-tools .ask { flex-direction: column; min-height: 48px; gap: 0; padding: 0 var(--space-2); font-size: var(--text-7); line-height: 1.5; }
-}
-
-@media (max-width: 1000px) {
-  .header-tools .ask { margin-inline-end: 0; padding-inline: var(--space-1); }
-}
-
 /* The header's menus: a word opens a panel, and each of its rows has a name and a line on what is there. */
 .site-header nav > ul { gap: 0; }
 .nav-menu {
@@ -385,7 +375,6 @@ body[style*="top: 40px"] {
     .tile { display: block; height: 44px; }
   }
   .header-tools { order: 1; }
-  .header-tools .ask { display: none; }  /* It is in the menu here. */
   .details > div { grid-template-columns: 8rem 1fr; }
 }
 
@@ -402,6 +391,16 @@ body[style*="top: 40px"] {
     .header-tools { gap: 0; margin-inline-end: 0; }
   }
   #my-pattic { inset-inline: auto var(--space-4) !important; }  /* Its button is not at the edge, and oat.js would put it past the other one. */
+}
+/* Asking stands in the bar, and on the narrowest phones in the menu. */
+@media (min-width: 360px) {
+  .site-menu .menu-nav > .menu-ask { display: none; }
+}
+@media (max-width: 359px) {
+  .site-header .ask { display: none; }
+}
+@media (max-width: 400px) {
+  .site-header .tool.ghost:not([role=menuitem]) { padding-inline: var(--space-1); }
 }
 @media (max-width: 359px), (min-width: 901px) and (max-width: 1000px) {
   .site-header .tool.ghost:not([role=menuitem]) { padding-inline: 2px; }

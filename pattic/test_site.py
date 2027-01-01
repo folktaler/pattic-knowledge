@@ -421,7 +421,7 @@ class OtherPageTests(SiteTestCase):
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
-            for place in ['class="button ask"', 'class="button menu-ask"']:
+            for place in ['class="button ghost tool ask"', 'class="button menu-ask"']:
                 self.assertContains(page, place, 1, msg_prefix=url)
             self.assertNotContains(page, 'pattic.org/submit-a-question', msg_prefix=url)
         self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 4)  # And in the footer and on the card.
@@ -647,9 +647,9 @@ class HeaderTests(SiteTestCase):
     def test_the_three_menus_and_what_they_count(self):
         found = self.menus('/contact/')
         self.assertEqual(found, {
-            'Knowledge': {'Q&A': ('/answers/', '1 questions, with answers from experts'),
-                          'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
-                          'Announcements': ('/updates/', '1 changes in law and rules')},
+            'Library': {'Q&A': ('/answers/', '1 questions, with answers from experts'),
+                        'Courses and handbooks': ('/courses/', '1 training sessions, videos and handbooks'),
+                        'Announcements': ('/updates/', '1 changes in law and rules')},
             'Calendar': {'Compliance calendar': ('/compliance-calendar/', 'Month by month: 1 due in the next 30 days'),
                          'All deadlines': ('/deadlines/', '1 filings, the next due first')},
             'Laws': {'FCRA': ('/law/fcra/', '2 items'), 'GST': ('/law/gst/', '2 items'), 'All laws': ('/law/', 'The full list')}})
@@ -657,11 +657,11 @@ class HeaderTests(SiteTestCase):
 
     def test_concepts_are_in_the_menus_once_there_is_one_to_read(self):
         self.item('concept', 'What a trust is', 'trust', live=False)
-        self.assertNotIn('Concepts', self.menus('/contact/')['Knowledge'])
+        self.assertNotIn('Concepts', self.menus('/contact/')['Library'])
         KnowledgeItem.objects.filter(slug='trust').update(live=True)
         cache.clear()  # Ten minutes later.
         for place in ['nav .nav-menu', '.menu-nav > details']:
-            self.assertEqual([*self.menus('/contact/', place)['Knowledge'].items()][1], ('Concepts', ('/concepts/', 'The law in plain words')))
+            self.assertEqual([*self.menus('/contact/', place)['Library'].items()][1], ('Concepts', ('/concepts/', 'The law in plain words')))
 
     def test_every_word_of_the_header_has_an_icon_that_screen_readers_pass_over(self):
         LawArea.objects.create(name='New law', slug='new-law')
@@ -698,6 +698,14 @@ class HeaderTests(SiteTestCase):
             self.assertEqual((place.form['action'], place.input['name'], place.input['value'], place.input['data-suggest']),
                              ('/browse/', 'q', 'fcra', '/browse/suggest/'))
 
+    def test_asking_stands_after_the_search_and_before_the_menus(self):
+        header = BeautifulSoup(self.client.get('/ask/').content, 'html.parser').select_one('.site-header')
+        ask = header.select_one('.ask')
+        self.assertEqual((ask['href'], ask['aria-label'], ask.get_text(strip=True), ask['aria-current']), ('/ask/', 'Ask a question', 'Question', 'page'))
+        self.assertTrue(ask.select_one('.lucide-badge-question-mark'))
+        self.assertEqual([each.get_text(strip=True) for each in header.select('.hstack > .search-menu .word, .ask, nav[aria-label=Main] .word, .header-tools .word')],
+                         ['Search', 'Question', 'Library', 'Calendar', 'Laws', 'My PATTIC'])
+
     def test_a_law_without_public_records_is_only_in_the_full_list(self):
         LawArea.objects.create(name='Empty law', slug='empty-law')
         LawArea.objects.create(name='Draft law', slug='draft-law', live=False)
@@ -705,8 +713,8 @@ class HeaderTests(SiteTestCase):
 
     def test_this_page_is_marked(self):
         for url, group, row, value in [
-                ('/answers/', 'Knowledge', '/answers/', 'page'), ('/answers/answer/', 'Knowledge', '/answers/', 'true'),
-                ('/browse/?kind=qa', 'Knowledge', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
+                ('/answers/', 'Library', '/answers/', 'page'), ('/answers/answer/', 'Library', '/answers/', 'true'),
+                ('/browse/?kind=qa', 'Library', '/answers/', 'true'), ('/deadlines/fc-4/', 'Calendar', '/deadlines/', 'true'),
                 ('/compliance-calendar/', 'Calendar', '/compliance-calendar/', 'page'), ('/law/', 'Laws', '/law/', 'page'),
                 ('/law/gst/', 'Laws', '/law/gst/', 'page'), ('/contributors/', 'My PATTIC', '/contributors/', 'page'),
                 ('/contributors/asha-rao/', 'My PATTIC', '/contributors/', 'true'), ('/jobs/', 'My PATTIC', '/jobs/', 'page'),
@@ -816,12 +824,22 @@ class BrowserTests(SiteTestCase):
             page.wait_for_function('document.activeElement.getAttribute("popovertarget") === "search-panel"')
             self.assertEqual(page.locator('#search-panel:popover-open').count(), 0)
 
+    def test_asking_is_always_in_the_bar_or_in_the_menu_and_the_search_shows_once(self):
+        with browser_page(self.client.get('/answers/').content.decode()) as page:
+            shown = lambda selector: page.locator(selector).evaluate('(each) => getComputedStyle(each).display !== "none"')
+            for width, button, bar in [(320, True, False), (360, True, True), (600, True, True), (601, False, True), (1024, False, True), (1440, False, True)]:
+                with self.subTest(width=width):
+                    page.set_viewport_size({'width': width, 'height': 800})
+                    self.assertEqual([shown(each) for each in ['.search-menu', '.site-header > .hstack > search', '.site-header .ask', '.menu-ask']],
+                                     [button, not button, bar, not bar])
+                    self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+
     def test_the_groups_of_the_phone_menu_open_one_by_one_and_fit_the_screen_when_closed(self):
         with browser_page(self.client.get('/answers/').content.decode(), 'Pixel 7') as page:
             page.locator('[popovertarget=site-menu]').tap()
             page.locator('#site-menu:popover-open').wait_for()
             shown = lambda: page.locator('#site-menu .menu-row').evaluate_all('(rows) => rows.filter((row) => row.checkVisibility()).length')
-            self.assertEqual((shown(), page.locator('#site-menu summary').all_inner_texts()), (0, ['Knowledge', 'Calendar', 'Laws']))
+            self.assertEqual((shown(), page.locator('#site-menu summary').all_inner_texts()), (0, ['Library', 'Calendar', 'Laws']))
             self.assertTrue(page.locator('#site-menu').evaluate('(menu) => menu.scrollHeight <= menu.clientHeight'))
             page.locator('#site-menu summary').nth(1).tap()
             self.assertEqual(shown(), 2)
@@ -922,7 +940,7 @@ class BrowserTests(SiteTestCase):
 
     def test_what_is_under_the_pointer_can_be_read_on_paper(self):
         with browser_page(self.client.get('/').content.decode()) as page:
-            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.header-tools .ask', 'backgroundColor')]:
+            for selector, name in [('.site-footer a[href="/contact/"]', 'color'), ('.home-stage form button', 'backgroundColor')]:
                 page.locator(selector).hover()
                 page.wait_for_timeout(500)  # The change of colour.
                 self.assertEqual(page.locator(selector).evaluate('(link, name) => getComputedStyle(link)[name]', name), 'rgb(65, 74, 65)')

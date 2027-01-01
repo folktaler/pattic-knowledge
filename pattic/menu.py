@@ -46,7 +46,7 @@ def groups(path, nav_path=''):
         return f'{intcomma(number)} {text}' if number else text.capitalize()
 
     menus = [
-        ('knowledge', 'book-open', 'Knowledge', 'Answers and explanations', [
+        ('knowledge', 'book-open', 'Library', 'Answers and explanations', [
             ('circle-question-mark', 'Q&A', reverse('answers'), some(c.Kind.QA, 'questions, with answers from experts')),
             # Not while there are none to read.
             *([('lightbulb', 'Concepts', reverse('concepts'), 'The law in plain words')] if found['kinds'].get(c.Kind.CONCEPT) else []),
