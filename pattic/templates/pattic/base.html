@@ -29,7 +29,12 @@
   <header class="site-header">
     <div class="container hstack">
       <a class="brand site-logo" href="{% url 'home' %}">{% include 'pattic/includes/logo.html' %}<img class="tile" src="{% static 'pattic/icon/favicon.svg' %}" alt="PATTIC" width="44" height="44"></a>
-      <search>{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
+      <search aria-label="Site">{% include 'pattic/includes/header-search.html' with input_id='site-search' %}</search>
+      {# On a phone there is no room for the field beside the rest of the bar, so a button opens it. #}
+      <ot-dropdown class="search-menu">
+        <button type="button" popovertarget="search-panel" class="ghost tool" aria-expanded="false">{% lucide 'search' %}<span class="word">Search</span></button>
+        <div popover id="search-panel"><search aria-label="Site">{% include 'pattic/includes/header-search.html' with input_id='panel-search' focus=True %}</search></div>
+      </ot-dropdown>
       <nav aria-label="Main">
         <ul class="unstyled hstack">
           {% for group in menus.bar %}
@@ -50,7 +55,6 @@
       <ot-dropdown class="site-menu">
         <button type="button" popovertarget="site-menu" class="ghost tool" aria-expanded="false">{% lucide 'menu' %}<span class="word">Menu</span></button>
         <div popover id="site-menu">
-          <search>{% include 'pattic/includes/header-search.html' with input_id='menu-search' %}</search>
           <nav class="menu-nav" aria-label="Menu">
             <a class="button menu-ask" href="{% url 'ask' %}">{% lucide 'message-circle-question-mark' %}Ask a question</a>
             {% for group in menus.bar %}<details>

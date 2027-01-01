@@ -1,7 +1,7 @@
 {% load pattic %}<form action="{% url 'browse' %}" method="get">
   <fieldset class="group">
     <label for="{{ input_id }}" class="visually-hidden">Search</label>
-    <input id="{{ input_id }}" type="search" name="q" data-suggest="{% url 'browse-suggest' %}" value="{{ query|default:'' }}" placeholder="Search answers, deadlines, concepts…">
+    <input id="{{ input_id }}" type="search" name="q" data-suggest="{% url 'browse-suggest' %}" value="{{ query|default:'' }}" placeholder="Search answers, deadlines, concepts…"{% if focus %} autofocus{% endif %}>
     <button type="submit" class="outline" aria-label="Search">{% lucide 'search' %}</button>
   </fieldset>
 </form>
