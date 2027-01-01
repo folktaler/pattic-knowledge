@@ -107,13 +107,6 @@ a:not(.button, .site-logo, [role=menuitem], :is(p, blockquote, figcaption) a),
   .on-dark { display: block; }
 }
 
-/* The Q&A page opens with the form. The next part of the page follows it. */
-.ask-band {
-  padding-block: var(--space-10) var(--space-8);
-
-  :is(.question-form, .ask-form) { margin-block-end: 0; }
-}
-
 .site-header {
   background: light-dark(var(--card), var(--background));
 

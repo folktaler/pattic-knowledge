@@ -1,4 +1,4 @@
-{# The form at /ask/, which the Q&A page has too. page and form: of AskPage. Wherever it stands it goes to /ask/, which answers. #}{% load wagtailcore_tags %}
+{# The form at /ask/. page and form: of AskPage. #}{% load wagtailcore_tags %}
 {% if form %}
 <div class="question-form" data-question>
   <form action="{% url 'ask' %}" method="post">

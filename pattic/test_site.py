@@ -415,14 +415,14 @@ class OverTests(SiteTestCase):
 
 
 class OtherPageTests(SiteTestCase):
-    def test_a_question_can_be_asked_on_the_list_of_answers_and_where_a_search_ends(self):
+    def test_the_button_to_ask_is_on_the_list_of_answers_and_where_a_search_ends(self):
         button = '<a class="button" href="/ask/">Ask a question</a>'
-        for url, count in [('/', 0), ('/answers/', 0), ('/browse/?kind=qa', 1), ('/answers/?q=fcra', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
+        for url, count in [('/', 0), ('/answers/', 1), ('/browse/?kind=qa', 1), ('/answers/?q=fcra', 1), ('/courses/', 0), ('/browse/', 0), ('/browse/?q=zzzz', 1), ('/browse/?q=fcra', 0),
                            ('/answers/?q=zzzz', 2), ('/courses/?law=fcra', 0)]:
             page = self.client.get(url)
             self.assertContains(page, button, count, msg_prefix=url, html=True)
             self.assertContains(page, '<a class="button ghost tool qa" href="/answers/"', 1, msg_prefix=url)
-            self.assertContains(page, 'pattic.org/submit-a-question', url == '/answers/', msg_prefix=url)  # Under the form at its top.
+            self.assertContains(page, 'pattic.org/submit-a-question', 0, msg_prefix=url)
         self.assertContains(self.client.get('/courses/gst-basics/'), 'href="/ask/"', 2)  # In the footer and on the card.
 
     def test_the_question_page_has_a_link_for_readers_without_scripts(self):
