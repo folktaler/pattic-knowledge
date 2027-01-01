@@ -22,7 +22,7 @@ done
 DUMP=${PATTIC_DUMP:-$HOME/pattic/data/pattic-local-2026-12-27-f-after-icai.dump}
 # Everything somebody can have made on the site needs an account, or is a record, a job listing or a message from a reader.
 # An image from before the question form has no table for what it sends, and a plain count would then fail. After migration 0015
-# setup_pattic copies those questions to a table of their own, so that one counts once it is there.
+# setup_pattic copies those questions to a table of their own. Then both count, and a question with its original counts once.
 # LOCK takes the lock, or refuses. The shell that took it and what it starts hold it until they end. The file names the log.
 LOG=backups/load-$STAMP.log
 PART=load.dump.$STAMP-$$.part
@@ -34,8 +34,9 @@ ssh() { command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o Connec
 COUNT="docker compose exec -T pattic-knowledge-db psql -U pattic -d pattic -At -F ' ' -c 'select (select count(*) from pattic_knowledgeitem),
     (select count(*) from pattic_joblisting), (select count(*) from auth_user), (select count(*) from catalog_suggestion),
     case when to_regclass(\$\$wagtailforms_formsubmission\$\$) is null then 0 else
-        (xpath(\$\$/row/n/text()\$\$, query_to_xml(\$\$select count(*) as n from \$\$ ||
-            coalesce(to_regclass(\$\$pattic_question\$\$), to_regclass(\$\$wagtailforms_formsubmission\$\$)), false, true, \$\$\$\$)))[1]::text::int end'"
+        (xpath(\$\$/row/n/text()\$\$, query_to_xml(\$\$select count(*) as n from wagtailforms_formsubmission\$\$ ||
+            case when to_regclass(\$\$pattic_question\$\$) is null then \$\$\$\$ else
+                \$\$ full join pattic_question on original_id = wagtailforms_formsubmission.id\$\$ end, false, true, \$\$\$\$)))[1]::text::int end'"
 HOLDS="$LOCK
 docker image inspect pattic-knowledge:live >/dev/null
 $COUNT"

@@ -1,7 +1,9 @@
 """Readers' questions in the admin, and the answers that start from them."""
+import re
 from datetime import datetime, timezone
 from importlib import import_module
 from io import StringIO
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 from django.apps import apps
@@ -261,12 +263,51 @@ class EarlierQuestionTests(TestCase):
         self.assertEqual(sorted(Question.objects.values_list('closed', flat=True)), [False, True])
         self.assertEqual(FormSubmission.objects.count(), 2)
 
+    def test_the_earlier_image_can_delete_what_was_copied(self):
+        sent = self.sent()
+        call_command('setup_pattic', stdout=StringIO())
+        with connection.cursor() as cursor:  # That image knows nothing of Question, so only the database could object.
+            cursor.execute('delete from wagtailforms_formsubmission where id = %s', [sent.pk])
+            cursor.execute('set constraints all immediate')
+        call_command('setup_pattic', stdout=StringIO())
+        question = Question.objects.get()
+        self.assertEqual(question.text, ASKED)
+        question.delete()
+        call_command('setup_pattic', stdout=StringIO())
+        self.assertFalse(Question.objects.exists() or FormSubmission.objects.exists())
+
+    def test_a_load_counts_every_question_once_also_before_it_is_copied(self):
+        script = (Path(__file__).parent / 'deploy/load-data.sh').read_text()
+        query = re.search(r"(?s)\nCOUNT=\".*? -c '(.*?)'\"\n", script)[1].replace(r'\$', '$')
+
+        def counted():
+            with connection.cursor() as cursor:
+                cursor.execute(query)
+                return cursor.fetchone()[4]
+
+        self.assertEqual(counted(), 0)
+        self.sent()
+        self.sent('Another one')
+        self.assertEqual(counted(), 2)
+        call_command('setup_pattic', stdout=StringIO())
+        self.assertEqual(counted(), 2)
+        Question.objects.create(page=self.page, form_data={QUESTION: 'To the new image', EMAIL: ADDRESS})
+        self.sent('To the earlier image')
+        self.assertEqual(counted(), 4)
+        with connection.cursor() as cursor:
+            cursor.execute('set constraints all immediate')
+            cursor.execute('drop table pattic_question')
+        self.assertEqual(counted(), 3)
+        with connection.cursor() as cursor:
+            cursor.execute('drop table wagtailforms_formsubmission cascade')
+        self.assertEqual(counted(), 0)
+
     def test_deleting_a_question_deletes_what_the_reader_sent(self):
         kept = self.sent('Another one')
         for _ in range(2):
             self.sent()
         call_command('setup_pattic', stdout=StringIO())
-        first, second = Question.objects.exclude(original=kept)
+        first, second = Question.objects.exclude(original_id=kept.pk)
         self.client.force_login(get_user_model().objects.create_superuser('owner', password='x'))
         self.client.post(reverse('wagtailsnippets_pattic_question:delete', args=[first.pk]))
         self.client.post(f'{reverse("wagtailforms:delete_submissions", args=[self.page.pk])}?selected-submissions={second.pk}')

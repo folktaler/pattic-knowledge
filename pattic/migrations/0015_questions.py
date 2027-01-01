@@ -59,7 +59,7 @@ class Migration(migrations.Migration):
                 ('email', models.TextField(blank=True, editable=False)),
                 ('closed', models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')),
                 ('item', models.OneToOneField(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='reader_question', to='pattic.knowledgeitem', verbose_name='answer')),
-                ('original', models.OneToOneField(blank=True, editable=False, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='wagtailforms.formsubmission')),
+                ('original_id', models.IntegerField(blank=True, editable=False, null=True, unique=True, verbose_name='original')),
                 ('page', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to=settings.WAGTAIL_PAGE_MODEL)),
             ],
             options={

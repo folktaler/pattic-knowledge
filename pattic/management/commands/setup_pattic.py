@@ -101,9 +101,9 @@ class Command(BaseCommand):
 
     def copy_questions(self):
         """The originals stay, for the earlier image. One is deleted with its question (models.delete_original)."""
-        copied = Question.objects.exclude(original=None).values('original')
+        copied = Question.objects.exclude(original_id=None).values('original_id')
         for sent in FormSubmission.objects.filter(page__in=AskPage.objects.values('pk')).exclude(pk__in=copied).order_by('pk'):
-            question = Question.objects.create(page_id=sent.page_id, form_data=sent.form_data, original=sent)
+            question = Question.objects.create(page_id=sent.page_id, form_data=sent.form_data, original_id=sent.pk)
             Question.objects.filter(pk=question.pk).update(submit_time=sent.submit_time)  # create sets it to now.
 
     def setup_site(self):

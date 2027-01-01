@@ -506,7 +506,8 @@ class Question(AbstractFormSubmission):
     text = models.TextField(blank=True, editable=False)
     email = models.TextField(blank=True, editable=False)
     # Where it was copied from (setup_pattic), for one that an image from before migration 0015 received.
-    original = models.OneToOneField(FormSubmission, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='+')
+    # No foreign key: the database would then refuse that image to delete the submission.
+    original_id = models.IntegerField('original', null=True, blank=True, unique=True, editable=False)
     item = models.OneToOneField(KnowledgeItem, null=True, blank=True, editable=False, on_delete=models.SET_NULL, related_name='reader_question', verbose_name='answer')
     closed = models.BooleanField(default=False, help_text='For a question that will not be published. Untick it to reopen the question.')
 
