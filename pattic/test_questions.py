@@ -89,8 +89,9 @@ class AnswerTests(TestCase):
         def asked(url):
             return ' '.join(panel.get_text(' ').split()) if (panel := page(self.client.get(url)).select_one('#reader-question')) else None
 
-        words = f'What the reader sent {ASKED} Write the question in your own words, without names of people or organisations.'
+        words = f'{ASKED} Write the question in your own words, without names of people or organisations.'
         self.assertEqual(asked(self.start), words)
+        self.assertContains(self.client.get(self.start), 'What the reader sent', 1)
         self.client.post(self.start, {**filled(self.client.get(self.start)), 'title': 'Is a trust liable?', 'body': 'Yes, it is.', 'action-publish': '1'})
         item = KnowledgeItem.objects.get()
         self.assertTrue(item.live)
