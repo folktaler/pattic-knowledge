@@ -811,8 +811,8 @@ class BrowserTests(SiteTestCase):
             page.locator('#panel-search').fill('fc')
             page.locator('#search-panel').get_by_role('option').wait_for()
             self.assertEqual(page.locator('#search-panel:popover-open').count(), 1)
-            page.keyboard.press('Escape')  # The suggestions, then the field.
-            page.keyboard.press('Escape')
+            for _ in range(3):  # The suggestions, then the words, which is the browser's own rule for a search field, then the panel.
+                page.keyboard.press('Escape')
             page.wait_for_function('document.activeElement.getAttribute("popovertarget") === "search-panel"')
             self.assertEqual(page.locator('#search-panel:popover-open').count(), 0)
 
